@@ -19,6 +19,8 @@ import sys
 import time
 import uuid
 
+from soapypower.filelock import read_text, replace
+
 CATALOG = Path(__file__).with_name('web') / 'options.json'
 NAME = re.compile(r'^expert-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$')
 HARDWARE = {'acquisition', 'telemetry:inventory', 'calibration:auto', 'experiments:run'}
@@ -32,7 +34,7 @@ def publish(path, value):
     temp = path.with_name('.' + path.name + '-' + uuid.uuid4().hex)
     try:
         temp.write_text(json.dumps(value, indent=2, allow_nan=False) + '\n', encoding='utf-8')
-        os.replace(temp, path)
+        replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -87,7 +89,9 @@ def plan(payload, sessions, folder=None):
             raise ValueError('Invalid satellite transmitter identity')
         if not isinstance(target['cache_identity'], str) or not re.fullmatch(r'[a-f0-9]{64}', target['cache_identity']):
             raise ValueError('Invalid satellite reference identity')
-        if not isinstance(target['observer_identity'], str) or not re.fullmatch(r'[a-f0-9]{64}', target['observer_identity']):
+        if not isinstance(target['observer_identity'], str) or not re.fullmatch(
+            r'[a-f0-9]{64}', target['observer_identity']
+        ):
             raise ValueError('Invalid satellite observer identity')
     command = next((c for c in catalog()['commands'] if c['id'] == payload.get('command')), None)
     if command is None:
@@ -319,11 +323,11 @@ def job_detail(sessions, ident):
         raise ValueError('Invalid expert job folder')
     result = {'id': ident, 'state': 'queued'}
     try:
-        runner = json.loads((base / 'status' / (ident + '.json')).read_text())
+        runner = json.loads(read_text(base / 'status' / (ident + '.json')))
     except FileNotFoundError:
         runner = {}
     try:
-        result.update(json.loads((folder / 'job.json').read_text()))
+        result.update(json.loads(read_text(folder / 'job.json')))
         with (folder / 'job.log').open('rb') as stream:
             stream.seek(max(0, os.fstat(stream.fileno()).st_size - 24000))
             result['log'] = stream.read(24000).decode('utf-8', 'replace')
@@ -336,7 +340,7 @@ def job_detail(sessions, ident):
             state='failed' if runner['state'] == 'finished' and runner.get('exit') else runner['state'], runner=runner
         )
     try:
-        pending = json.loads((folder / 'control.json').read_text())
+        pending = json.loads(read_text(folder / 'control.json'))
         result['pending_control'] = pending.get('action') if pending.get('id') != result.get('control_ack') else None
     except FileNotFoundError:
         pass
@@ -380,7 +384,7 @@ def control(sessions, ident, action):
             if (folder / 'abort.json').exists():
                 raise ValueError('Abort has already been requested')
             try:
-                previous = json.loads((folder / 'control.json').read_text())
+                previous = json.loads(read_text(folder / 'control.json'))
             except FileNotFoundError:
                 previous = {}
             if previous.get('id') and previous['id'] != state.get('control_ack'):
@@ -504,7 +508,7 @@ def _worker(repo, sessions, request):
                 interrupted = True
                 break
             try:
-                request_value = json.loads((folder / 'control.json').read_text())
+                request_value = json.loads(read_text(folder / 'control.json'))
             except FileNotFoundError:
                 request_value = {}
             if request_value.get('id') != last_control and request_value.get('action'):
@@ -551,7 +555,7 @@ def _worker(repo, sessions, request):
                         reason = 'abort'
                         break
                     try:
-                        value = json.loads((folder / 'control.json').read_text())
+                        value = json.loads(read_text(folder / 'control.json'))
                     except FileNotFoundError:
                         value = {}
                     if acquisition and value.get('id') != last_control and value.get('action') in ('pause', 'retry'):
@@ -588,16 +592,21 @@ def _worker(repo, sessions, request):
             try:
                 from tools.report_bundle import bundle
                 from soapypower.scan_report import generate
-                sources=sorted(folder.glob('attempt-*.jsonl'))
-                with bundle(folder/'analysis',sources) as stage:
+
+                sources = sorted(folder.glob('attempt-*.jsonl'))
+                with bundle(folder / 'analysis', sources) as stage:
                     if spec['anti_spur'] and not interrupted:
                         from soapypower.scan_spurs import analyze_files
-                        state['spur_analysis']=analyze_files(sources,stage/'spurs')
-                    state['capture_report']=generate(sources,stage)
+
+                        state['spur_analysis'] = analyze_files(sources, stage / 'spurs')
+                    state['capture_report'] = generate(sources, stage)
                     if spec['anti_spur'] and not interrupted:
-                        index=stage/'index.html';index.write_text(index.read_text()+'<p><a href="spurs/index.html">Measured spur evidence</a></p>')
+                        index = stage / 'index.html'
+                        index.write_text(
+                            index.read_text() + '<p><a href="spurs/index.html">Measured spur evidence</a></p>'
+                        )
             except Exception as error:
-                report_errors.append('Automatic report: '+str(error))
+                report_errors.append('Automatic report: ' + str(error))
             state['state'] = capture_state
             if report_errors:
                 state.update(

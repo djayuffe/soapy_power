@@ -85,7 +85,7 @@ they are not coefficients for a physical device. The receiver entry point needs
 separately installed SoapySDR bindings/driver for actual acquisition.
 
 Review the diff and run `git diff --check`, `ruff check --select E9,F soapypower tools tests`
-and `shellcheck -S warning tools/macos_runner/*.sh`. The GUI, the scan supervisor and the report
+and `shellcheck -S warning tools/macos_runner/*.sh`. The GUI (with its job worker and service manager), the queue runner, the scan supervisor and the report
 publication modules are kept in `ruff format` style (settings in `pyproject.toml`; CI checks the list in
 `.github/workflows/tests.yml`); format a file you add to that list instead of the whole tree. Update README/help when flags change,
 RADIO_THEORY.md when numerical or hardware contracts change, OPERATIONS.md for

@@ -22,7 +22,9 @@ def atomic_json(path, value):
             json.dump(value, stream, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        from soapypower.filelock import replace
+
+        replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 

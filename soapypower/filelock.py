@@ -73,3 +73,36 @@ def locked(path, exclusive=True, blocking=True):
             yield stream
         finally:
             release(stream)
+
+
+def replace(source, destination, timeout=2.0):
+    """os.replace; on Windows a reader holding the destination open makes it fail briefly, so retry (bounded)."""
+    if os.name != 'nt':
+        os.replace(source, destination)
+        return
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def read_text(path, timeout=2.0):
+    """Path.read_text(encoding='utf-8'); on Windows a concurrent atomic replace briefly denies access, so retry."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return _read_once(path)
+        except PermissionError:
+            if os.name != 'nt' or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _read_once(path):
+    with open(path, encoding='utf-8') as stream:
+        return stream.read()

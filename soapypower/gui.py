@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import webbrowser
 import xml.parsers.expat
 
+from soapypower.filelock import replace
 from soapypower.gui_service import PS_ENV
 
 NAME = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
@@ -459,7 +460,7 @@ class Control:
                     temporary.chmod(mode)
                     json.dump(dict(previous, **data), stream, allow_nan=False)
                     stream.write('\n')
-                os.replace(temporary, path)
+                replace(temporary, path)
             finally:
                 temporary.unlink(missing_ok=True)
         return dict(state='saved', scope='Local observer; coordinates are never sent in satellite API requests')
@@ -1004,7 +1005,7 @@ class Control:
                 json.dump(value, f)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(temp, path)
+            replace(temp, path)
             return {'state': action + '_requested', 'request_id': value['id']}
 
     def stop(self, name):
