@@ -31,7 +31,21 @@ REQ="${REQUEST_FILE:-}"
 save_request() { [ ! -f "${REQ:-}" ] || cp "$REQ" "$SESSION/request.plist"; }
 
 if [ -z "$REQ" ] && [ -n "${SPR_SESSIONS:-}" ]; then REQ="$(ls -t "$OUTDIR"/queue/taken/*.json 2>/dev/null | head -1)"; fi
-req_field() { if [ -n "$REQ" ] && [ -f "$REQ" ]; then plutil -extract "$1" raw -o - "$REQ" 2>/dev/null || true; fi; }
+# One request value. plutil prints its "No value at that key path" error on stdout on some macOS releases, so only
+# a successful extraction counts. Without plutil (tests, Linux) the same property list is read with plistlib.
+req_field() {
+  [ -n "$REQ" ] && [ -f "$REQ" ] || return 0
+  local v
+  if command -v plutil >/dev/null 2>&1; then
+    v="$(plutil -extract "$1" raw -o - "$REQ" 2>/dev/null)" && printf '%s' "$v"
+  else
+    python3 -c 'import plistlib,sys
+v = plistlib.load(open(sys.argv[2], "rb")).get(sys.argv[1])
+if isinstance(v, bool): v = int(v)
+if isinstance(v, (str, int, float)): sys.stdout.write(str(v))' "$1" "$REQ" 2>/dev/null
+  fi
+  return 0
+}
 INPUT="${INPUT:-$(req_field input)}"; INPUT="${INPUT:-antenna}"
 PROCEDURE="${PROCEDURE:-$(req_field procedure)}"; PROCEDURE="${PROCEDURE:-suite}"
 MODE="${MODE:-scan}"; [ "${PROBE_ONLY:-0}" = 1 ] && MODE=probe

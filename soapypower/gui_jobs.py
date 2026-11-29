@@ -285,7 +285,7 @@ def artifacts(sessions, limit=1200):
                 continue
             try:
                 st = p.stat()
-                found.append(dict(path=str(p.relative_to(base)), bytes=st.st_size, modified=st.st_mtime))
+                found.append(dict(path=p.relative_to(base).as_posix(), bytes=st.st_size, modified=st.st_mtime))
             except OSError:
                 pass
     return dict(items=found, truncated=False)
@@ -307,7 +307,7 @@ def create_artifact(sessions, payload):
             stream.write(text)
     except FileExistsError as error:
         raise ValueError('Artifact already exists; choose a new filename') from error
-    return dict(path=str(path.relative_to(sessions)))
+    return dict(path=path.relative_to(sessions).as_posix())
 
 
 def job_detail(sessions, ident):
@@ -350,7 +350,7 @@ def job_detail(sessions, ident):
             visits += 1
             path = Path(root) / name
             if not path.is_symlink() and path.suffix.lower() in allowed:
-                result['files'].append(str(path.relative_to(folder)))
+                result["files"].append(path.relative_to(folder).as_posix())
             if visits >= 2000 or len(result['files']) >= 200:
                 result['files_truncated'] = True
                 break
@@ -396,13 +396,26 @@ def control(sessions, ident, action):
     return dict(id=ident, requested=action)
 
 
+def _signal_tree(child, sig):
+    """Signal the child's process group (POSIX start_new_session); Windows has no groups: the child itself."""
+    try:
+        if hasattr(os, 'killpg'):
+            os.killpg(child.pid, sig)
+        elif sig == signal.SIGTERM:
+            child.terminate()
+        else:
+            child.kill()
+    except ProcessLookupError:
+        pass
+
+
 def _stop(child):
     if child.poll() is None:
-        os.killpg(child.pid, signal.SIGTERM)
+        _signal_tree(child, signal.SIGTERM)
         try:
             child.wait(timeout=8)
         except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
+            _signal_tree(child, getattr(signal, 'SIGKILL', signal.SIGTERM))
             child.wait()
 
 
@@ -616,7 +629,7 @@ def worker(repo, sessions, request):
     spec = plan(payload, sessions)
     if not spec['hardware'] or os.name == 'nt':
         return _worker(repo, sessions, request)
-    import fcntl
+    from soapypower.filelock import acquire
     from soapypower.gui_service import file_lock
 
     lease = Path(sessions) / '.receiver.lock'
@@ -630,7 +643,7 @@ def worker(repo, sessions, request):
                 actual, expected = os.fstat(fd), lease.stat()
                 if fd < 3 or (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino):
                     raise ValueError('Receiver lease identity differs')
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquire(fd, exclusive=True, blocking=False)
             except (ValueError, OSError) as error:
                 raise ValueError('Invalid inherited receiver lease') from error
             return _worker(repo, sessions, request)

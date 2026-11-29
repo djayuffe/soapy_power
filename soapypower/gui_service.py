@@ -29,17 +29,13 @@ def atomic_json(path, value):
 
 @contextlib.contextmanager
 def file_lock(path, blocking=True):
-    """A kernel lock survives stale files and is shared across GUI processes."""
-    import fcntl
+    """A kernel lock survives stale files and is shared across GUI processes (flock, or msvcrt on Windows)."""
+    from soapypower.filelock import locked
 
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
-    with os.fdopen(fd, 'r+') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
-        try:
-            yield stream
-        finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+    with locked(path, exclusive=True, blocking=blocking) as stream:
+        yield stream
 
 
 def read_state(path):
@@ -54,16 +50,20 @@ def read_state(path):
         return {}
 
 
+# Full, locale-independent command lines: COLUMNS (set by terminals and by argparse users) truncates ps output.
+PS_ENV = {**{k: v for k, v in os.environ.items() if k not in ('COLUMNS', 'LINES')}, 'LC_ALL': 'C'}
+
+
 def process_stamp(pid):
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
         return None
     try:
         result = subprocess.run(
-            ['ps', '-p', str(pid), '-o', 'lstart=', '-o', 'command='],
+            ['ps', '-ww', '-p', str(pid), '-o', 'lstart=', '-o', 'command='],
             capture_output=True,
             text=True,
             timeout=2,
-            env={**os.environ, 'LC_ALL': 'C'},
+            env=PS_ENV,
         )
         line = result.stdout.strip()
         return line if result.returncode == 0 and 'soapypower.gui ' in line else None
@@ -105,7 +105,9 @@ def stop_process(state, grace=8):
         raise RuntimeError('GUI did not stop; process metadata retained')
 
 
-def manage(action, repo, sessions, port, startup_timeout=10):
+def manage(action, repo, sessions, port, startup_timeout=None):
+    if startup_timeout is None:  # numpy/matplotlib imports take > 10 s on a cold or loaded Mac
+        startup_timeout = float(os.environ.get('SPR_GUI_STARTUP_TIMEOUT', 45))
     repo, sessions = Path(repo).resolve(), Path(sessions).resolve()
     sessions.mkdir(parents=True, exist_ok=True)
     statefile, pidfile = sessions / 'gui-service.json', sessions / 'gui.pid'

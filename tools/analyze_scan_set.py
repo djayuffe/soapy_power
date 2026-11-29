@@ -22,7 +22,7 @@ import traceback
 from report_bundle import bundle, verify
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0,str(HERE.parent))
+sys.path.insert(0, str(HERE.parent))
 
 
 def sources(session):
@@ -194,10 +194,12 @@ def diagnostics(all_rows, parts, output):
         label = f"Part {n + 1}: {parts[n]['sample_rate_hz'] / 1e6:g} MS/s, {rows[0]['gain_db']:g} dB"
         for ax, (field, title, limit) in zip(axs.flat, params):
             y = [x[field] if isinstance(x[field], (int, float)) else np.nan for x in rows]
-            ax.scatter(t,y,s=4,label=label)
+            ax.scatter(t, y, s=4, label=label)
             if limit:
-                bounds=[x.get(limit) if isinstance(x.get(limit),(float,int)) else np.nan for x in rows]
-                ax.scatter(t,bounds,s=3,color='#c07832',marker='_',label='Recorded guard limit' if n==0 else None)
+                bounds = [x.get(limit) if isinstance(x.get(limit), (float, int)) else np.nan for x in rows]
+                ax.scatter(
+                    t, bounds, s=3, color='#c07832', marker='_', label='Recorded guard limit' if n == 0 else None
+                )
             ax.set_title(title)
             ax.xaxis.set_major_formatter(
                 FuncFormatter(lambda v, p: datetime.datetime.fromtimestamp(v, datetime.timezone.utc).strftime('%H:%M'))
@@ -462,9 +464,14 @@ def cover_pdf(report, output):
     from pypdf import PdfReader, PdfWriter
 
     w = PdfWriter()
-    for label, path in [('Overview', output / 'overview.pdf')] + [
-        (f'Part {n + 1}', output / p['report_dir'] / 'superscan_analysis.pdf') for n, p in enumerate(report['parts'])
-    ] + [(p.stem,p) for p in sorted((output/'feature-telemetry').glob('telemetry-*.pdf'))]:
+    for label, path in (
+        [('Overview', output / 'overview.pdf')]
+        + [
+            (f'Part {n + 1}', output / p['report_dir'] / 'superscan_analysis.pdf')
+            for n, p in enumerate(report['parts'])
+        ]
+        + [(p.stem, p) for p in sorted((output / 'feature-telemetry').glob('telemetry-*.pdf'))]
+    ):
         start = len(w.pages)
         for pg in PdfReader(path).pages:
             w.add_page(pg)
@@ -542,7 +549,8 @@ def generate(output, sessions, *, render_pdf=True):
                 parts.append(part)
         diagnostics(all_rows, parts, stage)
         from soapypower.report_telemetry import generate as telemetry_report
-        feature_inventory=telemetry_report(paths,stage/'feature-telemetry')
+
+        feature_inventory = telemetry_report(paths, stage / 'feature-telemetry')
         rejected = rejected_iq(sessions, stage)
         report = dict(
             version=1,
@@ -552,7 +560,11 @@ def generate(output, sessions, *, render_pdf=True):
             credited_scan_s=sum(p['credited_scan_s'] for p in parts),
             rf_dwell_s=sum(p['rf_dwell_s'] for p in parts),
             parts=parts,
-            feature_telemetry=dict(records=feature_inventory['records'],fields=len(feature_inventory['fields']),report='feature-telemetry/index.html'),
+            feature_telemetry=dict(
+                records=feature_inventory['records'],
+                fields=len(feature_inventory['fields']),
+                report='feature-telemetry/index.html',
+            ),
             rejected_iq=rejected,
             supervision=supervision,
             findings=evidence_findings(supervision, rejected),

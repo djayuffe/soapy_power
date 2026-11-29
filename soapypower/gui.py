@@ -30,6 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import webbrowser
 
+from soapypower.gui_service import PS_ENV
+
 NAME = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 ASSETS = Path(__file__).with_name('web')
 LOG = logging.getLogger('soapypower.gui')
@@ -286,7 +288,11 @@ class Control:
         if sys.platform == 'darwin' and (self.repo / 'tools/macos_runner/queue.sh').is_file():
             try:
                 result = subprocess.run(
-                    ['launchctl', 'print', 'gui/{}/no.djayuffe.soapy-power-runner'.format(os.getuid())],
+                    [
+                        'launchctl',
+                        'print',
+                        'gui/{}/no.djayuffe.soapy-power-runner'.format(getattr(os, 'getuid', int)()),
+                    ],
                     capture_output=True,
                     text=True,
                     timeout=2,
@@ -337,19 +343,12 @@ class Control:
         return None
 
     def building(self, folder):
-        try:
-            import fcntl
+        from soapypower.filelock import held
 
-            lock=folder / ('.report.lock' if folder.name.startswith('fullrange-') else '.analysis.lock')
-            with lock.open('r') as f:
-                try:
-                    fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return True
-                fcntl.flock(f, fcntl.LOCK_UN)
-        except (OSError, ImportError):
-            pass
-        return False
+        try:
+            return held(folder / ('.report.lock' if folder.name.startswith('fullrange-') else '.analysis.lock'))
+        except OSError:
+            return False
 
     def item(self, folder):
         if folder.name.startswith('expert-'):
@@ -405,7 +404,9 @@ class Control:
             status = 'interrupted'
         if status not in ('running', 'paused') and self.building(folder):
             status = 'reporting'
-        elif status not in ('running', 'paused') and any((folder/name).is_file() for name in ('analysis-failure.txt','report-failure.txt')):
+        elif status not in ('running', 'paused') and any(
+            (folder / name).is_file() for name in ('analysis-failure.txt', 'report-failure.txt')
+        ):
             status = 'report_failed'
         return dict(
             id=folder.name,
@@ -487,7 +488,9 @@ class Control:
         if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
             return False
         try:
-            result = subprocess.run(['ps', '-p', str(pid), '-o', 'command='], capture_output=True, text=True, timeout=2)
+            result = subprocess.run(
+                ['ps', '-ww', '-p', str(pid), '-o', 'command='], capture_output=True, text=True, timeout=2, env=PS_ENV
+            )
             return result.returncode == 0 and 'superscan_run.py' in result.stdout and str(folder) in result.stdout
         except (OSError, subprocess.TimeoutExpired):
             return False
@@ -514,7 +517,11 @@ class Control:
                 continue
             try:
                 r = subprocess.run(
-                    ['ps', '-p', str(job['pid']), '-o', 'command='], capture_output=True, text=True, timeout=2
+                    ['ps', '-ww', '-p', str(job['pid']), '-o', 'command='],
+                    capture_output=True,
+                    text=True,
+                    timeout=2,
+                    env=PS_ENV,
                 )
                 if re.search(r'/(runner\.(?:sh|py)|run_session\.sh)(?:\s|$)', r.stdout):
                     return True
@@ -853,7 +860,7 @@ class Control:
             paused_seconds=m.get('paused_seconds'),
             attempts=objects(m.get('attempts'))[-100:],
             log=tail(logpath) if logpath else '',
-            report_error=tail(folder / 'analysis-failure.txt', 3000) or tail(folder/'report-failure.txt',3000),
+            report_error=tail(folder / 'analysis-failure.txt', 3000) or tail(folder / 'report-failure.txt', 3000),
             stop_requested=(folder / 'stop-request.json').exists(),
         )
 
@@ -995,7 +1002,15 @@ class Handler(BaseHTTPRequestHandler):
                         'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
                     },
                 )
-            elif url.path in ('/app.js', '/workbench.js', '/satellites.js', '/skyview.js', '/clock.js', '/worldmap.js', '/style.css'):
+            elif url.path in (
+                '/app.js',
+                '/workbench.js',
+                '/satellites.js',
+                '/skyview.js',
+                '/clock.js',
+                '/worldmap.js',
+                '/style.css',
+            ):
                 p = ASSETS / url.path[1:]
                 self.send(200, p.read_bytes(), 'text/javascript' if p.suffix == '.js' else 'text/css')
             elif url.path == '/world-land.json':
@@ -1015,7 +1030,10 @@ class Handler(BaseHTTPRequestHandler):
 
                 self.send(200, job_detail(control.sessions, parse_qs(url.query).get('id', [''])[0]))
             elif url.path == '/api/health':
-                self.send(200, dict(service='soapy_power', instance_id=control.instance_id, pid=os.getpid(), unix_s=time.time()))
+                self.send(
+                    200,
+                    dict(service='soapy_power', instance_id=control.instance_id, pid=os.getpid(), unix_s=time.time()),
+                )
             elif url.path == '/api/state':
                 self.send(200, control.snapshot())
             elif url.path == '/api/session':

@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import os
 from pathlib import Path
 import time
 from unittest import mock
@@ -9,6 +10,8 @@ from unittest import mock
 import numpy as np
 import pytest
 from soapypower import gui_jobs, satellites as sat
+
+POSIX_ONLY = pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: symlink targets such as /tmp')
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,6 +157,7 @@ def test_prepare_freezes_reference_before_rx_and_rejects_changed_cache(local, mo
         sat.freeze(ROOT, local, folder, payload['satellite'])
 
 
+@POSIX_ONLY
 def test_reference_escape_rejected(local, tmp_path):
     folder = local / 'superscan-20261127-000000'
     folder.mkdir()
