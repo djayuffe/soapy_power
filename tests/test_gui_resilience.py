@@ -428,7 +428,7 @@ def test_satellite_routes_validate_observer_and_never_queue_rx(server):
     assert json.loads((c.sessions / 'qth.json').read_text()) == newer
     assert len(list((c.sessions / '.observer-history').glob('*.json'))) == 1
     assert os.name == 'nt' or (c.sessions / 'qth.json').stat().st_mode & 0o777 == 0o600  # no POSIX modes on Windows
-    assert (c.sessions / '.observer-history').stat().st_mode & 0o777 == 0o700
+    assert os.name == 'nt' or (c.sessions / '.observer-history').stat().st_mode & 0o777 == 0o700
     with pytest.raises(urllib.error.HTTPError):
         post(c, url, '/api/satellites/observer', dict(qth, lat_deg=True))
     with mock.patch.object(c.satellites, 'refresh', return_value={'state': 'starting'}) as refresh:
