@@ -32,10 +32,10 @@ const DEFAULTS = {
   noise: { taMode: 'sky', ta: 200, ground: 290, air: 270, atmos: 0.05, iono: 0, rfi: 0, tec: 10, mag: 40 },
   pol: { hand: 'RHCP', tx: 'unknown', angle: 0, ar: 1 },
   ant: { source: 'analytic', kappa: 2, beta: 2, heading: 0, tilt: 0, hole: 0, width: 15, eta: 85 },
-  tle: { group: 'downlinks' }
+  tle: { group: 'band' }
 };
 const clone = o => JSON.parse(JSON.stringify(o));
-const STORE_KEY = 'soapy_power.geoqfh.v1';
+const STORE_KEY = 'soapy_power.geoqfh.v2';
 const Store = {
   get(k) { try { return JSON.parse(localStorage.getItem(STORE_KEY + '.' + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(STORE_KEY + '.' + k, JSON.stringify(v)); } catch { /* storage unavailable or full */ } },
@@ -148,14 +148,14 @@ async function fetchElements(force = false) {
   if (!force && cached?.source?.startsWith(source) && Date.now() - cached.at < 600000) return setCatalog(cached.text, cached.source);
   try {
     const c = await Soapy.catalog(group, S.rf.lo, S.rf.hi);
-    if (!c.elements) throw Error('the cache has no satellites for scope “' + group + '”');
+    if (!c.elements) throw Error(group === 'band' ? `no cached satellite has a downlink in ${S.rf.lo}–${S.rf.hi} MHz` : 'the cache has no satellites for scope “' + group + '”');
     const label = source + (c.fetched_utc ? ' (fetched ' + isoS(Date.parse(c.fetched_utc)) + ' UTC)' : '');
     setCatalog(c.elements, label); Store.set('tle', { text: c.elements, source: label, at: Date.now() });
     const m = new Map(); for (const [id, lo, hi, text] of c.transmitters) addTx(m, id, lo, hi, cleanName(text));
     if (m.size) setTransmitters(m, 'SatNOGS (soapy_power cache)');
     toast(`${App.sats.length} satellites from the soapy_power SatNOGS cache`, 'good');
   } catch (e) {
-    if (cached?.text) { setCatalog(cached.text, cached.source + ' (stored ' + isoS(cached.at) + ')'); toast('Catalogue unavailable (' + e.message + '); using stored elements', 'warning'); }
+    if (cached?.text) { setCatalog(cached.text, cached.source + ' (stored ' + isoS(cached.at) + ')'); toast('Catalogue not updated: ' + e.message + '. The previous elements stay loaded.', 'warning'); }
     else throw Error('Satellite catalogue unavailable (' + e.message + '). Update SatNOGS data in soapy_power, or paste TLE / OMM JSON in Setup.');
   }
 }
@@ -760,6 +760,8 @@ function setK(k, v) {
   if (k === 'rf.freq' || k === 'rf.lo' || k === 'rf.hi') S.rf.band = FIELDS['rf.band'][2].map(o => o[0]).find(b => b === [S.rf.freq, S.rf.lo, S.rf.hi].join(',')) || '0,0,0';
   if (k === 'obs.lat' || k === 'obs.lon') { App.terrain.rasters = []; App.terrain.site = null; App.terrain.horizon = null; App.terrain.status = 'Terrain not loaded for this position';
     if (fin(S.obs.lat) && fin(S.obs.lon)) moveObserver(S.obs.lat, S.obs.lon).catch(e => toast(e.message, 'warning')); }
+  /* the host catalogue follows the scope and, for the band scope, the RF band */
+  if (k === 'tle.group' || (S.tle.group === 'band' && ['rf.band', 'rf.freq', 'rf.lo', 'rf.hi'].includes(k))) { clearTimeout(setK.catalog); setK.catalog = setTimeout(() => fetchElements(true).catch(e => toast(e.message, 'warning')), 800); }
   if (['obs.agl', 'mask.domExclude', 'mask.refraction'].includes(k) && App.terrain.site) computeHorizon();
   saveSettings(); syncFields(); Bus.emit('param', k);
   if (g !== 'tle' && k !== 'time.speed') invalidate(g === 'ant' ? 350 : 200);
