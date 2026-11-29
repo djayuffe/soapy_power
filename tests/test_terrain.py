@@ -91,6 +91,21 @@ def test_geotiff_reader_lzw_table_resets_and_pixel_is_point():
     assert (geo['x0'], geo['y1']) == (10.0, 20.0)
 
 
+def test_sparse_blocks_are_missing_data_and_the_cache_format_round_trips():
+    z = np.full((300, 260), 12.5, dtype='f4')
+    z[:128, :128] = np.nan  # one whole tile without data, as ArcGIS writes open sea
+    blob = write_geotiff(z, 1000.0, 9000.0, 1.0, sparse=True)
+    assert len(blob) == len(write_geotiff(z, 1000.0, 9000.0, 1.0)) - 128 * 128 * 4
+    got, geo = terrain.read_geotiff(blob)
+    assert np.isnan(got[:128, :128]).all() and (got[128:, :] == 12.5).all() and (got[:, 128:] == 12.5).all()
+    again, geo2 = terrain.read_geotiff(terrain.write_geotiff(got, geo))
+    np.testing.assert_array_equal(again, got)
+    keys = ('epsg', 'x0', 'y1', 'dx', 'dy', 'w', 'h')
+    assert {k: geo2[k] for k in keys} == {k: geo[k] for k in keys}
+    stripped = write_geotiff(z, 0.0, 300.0, 1.0, tiled=False, sparse=True)
+    assert np.isnan(terrain.read_geotiff(stripped)[0][:16, :128]).all()
+
+
 def test_geotiff_reader_rejects_unsupported_input():
     with pytest.raises(ValueError, match='Not a TIFF'):
         terrain.read_geotiff(b'<ServiceExceptionReport>nope</ServiceExceptionReport>')
@@ -178,20 +193,42 @@ def fake_service(fail=()):
     return getter, calls
 
 
-def test_fetch_builds_a_private_cache_and_keeps_failures_visible(tmp_path):
-    getter, calls = fake_service(fail=('dom',))
+def test_fetch_builds_a_private_cache_all_or_nothing(tmp_path):
     qth = dict(lat_deg=LAT, lon_deg=LON)
+    getter, _ = fake_service(fail=('dom',))
+    with pytest.raises(RuntimeError, match=r'incomplete.*dom \+-250 m.*dom \+-2000 m'):
+        terrain.fetch(tmp_path, qth, getter=getter)
+    assert not (tmp_path / 'terrain').exists() and not list(tmp_path.glob('.terrain-*'))
+    getter, calls = fake_service()
     value = terrain.fetch(tmp_path, qth, getter=getter)
-    assert [r['kind'] for r in value['rasters']] == ['dtm', 'dtm', 'dtm'] and len(value['errors']) == 2
+    assert [r['kind'] for r in value['rasters']] == ['dtm', 'dom', 'dtm', 'dom', 'dtm'] and value['errors'] == []
     assert terrain.manifest(tmp_path) == value and terrain.matches(value, qth)
+    assert all(r['sha256'] != r['source_sha256'] for r in value['rasters'])  # normalized for every reader
     assert not terrain.matches(value, dict(lat_deg=LAT + 0.01, lon_deg=LON))
     if os.name != 'nt':
         assert (tmp_path / 'terrain').stat().st_mode & 0o777 == 0o700
     assert len(calls) == 10 and not list(tmp_path.glob('.terrain-*'))
     getter, _ = fake_service(fail=('dtm', 'dom'))
-    with pytest.raises(RuntimeError, match='No terrain model'):
+    with pytest.raises(RuntimeError, match='incomplete'):
         terrain.fetch(tmp_path, qth, getter=getter)
     assert terrain.manifest(tmp_path) == value  # the previous cache survives a failed refresh
+
+
+def test_ground_height_needs_the_fine_model_but_sea_falls_back_to_coarse_layers(tmp_path):
+    value = cache(tmp_path)
+    rasters = terrain.load(tmp_path, value)
+    where = terrain.site(LAT, LON)
+    coarse_only = [r for r in rasters if not (r['kind'] == 'dtm' and r['geo']['dx'] <= terrain.FINE_STEP_M)]
+    with pytest.raises(ValueError, match='ground height is unknown'):
+        terrain.horizon(coarse_only, where, terrain.params())
+    # open sea north of the antenna: missing in the 1 m and 10 m models, present in the 100 m model
+    for r in rasters:
+        if r['kind'] == 'dtm' and r['geo']['dx'] < 100:
+            g = r['geo']
+            ys = g['y1'] - (np.arange(g['h']) + 0.5) * g['dy']
+            r['z'][ys > where['y'] + 120, :] = np.nan
+    result = terrain.horizon(rasters, where, terrain.params())
+    assert result['complete'][0] and result['cover'][0] > 0.98 and result['el_deg'][0] < 0.5
 
 
 @POSIX_ONLY

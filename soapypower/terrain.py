@@ -48,6 +48,7 @@ R_EARTH = 6371000.0
 DEFAULTS = dict(agl_m=6.0, dom_exclude_m=15.0, refraction_k=1.0)
 LIMITS = dict(agl_m=(0.5, 200.0), dom_exclude_m=(0.0, 200.0), refraction_k=(1.0, 2.0))
 ATTRIBUTION = 'Terrain © Kartverket (hoydedata.no), CC BY 4.0'
+FINE_STEP_M = 2  # the ground height under the antenna must come from a raster at least this fine
 STATE = 'terrain-job.json'
 LOCK = '.terrain.lock'
 
@@ -203,6 +204,11 @@ def read_geotiff(blob):
         raise ValueError('Inconsistent TIFF block table')
     z = np.empty((height, width), dtype='f4')
     for index, (offset, length) in enumerate(zip(offsets, counts)):
+        row, col = (index // across) * bh, (index % across) * bw
+        if length == 0 or offset == 0:
+            # Sparse block (GDAL/ArcGIS write empty blocks this way, e.g. open sea): no data, never zeros.
+            z[row : row + bh, col : col + bw] = np.nan
+            continue
         data = blob[offset : offset + length]
         if len(data) != length:
             raise ValueError('Truncated TIFF block')
@@ -228,7 +234,6 @@ def read_geotiff(blob):
             if predictor == 2:  # horizontal differencing wraps in the sample's own integer width
                 block = np.cumsum(block.astype(dtype.newbyteorder('=')), axis=1, dtype=dtype.newbyteorder('='))
             block = block.astype('f8')
-        row, col = (index // across) * bh, (index % across) * bw
         rows, cols = min(rows_here, height - row), min(bw, width - col)
         if rows > 0 and cols > 0:
             z[row : row + rows, col : col + cols] = block[:rows, :cols]
@@ -260,6 +265,62 @@ def read_geotiff(blob):
         epsg=geokeys.get(3072), w=width, h=height, dx=sx, dy=sy, x0=x0, y1=y1, x1=x0 + sx * width, y0=y1 - sy * height
     )
     return z, geo
+
+
+def write_geotiff(z, geo):
+    """Normalized cache raster: little-endian float32, 64-row strips, uncompressed, NaN = no data.
+
+    Every reader in use (this module and geotiff.js in the browser) decodes it, whatever compression,
+    tiling or sparse blocks the service used."""
+    import numpy as np
+
+    z = np.ascontiguousarray(np.asarray(z, dtype='<f4'))
+    height, width = z.shape
+    rows = 64
+    strips = [z[r : r + rows].tobytes() for r in range(0, height, rows)]
+    nodata = b'nan\0'
+    geokeys = (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, EPSG)
+    entries = [
+        (256, 4, (width,)),
+        (257, 4, (height,)),
+        (258, 3, (32,)),
+        (259, 3, (1,)),
+        (262, 3, (1,)),
+        (273, 4, None),
+        (277, 3, (1,)),
+        (278, 3, (rows,)),
+        (279, 4, tuple(len(b) for b in strips)),
+        (284, 3, (1,)),
+        (339, 3, (3,)),
+        (33550, 12, (geo['dx'], geo['dy'], 0.0)),
+        (33922, 12, (0.0, 0.0, 0.0, geo['x0'], geo['y1'], 0.0)),
+        (34735, 3, geokeys),
+        (42113, 2, nodata),
+    ]
+    letter = {3: 'H', 4: 'I', 12: 'd'}
+
+    def payload(kind, values):
+        return values if kind == 2 else struct.pack('<' + letter[kind] * len(values), *values)
+
+    extra_at = 8 + 2 + 12 * len(entries) + 4
+    sizes = [len(payload(k, v if v is not None else (0,) * len(strips))) for _, k, v in entries]
+    data_at = extra_at + sum(n + (n & 1) for n in sizes if n > 4)
+    offsets, position = [], data_at
+    for strip in strips:
+        offsets.append(position)
+        position += len(strip)
+    ifd, extra = bytearray(struct.pack('<H', len(entries))), bytearray()
+    for tag, kind, values in entries:
+        values = tuple(offsets) if values is None else values
+        raw = payload(kind, values)
+        count = len(raw) if kind == 2 else len(values)
+        if len(raw) <= 4:
+            ifd += struct.pack('<HHI', tag, kind, count) + raw.ljust(4, b'\0')
+        else:
+            ifd += struct.pack('<HHII', tag, kind, count, extra_at + len(extra))
+            extra += raw + (b'\0' if len(raw) & 1 else b'')
+    ifd += struct.pack('<I', 0)
+    return b'II' + struct.pack('<HI', 42, 8) + bytes(ifd) + bytes(extra) + b''.join(strips)
 
 
 # ----------------------------------------------------------------------------------------------- sampling
@@ -323,9 +384,11 @@ def horizon(rasters, where, settings):
 
     dtm = [r for r in rasters if r['kind'] == 'dtm']
     dom = [r for r in rasters if r['kind'] == 'dom']
-    ground = float(layered(dtm, np.array([where['x']]), np.array([where['y']]))[0])
+    fine = [r for r in dtm if r['geo']['dx'] <= FINE_STEP_M]
+    ground = float(layered(fine, np.array([where['x']]), np.array([where['y']]))[0]) if fine else math.nan
     if not math.isfinite(ground):
-        raise ValueError('No valid ground height at the observer')
+        # A coarse model can be metres off at the antenna and tilts every near obstacle; refuse rather than guess.
+        raise ValueError('No {} m terrain model at the observer; the ground height is unknown'.format(FINE_STEP_M))
     z0 = ground + settings['agl_m']
     reff = R_EARTH * max(1.0, settings['refraction_k'])
     d = np.asarray(steps())
@@ -444,11 +507,12 @@ def fetch(sessions, qth, progress=lambda text: None, getter=_get):
             progress('Downloading {} +-{} m at {} m ({}/{})'.format(kind.upper(), radius, step, number, len(JOBS)))
             try:
                 blob, name, z, geo = fetch_one(kind, where['x'], where['y'], radius, step, getter)
-            except Exception as error:  # one failed layer degrades coverage; it is recorded, never hidden
+            except Exception as error:  # collected so the failure names every layer, then the download fails
                 errors.append('{} +-{} m: {}'.format(kind, radius, error))
                 continue
             file = '{}-{}-{}.tif'.format(number - 1, kind, radius)
-            (stage / file).write_bytes(blob)
+            normalized = write_geotiff(z, geo)
+            (stage / file).write_bytes(normalized)
             rasters.append(
                 dict(
                     file=file,
@@ -456,14 +520,15 @@ def fetch(sessions, qth, progress=lambda text: None, getter=_get):
                     coverage=name,
                     radius_m=radius,
                     step_m=step,
-                    bytes=len(blob),
-                    sha256=hashlib.sha256(blob).hexdigest(),
+                    bytes=len(normalized),
+                    sha256=hashlib.sha256(normalized).hexdigest(),
+                    source_sha256=hashlib.sha256(blob).hexdigest(),
                     valid_fraction=round(float((z == z).mean()), 4),
                     **{k: geo[k] for k in ('w', 'h', 'dx', 'dy', 'x0', 'y0', 'x1', 'y1')},
                 )
             )
-        if not any(r['kind'] == 'dtm' for r in rasters):
-            raise RuntimeError('No terrain model could be downloaded: ' + '; '.join(errors))
+        if errors:  # all layers or nothing, as for the SatNOGS cache: a degraded cache never replaces a good one
+            raise RuntimeError('Terrain download incomplete; the previous cache is kept: ' + '; '.join(errors))
         manifest = dict(
             version=1,
             source='Kartverket WCS (wcs.geonorge.no), EPSG:25833, heights in the source vertical datum',

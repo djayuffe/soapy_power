@@ -81,6 +81,7 @@ def write_geotiff(
     dtype='f4',
     block=128,
     pixel_is_point=False,
+    sparse=False,
 ):
     z = np.asarray(z)
     h, w = z.shape
@@ -109,6 +110,8 @@ def write_geotiff(
             data = {'none': lambda b: b, 'deflate': zlib.compress, 'lzw': lzw_encode, 'packbits': packbits_encode}[
                 compression
             ](data)
+            if sparse and np.isnan(part).all():
+                data = b''  # ArcGIS/GDAL sparse block: offset 0, byte count 0
             blocks.append(data)
     code = {'none': 1, 'deflate': 8, 'lzw': 5, 'packbits': 32773}[compression]
     fmt = {'f': 3, 'i': 2, 'u': 1}[dt.kind]
@@ -160,7 +163,7 @@ def write_geotiff(
     block_base = offset_base + extra_len
     offsets, position = [], block_base
     for b in blocks:
-        offsets.append(position)
+        offsets.append(position if b else 0)
         position += len(b)
     payloads[324 if tiled else 273] = (4, offsets)
     ifd = bytearray(struct.pack(order + 'H', count))
@@ -208,7 +211,8 @@ def write_cache(sessions, lat, lon, house=None, compression='none'):
         z = ridge_terrain(gx, gy, cx, cy)
         if kind == 'dom' and house is not None:
             z = np.where((np.abs(gx - cx) < house[0]) & (np.abs(gy - cy) < house[0]), z + house[1], z)
-        blob = write_geotiff(z, x0, y1, step, compression=compression)
+        source = write_geotiff(z, x0, y1, step, compression=compression)
+        blob = terrain.write_geotiff(*terrain.read_geotiff(source))  # normalized like a real download
         name = '{}-{}-{}.tif'.format(number, kind, radius)
         (folder / name).write_bytes(blob)
         rasters.append(
@@ -220,6 +224,7 @@ def write_cache(sessions, lat, lon, house=None, compression='none'):
                 step_m=step,
                 bytes=len(blob),
                 sha256=hashlib.sha256(blob).hexdigest(),
+                source_sha256=hashlib.sha256(source).hexdigest(),
                 valid_fraction=1.0,
                 w=n,
                 h=n,

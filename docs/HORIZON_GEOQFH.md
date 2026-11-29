@@ -74,8 +74,22 @@ Rasters (Kartverket WCS 1.0, EPSG:25833 GeoTIFF, about 15 MB) are cached in
 | DOM | ±2 km | 4 m |
 | DTM | ±50 km | 100 m |
 
-A failed layer reduces coverage and is reported. It is never hidden. Hillshade
-(`skyggerelieff`) coverages are never selected.
+Downloads are all or nothing, like the SatNOGS cache. If any layer fails, the
+job fails and names every failed layer, and the previous cache and mask stay
+in place. Hillshade (`skyggerelieff`) coverages are never selected.
+
+Kartverket omits blocks that contain no data, such as open sea, and writes them
+as sparse GeoTIFF tiles. These are read as missing data, never as zeros. The
+ray march then falls back to the next coarser layer, so a fjord is sampled from
+the 100 m model instead of being counted as a gap.
+
+Cached rasters are rewritten in one normalised form (uncompressed float32 with
+NaN for no data). The host and the browser therefore decode identical numbers.
+The original response digests are kept in the manifest.
+
+The ground height under the antenna must come from the 1 m DTM. If it is
+missing, publishing is refused, because a coarse model can be metres off and
+tilts every nearby obstacle.
 
 The ray march is the GeoQFH V18 algorithm, ported exactly. The port matches the
 browser implementation to floating-point precision on synthetic terrain. Each
