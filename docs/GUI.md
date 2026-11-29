@@ -100,6 +100,12 @@ prioritizes a selected NORAD in the bounded world map. Observer changes invalida
 a reviewed target, so prepare it again before queuing. See the
 [selection and review workflow](SATNOGS_GUI.md#selection-reconnect-and-review-workflow).
 
+**GeoQFH** in the toolbar opens the integrated observatory in a new tab, and
+**Elevation mask · terrain horizon** in the SatNOGS panel downloads Kartverket
+terrain on this host, computes the 360° horizon and publishes it with the
+observer. Changing the mask, like moving the observer, invalidates reviewed
+targets. See [terrain horizon mask and GeoQFH](HORIZON_GEOQFH.md).
+
 Automatic reports now include all-record telemetry exports, feature inventories,
 telemetry plots and measured-dwell waterfall previews. Full-range sessions support
 GUI report regeneration without reception. See [automatic report and waterfall

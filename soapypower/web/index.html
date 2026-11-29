@@ -15,6 +15,7 @@
     <script defer src="/satellites.js"></script>
     <script defer src="/skyview.js"></script>
     <script defer src="/worldmap.js"></script>
+    <script defer src="/horizon.js"></script>
   </head>
   <body>
     <header class="app-header">
@@ -40,6 +41,7 @@
           Overview
         </button>
         <button id="satellite-nav">SatNOGS</button>
+        <a class="nav-link" id="geoqfh-nav" href="/geoqfh/" target="_blank" rel="noopener" title="Terrain horizon, QFH antenna, link budget and 3D sky views (new tab)">GeoQFH</a>
         <button id="workbench-nav">Workbench</button>
         <button id="history-nav">
           Sessions
@@ -441,7 +443,7 @@
             <label><span>Other satellites</span><input id="sky-others" type="checkbox" checked aria-label="Show other visible satellites"></label>
           </div>
           <div class="sky-grid">
-            <div class="sky-map"><canvas id="sky-polar" role="img" aria-label="Predicted satellite sky plot. North up, East right, elevation 90 degrees at center."></canvas><p class="subtle">○ AOS · □ LOS · cyan selected pass · amber elevation mask · click a visible satellite to select</p></div>
+            <div class="sky-map"><canvas id="sky-polar" role="img" aria-label="Predicted satellite sky plot. North up, East right, elevation 90 degrees at center."></canvas><p class="subtle">○ AOS · □ LOS · cyan selected pass · amber: elevation mask (shaded where terrain hides the sky) · click a visible satellite to select</p></div>
             <div class="sky-readout">
               <strong id="sky-name">No pass selected</strong><p id="sky-event" class="sky-event">Waiting for orbital geometry</p><label>Downlink reference<select id="sky-transmitter" aria-label="Downlink reference"><option>No downlink loaded</option></select></label><button id="sky-prepare" disabled>Prepare selected downlink</button><span class="subtle">Opens a plan for review; playback does not schedule RX.</span><div id="sky-clock" class="sky-clock">—</div><p id="sky-status" role="status">Waiting for orbital predictions</p>
               <dl><div><dt>TLE epoch (UTC)</dt><dd id="sky-tle">—</dd></div><div><dt>Azimuth</dt><dd id="sky-az">—</dd></div><div><dt>Elevation</dt><dd id="sky-el">—</dd></div><div><dt>Slant range</dt><dd id="sky-range">—</dd></div><div><dt>Range rate</dt><dd id="sky-rate">—</dd></div><div><dt>Predicted receive</dt><dd id="sky-receive">—</dd></div><div><dt>Doppler</dt><dd id="sky-doppler">—</dd></div><div><dt>AOS (UTC)</dt><dd id="sky-aos">—</dd></div><div><dt>LOS (UTC)</dt><dd id="sky-los">—</dd></div><div><dt>Peak elevation</dt><dd id="sky-peak">—</dd></div></dl>
@@ -466,6 +468,20 @@
             <label>Elevation mask (degrees)<input name="min_elevation_deg" type="number" step="any" min="0" max="90" value="0" required></label>
             <button type="submit">Save local observer</button>
           </div></form>
+        </details>
+        <details id="horizon-panel"><summary>Elevation mask · terrain horizon <span id="horizon-badge" class="badge">—</span></summary>
+          <p>Predictions, pass lists, the sky view and reports hide satellites below max(minimum elevation, horizon profile). The profile is stored with the private observer and frozen into each acquisition reference.</p>
+          <p id="horizon-state" role="status">Loading the observer mask…</p>
+          <canvas id="horizon-profile" class="horizon-profile" role="img" aria-label="Horizon profile: effective elevation mask against azimuth, north at both ends."></canvas>
+          <form id="horizon-form"><div class="satellite-toolbar">
+            <label>Antenna above ground (m)<input name="agl_m" type="number" step="any" min="0.5" max="200" value="6" required></label>
+            <label>Ignore surface model within (m)<input name="dom_exclude_m" type="number" step="any" min="0" max="200" value="15" required></label>
+            <label>Earth radius factor k<input name="refraction_k" type="number" step="any" min="1" max="2" value="1" required></label>
+            <button type="submit" id="horizon-refresh" title="This host downloads Kartverket DTM/DOM around the observer (about 15 MB), computes the 360° horizon and publishes it">Download terrain and publish</button>
+            <button type="button" id="horizon-apply" title="Recompute the profile from the cached rasters with these parameters">Recompute from cache</button>
+            <button type="button" id="horizon-clear">Remove mask</button>
+          </div></form>
+          <p class="subtle"><a href="/geoqfh/" target="_blank" rel="noopener">Open the GeoQFH observatory</a> for the 3D terrain, profiles, Fresnel clearance, the QFH pattern and the link budget. Terrain © <a href="https://hoydedata.no/" target="_blank" rel="noopener">Kartverket</a> (CC BY 4.0); rasters and the profile stay on this host.</p>
         </details>
         <p class="subtle"><a href="https://db.satnogs.org/" target="_blank" rel="noopener">SatNOGS DB</a> · CC BY-SA · cached sources and TLE age shown above. No decoding or confirmed satellite identification from PSD alone.</p>
       </section>

@@ -23,7 +23,7 @@ function skyState(track,time) {
 }
 
 function skySource(data) {
-  return JSON.stringify([data.cache_identity,data.observer,data.lo_hz,data.hi_hz]);
+  return JSON.stringify([data.cache_identity,data.observer,data.horizon?.state,data.horizon?.generated_utc,data.lo_hz,data.hi_hz]);
 }
 
 function syncSkyView(data,force=false) {
@@ -136,7 +136,7 @@ function renderSkyReadout(pass,state,time) {
   skyPut('sky-mode',skyView.mode==='live'?'LIVE UTC':skyView.playing?`PLAYBACK ${skyView.speed}×`:'PLAYBACK PAUSED');
   renderGlobalClock();
   skyPut('sky-name',pass?`${pass.name} · ${pass.norad}`:'No pass selected');skyPut('sky-clock',skyClockText(time));
-  const mask=(skyView.mode==='playback'?skyView.snapshot:skyView.latest)?.observer?.min_elevation_deg??0;
+  const mask=state?skyMaskAt(state.az):skyMaskAt(NaN);
   skyPut('sky-status',!pass?'No eligible pass geometry. Check RF range, observer and TLE freshness.'
     :!state&&pass.map_only?'Set an observer for local angles, or wait for fresh orbital geometry'
     :!state?(time<pass.rise_utc?'Pass has not entered this prediction segment':'Outside this pass segment')
@@ -165,6 +165,28 @@ function renderSkyReadout(pass,state,time) {
   }
 }
 
+function skyMaskData() {
+  const data=skyView.mode==='playback'?skyView.snapshot:skyView.latest;
+  return {horizon:data?.horizon,floor:data?.observer?.min_elevation_deg??0};
+}
+
+function skyMaskAt(az) {
+  const {horizon,floor}=skyMaskData();
+  return horizonMaskAt(horizon,floor,az);
+}
+
+function drawMask(c,cx,cy,r) {
+  // Shade the sky hidden by the mask (between the horizon circle and the mask outline), then outline it.
+  const {horizon}=skyMaskData(),terrain=horizon?.state==='active';
+  c.save();c.beginPath();c.arc(cx,cy,r,0,Math.PI*2);
+  const points=[];
+  for(let az=0;az<=360;az+=terrain?1:4){const p=skyProjection(az%360,skyMaskAt(az%360),cx,cy,r);if(p)points.push(p);}
+  points.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();
+  c.fillStyle=terrain?'rgba(186,147,85,.22)':'rgba(186,147,85,.10)';c.fill('evenodd');
+  c.setLineDash(terrain?[]:[5,4]);c.strokeStyle='#ba9355';c.lineWidth=terrain?1.3:1;c.beginPath();
+  points.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();c.stroke();c.restore();
+}
+
 function drawPolar(pass,state,time) {
   const plot=skyCanvas('sky-polar');if(!plot)return;
   const {context:c,width:w,height:h}=plot,cx=w/2,cy=h/2,r=Math.max(1,Math.min(w,h)/2-40);
@@ -181,8 +203,7 @@ function drawPolar(pass,state,time) {
     const p=skyProjection(az,0,cx,cy,r+21);c.fillText(name,p.x,p.y);
   });
   c.fillStyle='#8b9bad';c.fillText('90°',cx,cy+12);
-  const mask=(skyView.mode==='playback'?skyView.snapshot:skyView.latest)?.observer?.min_elevation_deg??0;
-  c.save();c.setLineDash([5,4]);c.strokeStyle='#ba9355';c.beginPath();c.arc(cx,cy,r*(90-mask)/90,0,Math.PI*2);c.stroke();c.restore();
+  drawMask(c,cx,cy,r);
   c.save();c.beginPath();c.arc(cx,cy,r,0,Math.PI*2);c.clip();
   if(pass?.sky_track?.az_deg) {
     const track=pass.sky_track;c.strokeStyle='#76cadb';c.lineWidth=1.7;c.beginPath();let pen=false;
@@ -202,7 +223,7 @@ function drawPolar(pass,state,time) {
     const otherPasses=skyView.mode==='live'?(data?.world||[]).map(o=>({...o,sky_track:o.track,map_only:true})):skyView.passes;
     for(const p of otherPasses) {
       if(p.norad===pass?.norad||seen.has(p.norad))continue;
-      const other=skyState(p.sky_track,time);if(!other||other.el<=mask)continue;seen.add(p.norad);
+      const other=skyState(p.sky_track,time);if(!other||other.el<=skyMaskAt(other.az))continue;seen.add(p.norad);
       const point=skyProjection(other.az,other.el,cx,cy,r);if(!point)continue;
       c.fillStyle='#7896af';c.beginPath();c.arc(point.x,point.y,3,0,Math.PI*2);c.fill();
       skyView.hits.push({...point,pass:p});
@@ -211,7 +232,7 @@ function drawPolar(pass,state,time) {
   }
   if(state&&state.el>=0) {
     const point=skyProjection(state.az,state.el,cx,cy,r);
-    c.fillStyle=state.el>mask?'#a1e4ee':'#d4ad6c';c.beginPath();c.arc(point.x,point.y,6,0,Math.PI*2);c.fill();
+    c.fillStyle=state.el>skyMaskAt(state.az)?'#a1e4ee':'#d4ad6c';c.beginPath();c.arc(point.x,point.y,6,0,Math.PI*2);c.fill();
     c.strokeStyle='#fff';c.lineWidth=1;c.stroke();skyView.hits.push({...point,pass});
     c.textAlign='left';c.fillText(pass.name.slice(0,24),point.x+9,point.y-9);
   }
@@ -229,7 +250,10 @@ function drawElevation(pass,time) {
   const x=t=>left+(t-pass.rise_utc)/span*(right-left),y=el=>bottom-Math.max(0,Math.min(90,el))/90*(bottom-top);
   c.strokeStyle='#76cadb';c.lineWidth=1.5;c.beginPath();
   track.times_s.forEach((t,i)=>{if(i)c.lineTo(x(t),y(track.el_deg[i]));else c.moveTo(x(t),y(track.el_deg[i]));});c.stroke();
-  c.save();c.setLineDash([4,4]);c.strokeStyle='#ba9355';c.beginPath();c.moveTo(left,y((skyView.mode==='playback'?skyView.snapshot:skyView.latest)?.observer?.min_elevation_deg??0));c.lineTo(right,y((skyView.mode==='playback'?skyView.snapshot:skyView.latest)?.observer?.min_elevation_deg??0));c.stroke();c.restore();
+  // Mask under the satellite: follows the terrain profile along the track azimuths.
+  const maskAt=i=>finite(track.mask_deg?.[i])?track.mask_deg[i]:skyMaskAt(track.az_deg?.[i]);
+  c.save();c.setLineDash([4,4]);c.strokeStyle='#ba9355';c.beginPath();
+  track.times_s.forEach((t,i)=>{if(i)c.lineTo(x(t),y(maskAt(i)));else c.moveTo(x(t),y(maskAt(i)));});c.stroke();c.restore();
   if(time>=pass.rise_utc&&time<=pass.set_utc){c.strokeStyle='#fff';c.beginPath();c.moveTo(x(time),top);c.lineTo(x(time),bottom);c.stroke();}
   for(let i=0;i<=4;i++){c.textAlign=i===0?'left':i===4?'right':'center';c.fillStyle='#96a9bc';c.fillText(skyTimeUTC(pass.rise_utc+i*span/4),left+i*(right-left)/4,h-9);}
 }

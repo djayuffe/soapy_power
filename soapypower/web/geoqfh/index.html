@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a121d">
+<meta name="csrf-token" content="__TOKEN__">
+<title>GeoQFH · soapy_power observatory</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/geoqfh/style.css">
+<script defer src="/geoqfh/vendor/plotly-3.3.1.min.js"></script>
+<script defer src="/geoqfh/vendor/satellite-6.0.1.min.js"></script>
+<script defer src="/geoqfh/vendor/proj4-2.12.1.min.js"></script>
+<script defer src="/geoqfh/vendor/geotiff-2.1.3.min.js"></script>
+<script defer src="/geoqfh/vendor/topojson-client-3.1.0.min.js"></script>
+<script defer src="/geoqfh/vendor/world-atlas-2.0.2.js"></script>
+<script defer src="/geoqfh/bridge.js"></script>
+<script defer src="/geoqfh/app.js"></script>
+</head>
+<body>
+<header class="app">
+  <div class="row">
+    <div class="brand"><a href="/" title="Back to the soapy_power receiver console"><b>GeoQFH</b></a><small>soapy_power observatory · V18</small></div>
+    <div class="clock"><b id="clkUtc">—</b><span id="clkLocal"></span></div>
+    <div class="group" role="group" aria-label="Time controls">
+      <button id="bLive" title="Live UTC (L)">● Live</button><button id="bBack" title="Back 1 minute">−1m</button><button id="bPlay" title="Play / pause (Space)" aria-label="Play or pause">▶</button><button id="bFwd" title="Forward 1 minute">+1m</button>
+      <select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="600">600×</option></select>
+      <input id="clkSet" type="datetime-local" step="1" aria-label="Set UTC time" title="Set UTC time">
+    </div>
+    <div class="group"><select id="satSel" aria-label="Satellite"></select><select id="passSel" aria-label="Pass"></select><button id="bAos" title="Jump to culmination of the selected pass">TCA</button><button id="bNext" title="Jump to the next acquisition">Next ⇥</button></div>
+    <span class="grow"></span>
+    <div class="group"><span id="computing" class="note" hidden>computing…</span><button class="chip" id="cObs"></button><button class="chip" id="cTle"></button><button class="chip" id="cTer"></button><button class="chip" id="cMask"></button><button class="chip" id="cSoapy" title="soapy_power link: published mask and terrain job"></button></div>
+  </div>
+  <div class="timeline"><span></span><canvas id="density" title="Pass density over the prediction window"></canvas><span></span><span id="scrubA"></span><input id="scrub" type="range" min="0" step="1" aria-label="Time within the prediction window"><span id="scrubB"></span></div>
+  <div class="bar" id="progress"></div>
+</header>
+<div class="shell"><nav id="nav" aria-label="Views"></nav><main id="main"></main></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript><p class="note">GeoQFH needs JavaScript.</p></noscript>
+</body>
+</html>

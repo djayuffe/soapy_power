@@ -64,3 +64,34 @@ def test_spur_tracker_preserves_off_center_common_if_support():
     tracks=_select_tracks(captures,peaks,(1,),1,3)
     assert tracks and tracks[0]['hits']==3
     assert tracks[0]['law']==(1,1,'signal')
+
+
+def test_sky_coordinates_follow_east_north_up_convention():
+    from report_orbits import sky_coordinates
+    xyz = np.array(sky_coordinates([0, 90, 180, 270, 0], [0, 0, 0, 0, 90])).T
+    np.testing.assert_allclose(xyz, [[0,1,0], [1,0,0], [0,-1,0], [-1,0,0], [0,0,1]], atol=1e-12)
+    np.testing.assert_allclose(np.linalg.norm(xyz, axis=1), 1)
+
+
+def test_sky_coordinates_remain_continuous_through_north():
+    from report_orbits import sky_coordinates
+    xyz = np.array(sky_coordinates([359, 0, 1], [45, 45, 45])).T
+    assert np.max(np.linalg.norm(np.diff(xyz, axis=0), axis=1)) < .02
+
+
+def test_display_tracks_selects_visible_sampled_peaks_and_preserves_gaps():
+    from report_orbits import display_tracks
+    def track(norad, elevations):
+        return dict(norad=norad, name=str(norad), times_s=[0, 5, 10], az_deg=[0, 1, 2], el_deg=elevations)
+    data = dict(elevation_mask_deg=10, tracks=[track(1, [20, 0, 30]), track(2, [0, 0, 0]), track(3, [10, 80, 20])])
+    selected = display_tracks(data)
+    assert [row[0]['norad'] for row in selected] == [3, 1]
+    assert selected[1][4].tolist() == [True, False, True]
+    assert selected[0][5] == 1
+    assert len(display_tracks(data, limit=1)) == 1
+
+
+def test_display_tracks_rejects_misaligned_geometry():
+    from report_orbits import display_tracks
+    with pytest.raises(ValueError, match='aligned'):
+        display_tracks(dict(tracks=[dict(times_s=[0, 1], az_deg=[0], el_deg=[10, 20])]))

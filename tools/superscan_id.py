@@ -109,7 +109,8 @@ def stacked(A, p, tx, shift=0.0, min_el=5.0):
         samples, times, predictions, row_ids, group_ids = [], [], [], [], []
         for gi, (cols, t) in enumerate(c['groups']):
             ok = np.isfinite(t) & (t >= p['t'][0]) & (t <= p['t'][-1])
-            rows = np.flatnonzero(ok & (np.interp(np.nan_to_num(t), p['t'], p['el']) > min_el))
+            floor = np.maximum(min_el, np.interp(np.nan_to_num(t), p['t'], np.nan_to_num(p['mask'], nan=90))) if 'mask' in p else min_el
+            rows = np.flatnonzero(ok & (np.interp(np.nan_to_num(t), p['t'], p['el']) > floor))
             if not len(rows):
                 continue
             fp = f_tx * (1 - np.interp(t[rows], p['t'], p['rr']) / sd.C)
@@ -285,6 +286,7 @@ def identify(A, satdb_dir=None, qth_path=None):
     tles = [x for x, e in eligibility if e['eligible']]
     preds = sd.predict(db, qth, t0, t1, bands, max_tle_age_days=max_age)
     res['available'] = True; res['qth_source'] = qth.get('source', '')
+    res['mask'] = sd.horizon_module().public(qth)          # profile and summary only; never the position
     used = set()
     for Bd in A['bands']:
         for tr in Bd['tracks']:
@@ -435,7 +437,8 @@ def identify(A, satdb_dir=None, qth_path=None):
         row = dict(norad=p['norad'], name=p['name'], sat_status=p['sat_status'],tle_epoch_utc=p.get('tle_epoch_utc'),tle_age_days_at_scan_midpoint=p.get('tle_age_days_at_scan_midpoint'), max_el=p['max_el'], t_max_el_s=p['t_max_el'] - t_ref,
                    t_rise_s=p['t_rise'] - t_ref, t_set_s=p['t_set'] - t_ref, heard=p['norad'] in used, candidate=p['norad'] in cand,
                    transmitters=[dict(f_mhz=x['f_hz'] / 1e6, mode=x['mode'], baud=x['baud'], alive=x['alive'], status=x['status'], description=x['description']) for x in p['transmitters']],
-                   curve_t_s=(p['t'] - t_ref).tolist(), curve_el=np.nan_to_num(p['el'], nan=-90).tolist(), curve_rr=np.nan_to_num(p['rr']).tolist())
+                   curve_t_s=(p['t'] - t_ref).tolist(), curve_el=np.nan_to_num(p['el'], nan=-90).tolist(), curve_rr=np.nan_to_num(p['rr']).tolist(),
+                   curve_mask=np.nan_to_num(p.get('mask', np.full(len(p['t']), float(qth.get('min_elevation_deg', 0)))), nan=90).round(3).tolist())
         res['passes'].append(row)
         if not row['heard'] and not row['candidate'] and alive and p['max_el'] >= 10:
             res['not_heard'].append(row)
@@ -454,7 +457,8 @@ def predicted_curves(A, band, min_el=0.0):
     out = []
     for p in A.get('id', {}).get('passes', []):
         t = np.array(p['curve_t_s']); el = np.array(p['curve_el']); rr = np.array(p['curve_rr'])
-        m = (el > min_el) & (t >= 0) & (t <= A['timing']['span_s'])
+        mask = np.maximum(min_el, np.array(p['curve_mask'])) if len(p.get('curve_mask', [])) == len(t) else min_el
+        m = (el > mask) & (t >= 0) & (t <= A['timing']['span_s'])
         if m.sum() < 2:
             continue
         for x in p['transmitters']:

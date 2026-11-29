@@ -63,8 +63,13 @@ explicitly with `--reference PATH`. The current satellite cache is never silentl
 substituted. A broken frozen reference fails publication; missing references or
 recording-time anchors get an explicit unavailable status and explanatory page.
 
-Outputs include `orbital-context.json`, `orbital-az-el.csv`, and 3D azimuth / time /
-elevation plus polar sky-path pages in PNG/PDF. Predicted downlink trajectories
+Outputs include `orbital-context.json`, `orbital-az-el.csv`, and predicted-geometry pages
+in PNG/PDF. These combine a local east/north/up unit sky dome, a polar view and
+an elevation-over-time panel. Matching colours, first/last visible samples and
+direction arrows link the views to a table with NORAD IDs, downlinks and sampled
+peak elevations. The eight highest visible sampled peaks are selected from the
+exported tracks; these are acquisition-window maxima, not full-pass culminations.
+The dome encodes direction only, not range or orbital altitude. Predicted downlink trajectories
 are shown as dashed paths at the 3D waterfall's base plane, with az/el labels.
 Their base-plane height is a visual anchor, not measured signal strength. The
 same predictions are included when GIF generation is requested. These are SGP4
@@ -76,8 +81,15 @@ end, the frozen observer, transmitter eligibility and the native TLE-age policy.
 No current-time orbital state is used for a historical scan. Propagation is bounded
 to 4096 candidates, 64 exported tracks, four transmitters per track, and roughly
 721 samples per track; plots label at most eight paths. Limits and reference
-scope are exported. Below-mask intervals and azimuth wrap crossings remain gaps
-in the relevant Cartesian trajectory plots.
+scope are exported. The mask is the frozen observer's azimuth-dependent mask
+(minimum elevation and any published terrain or profile horizon, see
+[HORIZON_GEOQFH.md](HORIZON_GEOQFH.md)); every track carries per-sample
+`mask_deg`, the CSV adds `mask_deg` and `above_mask`, the pages shade the terrain
+silhouette in the polar and dome views, add a tracks-against-the-mask azimuth
+panel and report each track's fraction above the mask. Below-mask intervals remain gaps
+(drawn faint and dotted). The unit-vector dome
+remains continuous through the 360°/0° azimuth boundary; azimuth-versus-time
+waterfall overlays split that boundary to avoid false lines across the plot.
 
 ```sh
 python tools/report_auto.py sessions/fullrange-YYYYMMDD-HHMMSS --reference /path/to/archived/reference

@@ -98,7 +98,8 @@ def build(f, g, t, lo, hi, title, nm, suite=None, step=1, orbital=None):
                 seen_paths.add(identity)
                 seconds=np.asarray(track['times_s']);el=np.asarray(track['el_deg']);az=np.asarray(track['az_deg'])
                 frequency=tx['f_hz']*(1-np.asarray(track['range_rate_m_s'])/299792458)/1e6
-                keep=(el>orbital.get('elevation_mask_deg',0))&(frequency>=lo)&(frequency<=hi)
+                mask=np.asarray(track.get('mask_deg') or np.full(len(el),orbital.get('elevation_mask_deg',0)),dtype=float)
+                keep=(el>mask)&(frequency>=lo)&(frequency<=hi)       # per-sample terrain/profile mask
                 if not keep.any():continue
                 peak=int(np.argmax(np.where(keep,el,-90)))
                 label=f"{track['name'][:18]} · {tx['f_hz']/1e6:.3f} MHz · az {az[peak]:.0f} / el {el[peak]:.0f} deg"
