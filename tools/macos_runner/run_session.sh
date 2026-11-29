@@ -163,6 +163,29 @@ RESULT=reanalyze_$ARC"
   [ "$ARC" = 0 ] && exit 0 || exit 1
 fi
 
+satdb_refresh() {  # satdb_refresh [max_age_hours]: refresh $OUTDIR/satdb when missing or older than max_age_hours
+  local age=${1:-0} meta="$OUTDIR/satdb/meta.json"
+  if [ "$age" -gt 0 ] && [ -f "$meta" ] && [ $(( $(date +%s) - $(stat -f %m "$meta" 2>/dev/null || stat -c %Y "$meta" 2>/dev/null || echo 0) )) -lt $(( age * 3600 )) ]; then
+    echo "satdb fresh (< ${age} h)"; return 0; fi
+  "$PY" -c 'import sgp4' >/dev/null 2>&1 || "$PY" -m pip install --quiet sgp4 >/dev/null 2>&1
+  "$PY" "$REPO/tools/satdb.py" refresh "$OUTDIR/satdb" > "$OUTDIR/satdb-refresh.log" 2>&1; local rc=$?
+  echo "satdb refresh exit=$rc sgp4=$("$PY" -c 'import sgp4; print(sgp4.__version__)' 2>/dev/null || echo missing) tle=$(grep -o '"tle_count": [0-9]*' "$OUTDIR/satdb/meta.json" 2>/dev/null | grep -o '[0-9]*$')"
+  return $rc
+}
+# The satellite database refresh is network/file-only: no SDR bindings, discovery or receiver (works without the B200).
+if [ "$(req_field satdb_refresh)" = 1 ]; then
+  unset PYTHONPATH SOAPY_SDR_PLUGIN_PATH
+  PY=""
+  for candidate in "$OUTDIR/.venv/bin/python" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
+    if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then PY="$candidate"; break; fi
+  done
+  [ -n "$PY" ] || { finish "RESULT=satdb_refresh_needs_python_3_9"; exit 1; }
+  satdb_refresh 0 | tee -a "$LOG"; SRC=${PIPESTATUS[0]}
+  finish "SESSION=$OUTDIR/satdb
+RESULT=satdb_refresh_$SRC"
+  exit "$SRC"
+fi
+
 # Typed expert jobs reuse the selected native stack. Offline work bypasses
 # all device discovery; generic drivers retain the explicitly configured stack.
 EXPERT="$(req_field expert)"
@@ -437,7 +460,7 @@ fi
 if [ -n "$MISSING" ]; then echo "FEIL: $PY mangler: $MISSING (send en setup-forespørsel)"; finish "RESULT=missing_packages:$MISSING;PY=$PY;SERIAL=$SERIAL"; exit 1; fi
 echo "python: $PY ($("$PY" --version 2>&1)) PYTHONPATH=${PYTHONPATH:-} SOAPY_SDR_PLUGIN_PATH=${SOAPY_SDR_PLUGIN_PATH:-} DYLD_LIBRARY_PATH=${DYLD_LIBRARY_PATH:-}"
 export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
-if [ "$MODE" = scan ] && [ "$(req_field satdb_refresh)" != 1 ]; then disk_check; fi
+[ "$MODE" != scan ] || disk_check
 [ -z "$EXPERT" ] || expert_run
 DEV="driver=uhd,type=b200,serial=$SERIAL,recv_frame_size=16360,num_recv_frames=1024"
 echo "device: $DEV   UHD_IMAGES_DIR=${UHD_IMAGES_DIR:-<unset>}"
@@ -473,21 +496,6 @@ RESULT=overflow_probe_done"
 fi
 
 # ---- satellite database (SatNOGS transmitters + TLEs) for superscan identification; no SDR use.
-satdb_refresh() {  # satdb_refresh [max_age_hours]: refresh $OUTDIR/satdb when missing or older than max_age_hours
-  local age=${1:-0} meta="$OUTDIR/satdb/meta.json"
-  if [ "$age" -gt 0 ] && [ -f "$meta" ] && [ $(( $(date +%s) - $(stat -f %m "$meta" 2>/dev/null || echo 0) )) -lt $(( age * 3600 )) ]; then
-    echo "satdb fresh (< ${age} h)"; return 0; fi
-  "$PY" -c 'import sgp4' >/dev/null 2>&1 || "$PY" -m pip install --quiet sgp4 >/dev/null 2>&1
-  "$PY" "$REPO/tools/satdb.py" refresh "$OUTDIR/satdb" > "$OUTDIR/satdb-refresh.log" 2>&1; local rc=$?
-  echo "satdb refresh exit=$rc sgp4=$("$PY" -c 'import sgp4; print(sgp4.__version__)' 2>/dev/null || echo missing) tle=$(grep -o '"tle_count": [0-9]*' "$OUTDIR/satdb/meta.json" 2>/dev/null | grep -o '[0-9]*$')"
-  return $rc
-}
-if [ "$(req_field satdb_refresh)" = 1 ]; then
-  satdb_refresh 0 | tee -a "$LOG"; SRC=${PIPESTATUS[0]}
-  finish "SESSION=$OUTDIR/satdb
-RESULT=satdb_refresh_$SRC"
-  exit "$SRC"
-fi
 
 # ---- 3d. superscan (request key, integer 1): interleaved satellite-band scan, all bands revisited every sweep.
 # Full description: docs/SUPERSCAN.md.

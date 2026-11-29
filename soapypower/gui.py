@@ -254,6 +254,17 @@ def acquisition_arguments(payload):
     return args
 
 
+def pid_alive(pid):
+    """POSIX liveness probe (signal 0); a process of another user still counts as alive."""
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def result_fields(text):
     """RESULT=…;SESSION=…;… as written by run_session.sh (last value wins)."""
     fields = {}
@@ -724,15 +735,9 @@ class Control:
     def runner(self):
         """Runner heartbeat (sessions/runner.json); a dead pid reads as stopped."""
         beat = json_file(self.sessions / 'runner.json', {}) or {}
-        pid, alive = beat.get('pid'), False
-        if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
-            try:
-                os.kill(pid, 0)
-                alive = True
-            except PermissionError:
-                alive = True
-            except OSError:
-                pass
+        pid = beat.get('pid')
+        # The runner is POSIX-only; on Windows os.kill(pid, 0) would send CTRL_C_EVENT instead of probing.
+        alive = os.name != 'nt' and isinstance(pid, int) and not isinstance(pid, bool) and pid > 1 and pid_alive(pid)
         state = beat.get('state') if alive or beat.get('state') in ('idle', 'stopped') else 'stopped'
         return dict(
             version=beat.get('version'),

@@ -300,6 +300,27 @@ Path(os.environ['REANALYSIS_SEEN']).write_text(json.dumps(sys.argv[1:]))
     assert capture.read_text()=='{"captures":[]}'
 
 
+@unittest.skipIf(os.name == 'nt' or shutil.which('bash') is None, 'POSIX bash scripts')
+def test_satdb_refresh_needs_no_receiver(tmp_path):
+    import json
+    root = tmp_path / 'repo'; sessions = tmp_path / 'sessions'; venv = sessions / '.venv/bin'; binpath = tmp_path / 'bin'
+    for p in (venv, binpath, root / 'tools'):
+        p.mkdir(parents=True, exist_ok=True)
+    plutil = binpath / 'plutil'; plutil.write_text(FAKE_PLUTIL.format(python=sys.executable)); plutil.chmod(0o755)
+    (venv / 'python').write_text('#!/bin/sh\nexec "%s" "$@"\n' % sys.executable); (venv / 'python').chmod(0o755)
+    (root / 'tools/satdb.py').write_text(
+        'import json,sys\nfrom pathlib import Path\nd=Path(sys.argv[2]);d.mkdir(parents=True,exist_ok=True)\n'
+        '(d/"meta.json").write_text(json.dumps({"tle_count": 7}))\n')
+    request = tmp_path / 'request.plist'; request.write_bytes(plistlib.dumps(dict(mode='scan', satdb_refresh=1)))
+    env = dict(os.environ, PATH=str(binpath) + ':' + os.environ['PATH'], MODE='scan', SPR_REPO=str(root),
+               SPR_SESSIONS=str(sessions), REQUEST_FILE=str(request))
+    done = subprocess.run(['bash', str(RUNNER / 'run_session.sh')], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'RESULT=satdb_refresh_0' in (sessions / 'last-run.env').read_text()
+    assert 'SoapySDR' not in done.stdout and 'usb:' not in done.stdout and 'device:' not in done.stdout
+    assert json.loads((sessions / 'satdb/meta.json').read_text())['tle_count'] == 7
+
+
 @unittest.skipIf(os.name == 'nt' or shutil.which('bash') is None or shutil.which('curl') is None, 'POSIX bash scripts + curl')
 def test_gui_request_starts_detached_workspace_and_stops_it(tmp_path):
     import json, socket, time, urllib.request

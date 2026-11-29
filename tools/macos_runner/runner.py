@@ -414,7 +414,8 @@ def run(repo, sessions):
                 REQUEST_FILE=str(claimed),
             )
             radio = None
-            if not config.get('gui') and not config.get('reanalyze') and config.get('expert_hardware', True):
+            offline = config.get('gui') or config.get('reanalyze') or config.get('satdb_refresh')
+            if not offline and config.get('expert_hardware', True):
                 radio = os.fdopen(
                     os.open(sessions / '.receiver.lock', os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600),
                     'r+',

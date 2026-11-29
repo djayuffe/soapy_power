@@ -113,7 +113,7 @@ def test_pending_requests_runner_heartbeat_and_busy(tmp_path):
     (tmp_path / 'runner.json').write_text(
         json.dumps(dict(version=2, pid=os.getpid(), state='waiting', tz='Europe/Oslo'))
     )
-    assert control.runner()['state'] == 'waiting'
+    assert control.runner()['state'] == ('stopped' if os.name == 'nt' else 'waiting')  # no runner on Windows
     assert not control.busy()  # only scheduled requests: immediate scans may still start
     if os.name != 'nt':
         from soapypower.filelock import locked
