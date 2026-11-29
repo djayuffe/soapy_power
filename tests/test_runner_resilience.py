@@ -198,3 +198,76 @@ def test_large_failure_log_is_classified_without_loading_the_whole_file(tmp_path
     with path.open('ab') as stream:
         stream.write(b'headroom rejected; original IQ retained')
     assert module.classify_log(2, path) == 'headroom'
+
+
+def stub(sessions, body):
+    script = sessions.parent / 'repo/tools/macos_runner/run_session.sh'
+    script.write_text('#!/bin/bash\n' + body)
+    return script
+
+
+def test_time_limit_stops_the_whole_process_group(setup_runner):
+    sessions, queue, start = setup_runner
+    (sessions / 'hold').write_text('')
+    (sessions / 'queue/slow.json').write_bytes(plistlib.dumps(dict(mode='scan', timeout_s=1)))
+    process = start()
+    assert process.wait(timeout=20) == 0
+    result = status(sessions / 'status/slow.json')
+    assert result['state'] == 'finished' and result['stop'] == 'timeout' and result['exit'] != 0
+    assert result['timeout_s'] == 1 and 'time limit' in result['reason']
+    pid = int((sessions / 'child.pid').read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_cancel_marker_stops_a_supervised_capture_gracefully(setup_runner):
+    sessions, queue, start = setup_runner
+    stub(
+        sessions,
+        '''S="$SPR_SESSIONS/superscan-1"; mkdir -p "$S"; printf '%s\\n' "$S" > "$SPR_SESSIONS/active-session"
+printf '{\\n  "status": "running",\\n  "supports_stop_request": true\\n}\\n' > "$S/captures.json"
+printf '%s\\n' "$$" > "$SPR_SESSIONS/child.pid"
+while [ ! -f "$S/stop-request.json" ]; do sleep .05; done
+printf 'SESSION=%s\\nRESULT=superscan_exit_0\\nREPORT=0\\n' "$S" > "$SPR_SESSIONS/last-run.env"
+''',
+    )
+    queue('capture')
+    env = dict(os.environ, SPR_REPO=str(sessions.parent / 'repo'), SPR_SESSIONS=str(sessions), SPR_RUNNER_GRACE='10')
+    process = subprocess.Popen([sys.executable, str(ROOT / 'tools/macos_runner/runner.py')], env=env)
+    try:
+        wait(lambda: status(sessions / 'status/capture.json').get('state') == 'running')
+        (sessions / 'queue/cancel').mkdir(exist_ok=True)
+        (sessions / 'queue/cancel/capture').write_text('')
+        assert process.wait(timeout=15) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+    result = status(sessions / 'status/capture.json')
+    assert (result['state'], result['exit'], result['stop']) == ('finished', 0, 'cancelled')
+    assert 'RESULT=superscan_exit_0' in result['result']
+    assert json.loads((sessions / 'superscan-1/stop-request.json').read_text())['source'] == 'runner'
+
+
+def test_waiting_runner_still_runs_immediate_requests_and_publishes_heartbeat(setup_runner):
+    sessions, queue, start = setup_runner
+    later = int(time.time()) + 3600
+    (sessions / 'queue/later.json').write_bytes(plistlib.dumps(dict(mode='scan', not_before=later)))
+    env = dict(
+        os.environ,
+        SPR_REPO=str(sessions.parent / 'repo'),
+        SPR_SESSIONS=str(sessions),
+        SPR_RUNNER_POLL='0.1',
+        SPR_RUNNER_WAIT_MAX='4',
+    )
+    process = subprocess.Popen([sys.executable, str(ROOT / 'tools/macos_runner/runner.py')], env=env)
+    try:
+        beat = wait(lambda: status(sessions / 'runner.json').get('state') == 'waiting' and status(sessions / 'runner.json'))
+        assert beat['version'] == 2 and beat['pid'] == process.pid and beat['next_start_utc'].endswith('Z')
+        queue('now')
+        wait(lambda: status(sessions / 'status/now.json').get('state') == 'finished')
+        assert process.wait(timeout=10) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+    assert (sessions / 'queue/later.json').exists() and not (sessions / 'status/later.json').exists()
+    assert (sessions / 'executed').read_text().splitlines() == ['run']

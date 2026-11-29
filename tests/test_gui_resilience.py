@@ -253,6 +253,7 @@ def test_busy_server_rejects_excess_connections_and_recovers(tmp_path):
         thread.join()
 
 
+@POSIX_ONLY  # enqueues through the bash queue script
 def test_two_gui_instances_admit_only_one_queued_job(tmp_path):
     controls = [gui.Control(ROOT, tmp_path) for _ in range(2)]
     for control in controls:
@@ -426,7 +427,7 @@ def test_satellite_routes_validate_observer_and_never_queue_rx(server):
     post(c, url, '/api/satellites/observer', newer).close()
     assert json.loads((c.sessions / 'qth.json').read_text()) == newer
     assert len(list((c.sessions / '.observer-history').glob('*.json'))) == 1
-    assert (c.sessions / 'qth.json').stat().st_mode & 0o777 == 0o600
+    assert os.name == 'nt' or (c.sessions / 'qth.json').stat().st_mode & 0o777 == 0o600  # no POSIX modes on Windows
     assert (c.sessions / '.observer-history').stat().st_mode & 0o777 == 0o700
     with pytest.raises(urllib.error.HTTPError):
         post(c, url, '/api/satellites/observer', dict(qth, lat_deg=True))

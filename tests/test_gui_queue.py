@@ -1,0 +1,183 @@
+"""GUI view of the runner queue: scheduling arguments, readable outcomes, pending requests, busy and cancel."""
+
+import datetime
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import time
+
+import pytest
+
+from soapypower import gui
+
+ROOT = Path(__file__).resolve().parents[1]
+NOW = 1_800_000_000.0
+
+
+def test_schedule_arguments_are_typed_and_bounded():
+    start = datetime.datetime.fromtimestamp(NOW + 3600).strftime('%Y-%m-%dT%H:%M')
+    args = gui.scan_arguments({'duration_s': 600, 'start_at': start, 'max_late_s': 1800}, now=NOW)
+    at = int(args[args.index('--at') + 1][1:])
+    assert abs(at - (NOW + 3600)) < 60 and args[args.index('--max-late') + 1] == '1800'
+    args = gui.scan_arguments(
+        {'duration_s': 600, 'start_in_s': 1800, 'repeat_count': 4, 'repeat_every_s': 3600}, now=NOW
+    )
+    assert args[args.index('--at') + 1] == '@{}'.format(int(NOW + 1800))
+    assert args[args.index('--repeat') + 1 :][:3] == ['4', '--every', '3600']
+    assert '--at' not in gui.scan_arguments({'duration_s': 600}, now=NOW)
+    past = datetime.datetime.fromtimestamp(NOW - 7200).strftime('%Y-%m-%dT%H:%M')
+    for bad in (
+        {'start_at': past},
+        {'start_at': '2026-02-30T10:00'},
+        {'start_at': 'tomorrow'},
+        {'start_at': start, 'start_in_s': 60},
+        {'start_in_s': 40 * 86400},
+        {'repeat_count': 3, 'repeat_every_s': 300},
+        {'repeat_count': 3, 'repeat_every_s': 600, 'duration_s': 1800},
+        {'repeat_count': 3},
+        {'max_late_s': 600},
+        {'repeat_count': True, 'repeat_every_s': 3600},
+        {'unknown': 1},
+    ):
+        with pytest.raises(ValueError):
+            gui.scan_arguments(dict({'duration_s': 600}, **bad), now=NOW)
+
+
+@pytest.mark.parametrize(
+    'job, outcome, text',
+    [
+        (
+            {'state': 'finished', 'exit': 1, 'result': 'RESULT=no_b200_stack;USB=absent;HOLDERS=none;'},
+            'failed',
+            'not found on USB',
+        ),
+        (
+            {'state': 'finished', 'exit': 1, 'result': 'RESULT=no_b200_stack;USB=2500:0021 B200mini;HOLDERS=123 gqrx;'},
+            'failed',
+            'could not open it',
+        ),
+        (
+            {'state': 'finished', 'exit': 0, 'result': 'SESSION=/x/superscan-1;RESULT=superscan_exit_0;REPORT=0;'},
+            'ok',
+            'report ready',
+        ),
+        ({'state': 'finished', 'exit': 1, 'result': 'RESULT=low_disk;FREE_MB=500;'}, 'failed', '500 MB'),
+        (
+            {'state': 'finished', 'exit': -15, 'stop': 'timeout', 'timeout_s': 7200, 'result': ''},
+            'failed',
+            '7200 s time limit',
+        ),
+        (
+            {'state': 'finished', 'exit': 0, 'stop': 'cancelled', 'result': 'SESSION=/x/s;'},
+            'cancelled',
+            'data and report kept',
+        ),
+        ({'state': 'expired', 'reason': 'started too late (90 s late, 60 s allowed)'}, 'expired', 'too late'),
+        ({'state': 'interrupted', 'exit': None}, 'interrupted', 'Interrupted'),
+        ({'state': 'rejected', 'reason': 'bad input'}, 'rejected', 'bad input'),
+        ({'state': 'running'}, 'running', 'Running'),
+    ],
+)
+def test_job_summaries_explain_outcomes(job, outcome, text):
+    result, message = gui.job_summary(job)
+    assert result == outcome and text in message
+
+
+def write_request(path, **values):
+    path.write_bytes(plistlib.dumps(dict({'mode': 'scan', 'scan_seconds': 1800, 'superscan': 1}, **values)))
+
+
+def test_pending_requests_runner_heartbeat_and_busy(tmp_path):
+    queue = tmp_path / 'queue'
+    queue.mkdir()
+    now = int(time.time())
+    write_request(queue / 'later.json', not_before=now + 3600, queued_utc=now)
+    write_request(
+        queue / 'series-o2.json',
+        not_before=now + 7200,
+        series='series',
+        occurrence=2,
+        repeat_count=4,
+        repeat_every_s=3600,
+        queued_utc=now,
+    )
+    (queue / 'broken.json').write_text('not a plist')
+    control = gui.Control(ROOT, tmp_path, queue=lambda args: 'scan-1')
+    pending = control.pending()
+    assert [p['id'] for p in pending] == ['later', 'series-o2']
+    assert not any(p['due'] for p in pending) and pending[1]['occurrence'] == 2
+    assert pending[0]['kind'].startswith('Satellite scan')
+    (tmp_path / 'runner.json').write_text(
+        json.dumps(dict(version=2, pid=os.getpid(), state='waiting', tz='Europe/Oslo'))
+    )
+    assert control.runner()['state'] == 'waiting'
+    assert not control.busy()  # only scheduled requests: immediate scans may still start
+    if os.name != 'nt':
+        from soapypower.filelock import locked
+
+        with locked(tmp_path / '.runner.lock'):  # the waiting runner holds its lock
+            assert not control.busy()
+            (tmp_path / 'runner.json').write_text(json.dumps(dict(version=2, pid=os.getpid(), state='running')))
+            assert control.busy()
+    (tmp_path / 'runner.json').write_text(json.dumps(dict(version=2, pid=2**22 + 12345, state='waiting')))
+    assert control.runner()['state'] == 'stopped'  # heartbeat of a dead runner
+    write_request(queue / 'now.json', queued_utc=now)
+    assert control.busy()
+
+
+def test_scheduled_requests_are_admitted_while_busy_and_cancel_is_validated(tmp_path):
+    seen, cancelled = [], []
+    control = gui.Control(ROOT, tmp_path, queue=lambda args: seen.append(args) or 'scan-1', cancel=cancelled.append)
+    (tmp_path / 'queue').mkdir()
+    write_request(tmp_path / 'queue/running-now.json')  # due: the runner is busy
+    with pytest.raises(RuntimeError, match='start time'):
+        control.enqueue(gui.scan_arguments({'duration_s': 600}))
+    answer = control.enqueue(gui.scan_arguments({'duration_s': 600, 'start_in_s': 3600, 'max_late_s': 1800}))
+    assert answer == {'job_id': 'scan-1', 'state': 'scheduled'} and '--at' in seen[-1]
+    assert control.cancel('scan-1')['state'] == 'cancel_requested' and cancelled == ['scan-1']
+    for bad in ('../x', 'a b', '', None, 'x' * 65):
+        with pytest.raises(ValueError):
+            control.cancel(bad)
+
+
+def test_jobs_carry_kind_message_and_session(tmp_path):
+    (tmp_path / 'status').mkdir()
+    (tmp_path / 'queue/taken').mkdir(parents=True)
+    (tmp_path / 'superscan-20261129-120000').mkdir()
+    write_request(tmp_path / 'queue/taken/scan-x-1795950000000.json')
+    (tmp_path / 'status/scan-x.json').write_text(
+        json.dumps(
+            dict(
+                id='scan-x',
+                state='finished',
+                exit=0,
+                result='SESSION={}/superscan-20261129-120000;RESULT=superscan_exit_0;REPORT=0;'.format(tmp_path),
+            )
+        )
+    )
+    job = gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()[0]
+    assert job['outcome'] == 'ok' and job['session'] == 'superscan-20261129-120000'
+    assert job['kind'].startswith('Satellite scan · 30.0 min')
+
+
+@pytest.mark.skipif(os.name == 'nt' or shutil.which('bash') is None, reason='queue.sh is a POSIX script')
+def test_cancel_through_queue_script(tmp_path):
+    (tmp_path / 'queue').mkdir()
+    write_request(tmp_path / 'queue/scan-1.json')
+    control = gui.Control(ROOT, tmp_path)
+    assert 'cancelled scan-1' in control.cancel('scan-1')['detail']
+    assert (tmp_path / 'queue/cancelled/scan-1.json').exists()
+    assert json.loads((tmp_path / 'status/scan-1.json').read_text())['state'] == 'cancelled'
+    with pytest.raises(ValueError, match='nothing pending'):
+        control.cancel('scan-2')
+    listing = subprocess.run(
+        ['bash', str(ROOT / 'tools/macos_runner/queue.sh'), 'list'],
+        env=dict(os.environ, SPR_SESSIONS=str(tmp_path)),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert listing.returncode == 0 and 'scan-1 cancelled' in listing.stdout

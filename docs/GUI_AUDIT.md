@@ -17,6 +17,11 @@ This audit covers the browser client, local HTTP server, GUI process manager, ma
 | Status publication | Direct writes could expose partial JSON; path/quote characters could produce invalid status files. | JSON serialization, fsync and atomic rename. |
 | Queue publication | Predictable temporary names could collide. | Unique temporary request files and atomic publication. |
 | Launch agent wakeup | A missed filesystem wakeup could strand a pending request. | RunAtLoad plus a 15-second periodic backstop alongside WatchPaths. Installer refuses to replace an active runner. |
+| Queue order | Requests ran in file-name order, so `probe-*` jumped ahead of earlier `scan-*` requests and VM-queued (UTC) names sorted against Mac-local ones. | Start time (`not_before`), else `queued_utc`, else file time; oldest first. |
+| Scheduling and repetition | No way to start a scan at a pass time or repeat it. | `--at/--in`, `--repeat/--every`, `--max-late`; the runner waits with idle sleep prevented; missed slots are skipped, late starts expire. |
+| Hung jobs and cancel | A wedged USB/driver call blocked the queue forever; pending requests could not be cancelled. | Per-request time limit; cancel markers; graceful supervisor stop first, then TERM/KILL of the job's process group. |
+| Silent failures | A job that failed before creating a session (e.g. B200 not on USB) was invisible in the GUI. | Runner queue panel with readable outcomes, USB presence and holder diagnostics, and a failure alert. |
+| Process identity | `ps` output followed `COLUMNS`, so a truncated command line made a running GUI look like another process. | `ps -ww` with `COLUMNS` removed; the CLI no longer exports `COLUMNS`. |
 | Runner selection | A loaded launch-agent label could be accepted even when it watched a different checkout or data directory. | GUI readiness checks the agent's configured repository and sessions paths. |
 | GUI admission | Two GUI processes could both pass an in-memory busy check. | Shared admission lock and a fresh queue/runner/receiver-lease check. |
 | Control mailbox | Separate GUI instances could overwrite pending pause/resume requests. | Per-session kernel lock and acknowledgement checks. Abort retains priority. |
@@ -43,8 +48,9 @@ This audit covers the browser client, local HTTP server, GUI process manager, ma
 - Spectral preview: at most **600** display groups per visit. IF history: at most **60 visits × 12 sessions**. These are sampled display representations, not the original measurement archive.
 - Report streaming chunk: **64 KiB**. Failure-log scanning: **64 KiB** chunks with overlap. Evidence hashing: **1 MiB** chunks.
 - Mutation cache: **128** successful request IDs, expiring after **five minutes**. This is not a persistent transaction log across server restarts.
-- GUI startup wait: **10 seconds**. Verified GUI stop uses an **eight-second** grace period before a bounded kill fallback.
-- Periodic queue wakeup: **15 seconds**, in addition to filesystem notifications.
+- GUI startup wait: **45 seconds** (`SPR_GUI_STARTUP_TIMEOUT`); cold numpy/matplotlib imports took over 10 s on CI Macs. Verified GUI stop uses an **eight-second** grace period before a bounded kill fallback.
+- Periodic queue wakeup: **15 seconds**, in addition to filesystem notifications. A runner waiting for a scheduled start polls every **5 seconds**.
+- Request time limit: **max(2 h, 3 × duration + 1 h)** unless `--timeout` is given; graceful stop window **15 minutes** (`SPR_RUNNER_GRACE`), then TERM and KILL after **30 s**.
 
 ## Operating and recovery
 

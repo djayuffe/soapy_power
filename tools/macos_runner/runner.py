@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Serial, crash-aware receive-job runner. No SDR modules are imported here."""
+"""Serial, crash-aware receive-job runner (v2). No SDR modules are imported here.
+
+Requests are XML property lists in SESSIONS/queue/<id>.json (queue.sh, the GUI). Order: not_before, else queued_utc
+(file time when absent), oldest first. Scheduling keys (integers, UTC epoch seconds or seconds):
+  not_before      earliest start. While only scheduled requests are pending the runner stays alive, polls the
+                  queue every SPR_RUNNER_POLL s (immediate requests still run at once) and holds caffeinate -i -s.
+  max_late_s      a request that can only start later than not_before + max_late_s is not run (state expired)
+  timeout_s       wall-clock limit (default max(2 h, 3 x duration + 1 h)); then a graceful stop, TERM, KILL
+  series, occurrence, repeat_count, repeat_every_s
+                  repetition: when occurrence n is taken, the next is queued at the first future slot
+                  not_before + k x repeat_every_s; skipped slots count toward repeat_count.
+Cancel: queue.sh cancel leaves SESSIONS/queue/cancel/<id or series>. It stops a running request (a supervised
+capture first gets stop-request.json and SPR_RUNNER_GRACE s to keep its data and report) and later occurrences.
+Status: SESSIONS/status/<id>.json; heartbeat SESSIONS/runner.json (version, pid, state, time zone, next start).
+"""
 
 import fcntl
 import json
@@ -15,6 +29,18 @@ import time
 import uuid
 
 NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+VERSION = 2
+# key: (minimum, maximum) for typed scheduling integers
+SCHEDULE = {
+    'queued_utc': (0, 10**10),
+    'not_before': (0, 10**10),
+    'max_late_s': (0, 31 * 86400),
+    'timeout_s': (1, 7 * 86400),
+    'occurrence': (1, 100000),
+    'repeat_count': (1, 1000),
+    'repeat_every_s': (60, 31 * 86400),
+}
+SCHEDULE_KEYS = set(SCHEDULE) | {'series'}
 
 
 def now():
@@ -35,9 +61,35 @@ def publish(path, value):
         temp.unlink(missing_ok=True)
 
 
+def schedule_of(value):
+    """Typed scheduling fields of a request (empty for an immediate one)."""
+    out = {}
+    for key, (low, high) in SCHEDULE.items():
+        if key in value:
+            if type(value[key]) is not int or not low <= value[key] <= high:
+                raise ValueError('bad ' + key)
+            out[key] = value[key]
+    if 'series' in value:
+        if not isinstance(value['series'], str) or not NAME.fullmatch(value['series']):
+            raise ValueError('bad series')
+        out['series'] = value['series']
+    repeat = [k in out for k in ('repeat_count', 'repeat_every_s', 'series')]
+    if any(repeat) and not all(repeat):
+        raise ValueError('incomplete repeat schedule')
+    return out
+
+
 def validate(value):
     if not isinstance(value, dict):
         raise ValueError('request must be a property-list dictionary')
+    schedule = schedule_of(value)
+    value = {k: v for k, v in value.items() if k not in SCHEDULE_KEYS}
+    config = validate_request(value)
+    config['schedule'] = schedule
+    return config
+
+
+def validate_request(value):
     allowed = {
         'mode',
         'scan_seconds',
@@ -74,6 +126,7 @@ def validate(value):
             mode='scan',
             expert=value['expert'],
             expert_hardware=spec['hardware'],
+            expert_seconds=spec.get('seconds', 30),
             scan_seconds=30,
             gain_db=20,
             antenna='RX2',
@@ -143,6 +196,87 @@ def validate(value):
     return r
 
 
+def epoch_utc(seconds):
+    import datetime
+
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def time_zone():
+    try:
+        name = os.readlink('/etc/localtime').split('zoneinfo/', 1)[1]
+        return name if re.fullmatch(r'[A-Za-z0-9_+/-]{1,64}', name) else None
+    except (OSError, IndexError):
+        return None
+
+
+def pending(queue, now_s):
+    """(due requests oldest first, earliest future start). Unreadable files count as due: they get rejected."""
+    due, future = [], None
+    for path in queue.glob('*.json'):
+        try:
+            info = path.lstat()
+            value = plistlib.loads(path.read_bytes()) if not path.is_symlink() and info.st_size <= 16384 else None
+        except FileNotFoundError:
+            continue
+        except Exception:
+            value = None
+        value = value if isinstance(value, dict) else {}
+        start = value.get('not_before') if type(value.get('not_before')) is int else None
+        queued = value.get('queued_utc') if type(value.get('queued_utc')) is int else int(info.st_mtime)
+        if start is not None and start > now_s:
+            future = start if future is None else min(future, start)
+        else:
+            due.append((queued if start is None else start, queued, path.name, path))
+    return [item[-1] for item in sorted(due)], future
+
+
+def queue_next(queue, value, schedule, now_s):
+    """Queue the next occurrence of a series at its first future slot; None when the series is complete."""
+    every, total, base = schedule['repeat_every_s'], schedule['repeat_count'], schedule.get('not_before', now_s)
+    steps = max(1, (now_s - base) // every + 1)
+    occurrence = schedule.get('occurrence', 1) + steps
+    ident = '{}-o{}'.format(schedule['series'], occurrence)
+    if occurrence > total or not NAME.fullmatch(ident):
+        return None
+    following = dict(value, not_before=base + steps * every, occurrence=occurrence, queued_utc=now_s)
+    temp = queue / ('.' + ident + '-' + uuid.uuid4().hex)
+    try:
+        temp.write_bytes(plistlib.dumps(following))
+        os.replace(temp, queue / (ident + '.json'))
+    finally:
+        temp.unlink(missing_ok=True)
+    return ident
+
+
+def request_stop(sessions):
+    """Ask the active supervised capture (run_session.sh writes active-session) to stop and keep its data."""
+    try:
+        folder = Path((sessions / 'active-session').read_text(encoding='utf-8').strip())
+        manifest = json.loads((folder / 'captures.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    if not folder.resolve().is_relative_to(sessions.resolve()) or not isinstance(manifest, dict):
+        return False
+    if manifest.get('status') not in ('running', 'paused') or manifest.get('supports_stop_request') is not True:
+        return False
+    try:
+        with (folder / 'stop-request.json').open('x', encoding='utf-8') as stream:
+            json.dump(dict(version=1, action='stop', source='runner'), stream)
+    except FileExistsError:
+        pass
+    except OSError:
+        return False
+    return True
+
+
+def signal_group(child, sig):
+    try:
+        os.killpg(child.pid, sig)
+    except ProcessLookupError:
+        pass
+
+
 def run(repo, sessions):
     sys.path.insert(0, str(repo))
     sessions.mkdir(parents=True, exist_ok=True)
@@ -172,10 +306,39 @@ def run(repo, sessions):
                     publish(path, old)
             except (OSError, ValueError):
                 continue
+        poll = float(os.environ.get('SPR_RUNNER_POLL', 5))
+        wait_max = os.environ.get('SPR_RUNNER_WAIT_MAX')
+        grace = float(os.environ.get('SPR_RUNNER_GRACE', 900))
+        cancel = queue / 'cancel'
+        zone, beat, awake, waiting_since = time_zone(), [None, 0.0], None, None
+
+        def heartbeat(state, **extra):
+            value = dict(version=VERSION, pid=os.getpid(), state=state, tz=zone, **extra)
+            if value != beat[0] or time.monotonic() - beat[1] >= 60:
+                publish(sessions / 'runner.json', dict(value, utc=now()))
+                beat[:] = [value, time.monotonic()]
+
+        def cancelled(ident, series):
+            return (cancel / ident).exists() or bool(series and (cancel / series).exists())
+
+        heartbeat('idle')
         while True:
-            requests = sorted(queue.glob('*.json'))
+            requests, next_start = pending(queue, int(time.time()))
             if not requests:
-                return 0
+                if next_start is None:
+                    heartbeat('idle')
+                    return 0
+                waiting_since = waiting_since or time.monotonic()
+                if wait_max is not None and time.monotonic() - waiting_since >= float(wait_max):
+                    heartbeat('idle', next_start_utc=epoch_utc(next_start))
+                    return 0
+                if awake is None and sys.platform == 'darwin' and os.path.exists('/usr/bin/caffeinate'):
+                    # idle sleep would delay the scheduled start; ends with this process
+                    awake = subprocess.Popen(['/usr/bin/caffeinate', '-i', '-s', '-w', str(os.getpid())])
+                heartbeat('waiting', next_start_utc=epoch_utc(next_start))
+                time.sleep(max(0.05, min(poll, next_start - time.time())))
+                continue
+            waiting_since = None
             request = requests[0]
             ident = request.stem
             if not NAME.fullmatch(ident):
@@ -203,6 +366,41 @@ def run(repo, sessions):
                     os.replace(request, claimed)
                 publish(status, dict(id=ident, state='rejected', reason=str(error), utc=now()))
                 continue
+            plan = config['schedule']
+            series, start_at, taken_s = plan.get('series'), plan.get('not_before'), int(time.time())
+            head = dict(id=ident, mode=config['mode'])
+            if start_at is not None:
+                head.update(not_before_utc=epoch_utc(start_at), late_s=max(0, taken_s - start_at))
+            if series:
+                head.update(series=series, occurrence=plan.get('occurrence', 1), repeat_count=plan['repeat_count'])
+            if cancelled(ident, series):
+                publish(status, dict(head, state='cancelled', utc=now(), reason='cancelled before it started'))
+                continue
+
+            def follow():  # the next occurrence is queued once this one is decided (run or expired)
+                if series:
+                    try:
+                        queue_next(queue, value, plan, taken_s)
+                    except OSError as error:
+                        print('runner: next occurrence of {} not queued: {}'.format(series, error), file=sys.stderr)
+
+            if start_at is not None and 'max_late_s' in plan and taken_s - start_at > plan['max_late_s']:
+                follow()
+                publish(
+                    status,
+                    dict(
+                        head,
+                        state='expired',
+                        utc=now(),
+                        reason='started too late ({} s late, {} s allowed)'.format(
+                            taken_s - start_at, plan['max_late_s']
+                        ),
+                    ),
+                )
+                continue
+            seconds = config.get('expert_seconds', config['scan_seconds'])
+            timeout = plan.get('timeout_s') or max(7200, 3 * int(seconds) + 3600)
+            (sessions / 'active-session').unlink(missing_ok=True)
             last = sessions / 'last-run.env'
             last.unlink(missing_ok=True)
             env = dict(
@@ -229,9 +427,12 @@ def run(repo, sessions):
                     os.replace(claimed, request)
                     return 0
                 env['SPR_RADIO_LEASE_FD'] = str(radio.fileno())
+            follow()
             started = now()
             child = None
             interrupted = False
+            stop = None
+            heartbeat('running', request=ident)
 
             def terminate(signum, frame):
                 raise KeyboardInterrupt()
@@ -248,15 +449,36 @@ def run(repo, sessions):
                 publish(
                     status,
                     dict(
-                        id=ident,
+                        head,
                         state='running',
-                        mode=config['mode'],
                         started_utc=started,
+                        timeout_s=timeout,
                         pid=os.getpid(),
                         child_pid=child.pid,
                     ),
                 )
-                code = child.wait()
+                deadline, stopping, terminated = time.monotonic() + timeout, None, None
+                while True:
+                    try:
+                        code = child.wait(timeout=1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                    if stop is None:
+                        stop = (
+                            'timeout'
+                            if time.monotonic() > deadline
+                            else 'cancelled'
+                            if cancelled(ident, series)
+                            else None
+                        )
+                        if stop:  # graceful first: a supervised capture keeps accepted data and builds its report
+                            stopping = time.monotonic() - (0 if request_stop(sessions) else grace)
+                    elif terminated is None and time.monotonic() - stopping >= grace:
+                        signal_group(child, signal.SIGTERM)
+                        terminated = time.monotonic()
+                    elif terminated is not None and time.monotonic() - terminated >= 30:
+                        signal_group(child, signal.SIGKILL)
             except KeyboardInterrupt:
                 interrupted = True
                 code = 130
@@ -288,19 +510,25 @@ def run(repo, sessions):
                     result = stream.read(32768).decode('utf-8', 'replace').replace('\n', ';')
             except OSError:
                 result = ''
-            publish(
-                status,
-                dict(
-                    id=ident,
-                    state='interrupted' if interrupted else 'finished',
-                    mode=config['mode'],
-                    started_utc=started,
-                    finished_utc=now(),
-                    exit=code,
-                    result=result,
-                ),
+            final = dict(
+                head,
+                state='interrupted' if interrupted else 'finished',
+                started_utc=started,
+                finished_utc=now(),
+                timeout_s=timeout,
+                exit=code,
+                result=result,
             )
+            if stop and not interrupted:
+                final.update(
+                    stop=stop,
+                    reason='exceeded the {} s time limit'.format(timeout)
+                    if stop == 'timeout'
+                    else 'cancelled while running',
+                )
+            publish(status, final)
             if interrupted:
+                heartbeat('stopped')
                 return 130
 
 

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +27,7 @@ sys.exit(1)
 '''
 STUB_SESSION = '''#!/bin/bash
 env | grep -E '^(MODE|SCAN_SECONDS|GAIN_DB|ANTENNA|INPUT|PROCEDURE|REQUEST_FILE)=' | sort > "$SPR_SESSIONS/seen-$MODE"
+basename "$REQUEST_FILE" | sed 's/-[0-9]*[.]json$//' >> "$SPR_SESSIONS/order"
 printf 'STAMP=x\\nLOG=%s/stub.log\\nRESULT=%s_ok\\n' "$SPR_SESSIONS" "$MODE" > "$SPR_SESSIONS/last-run.env"
 '''
 
@@ -68,7 +70,9 @@ class MacosRunnerTests(unittest.TestCase):
                           '--procedure', 'baseline')
         self.assertEqual(done.returncode, 0, done.stderr)
         request = self.sessions / 'queue' / (done.stdout.strip() + '.json')
-        self.assertEqual(plistlib.loads(request.read_bytes()), {'mode': 'scan', 'scan_seconds': 45, 'gain_db': 12.5,
+        body = plistlib.loads(request.read_bytes())
+        self.assertLessEqual(abs(body.pop('queued_utc') - time.time()), 5)
+        self.assertEqual(body, {'mode': 'scan', 'scan_seconds': 45, 'gain_db': 12.5,
                                                                 'antenna': 'TX/RX', 'input': 'terminated',
                                                                 'procedure': 'baseline', 'device': 'b200',
                                                                 'bladerf_job': 'dense-dc+survey'})
@@ -111,6 +115,143 @@ class MacosRunnerTests(unittest.TestCase):
             self.assertIn(line + '\n', seen)
         self.assertIn('REQUEST_FILE={}'.format((self.sessions / 'queue' / 'taken').resolve()), seen)
         self.assertEqual(list(q.glob('*.json')), [])
+
+    def heartbeat(self, version=2, tz='Europe/Oslo'):
+        (self.sessions / 'runner.json').write_text(
+            '{"version":%d,"pid":1,"state":"idle","tz":"%s","utc":"2026-11-29T10:00:00Z"}' % (version, tz))
+
+    def body(self, done):
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return plistlib.loads((self.sessions / 'queue' / (done.stdout.strip().splitlines()[0] + '.json')).read_bytes())
+
+    def test_queue_schedules_validates_times_and_needs_runner_v2(self):
+        refused = self.queue('scan', '--in', '10m')
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('runner v2', refused.stderr)
+        self.heartbeat(version=1)
+        self.assertEqual(self.queue('scan', '--in', '10m').returncode, 2)
+        self.heartbeat()
+        now = int(time.time())
+        self.assertEqual(self.body(self.queue('scan', '--at', '@%d' % (now + 600)))['not_before'], now + 600)
+        target = time.gmtime(now + 5 * 86400)
+        iso = time.strftime('%Y-%m-%dT%H:%M', target)
+        self.assertEqual(self.body(self.queue('scan', '--at', iso + 'Z'))['not_before'],
+                         int(__import__('calendar').timegm(time.strptime(iso, '%Y-%m-%dT%H:%M'))))
+        self.assertEqual(self.body(self.queue('scan', '--at', iso + '+02:00'))['not_before'],
+                         int(__import__('calendar').timegm(time.strptime(iso, '%Y-%m-%dT%H:%M'))) - 7200)
+        later = self.body(self.queue('scan', '--in', '90m', '--max-late', '15m', '--timeout', '2h'))
+        self.assertEqual((later['max_late_s'], later['timeout_s']), (900, 7200))
+        self.assertAlmostEqual(later['not_before'], now + 5400, delta=5)
+        done = self.queue('scan', '--superscan', '1', '--repeat', '3', '--every', '2h')
+        series = self.body(done)
+        ident = done.stdout.strip()
+        self.assertEqual((series['series'], series['occurrence'], series['repeat_count'], series['repeat_every_s'],
+                          series['max_late_s']), (ident, 1, 3, 7200, 7200))
+        self.assertAlmostEqual(series['not_before'], now, delta=5)
+        if (Path('/usr/share/zoneinfo') / 'Europe/Oslo').exists():   # HH:MM is the runner Mac's wall time
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            start = self.body(self.queue('scan', '--at', '03:17'))['not_before']
+            local = datetime.fromtimestamp(start, ZoneInfo('Europe/Oslo'))
+            self.assertEqual((local.hour, local.minute), (3, 17))
+            self.assertTrue(now < start <= now + 86400 + 3600)
+        for bad in (('--at', '@%d' % (now - 3600)), ('--at', '@%d' % (now + 40 * 86400)), ('--at', '2026-02-30T10:00'),
+                    ('--at', '25:61'), ('--at', 'tomorrow'), ('--at', '@1', '--in', '5m'), ('--repeat', '1', '--every', '1h'),
+                    ('--repeat', '3'), ('--every', '1h'), ('--repeat', '2', '--every', '30s'), ('--max-late', '5m'),
+                    ('--in', 'soon'), ('--timeout', '30'), ('--timeout', '3d')):
+            self.assertEqual(self.queue('scan', *bad).returncode, 2, bad)
+
+    def test_list_and_cancel_pending_requests_and_series(self):
+        self.heartbeat()
+        one = self.queue('scan', '--in', '1h').stdout.strip()
+        two = self.queue('scan', '--superscan', '1', '--in', '2h', '--repeat', '4', '--every', '1h').stdout.strip()
+        three = self.queue('probe').stdout.strip()
+        listing = self.queue('list')
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        for text in ('runner: v2', 'PENDING', one, two, three, 'superscan', '[series ' + two + ' 1/4]', 'next'):
+            self.assertIn(text, listing.stdout)
+        done = self.queue('cancel', one)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.sessions / 'queue' / 'cancelled' / (one + '.json')).exists())
+        self.assertFalse((self.sessions / 'queue' / (one + '.json')).exists())
+        self.assertIn('"state":"cancelled"', (self.sessions / 'status' / (one + '.json')).read_text())
+        self.assertTrue((self.sessions / 'queue' / 'cancel' / one).exists())   # also stops it if it already runs
+        self.assertEqual(self.queue('cancel', two).returncode, 0)                # series id: every pending occurrence
+        self.assertFalse((self.sessions / 'queue' / (two + '.json')).exists())
+        self.assertEqual(self.queue('cancel', 'nothing-here').returncode, 1)
+        self.assertEqual(self.queue('cancel', 'bad id').returncode, 2)
+        self.assertEqual(self.queue('cancel', 'all').returncode, 0)
+        self.assertEqual(list((self.sessions / 'queue').glob('*.json')), [])
+        self.assertIn('(none)', self.queue('list').stdout)
+
+    def test_runner_orders_by_queue_time_and_waits_for_scheduled_requests(self):
+        q = self.sessions / 'queue'
+        now = int(time.time())
+        for name, body in (('scan-a', {'mode': 'scan', 'queued_utc': now - 100}),
+                           ('probe-b', {'mode': 'probe', 'queued_utc': now - 300}),
+                           ('scan-c', {'mode': 'scan', 'queued_utc': now - 200}),
+                           ('scan-d', {'mode': 'scan', 'queued_utc': now - 400, 'not_before': now + 2})):
+            (q / (name + '.json')).write_bytes(plistlib.dumps(body))
+        env = dict(self.env, SPR_RUNNER_POLL='0.2')
+        result = self.run_script(self.app / 'runner.sh', env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.sessions / 'order').read_text().split(), ['probe-b', 'scan-c', 'scan-a', 'scan-d'])
+        self.assertGreaterEqual(time.time(), now + 2)              # scan-d was held until its start time
+        status = __import__('json').loads((self.sessions / 'status' / 'scan-d.json').read_text())
+        self.assertEqual((status['state'], status['exit']), ('finished', 0))
+        self.assertLessEqual(status['late_s'], 2)
+        beat = __import__('json').loads((self.sessions / 'runner.json').read_text())
+        self.assertEqual((beat['version'], beat['state']), (2, 'idle'))
+
+    def test_runner_repeats_skips_missed_slots_expires_and_honors_cancel_markers(self):
+        import json
+        q = self.sessions / 'queue'
+        now = int(time.time())
+        (q / 'S.json').write_bytes(plistlib.dumps({
+            'mode': 'scan', 'not_before': now - 300, 'max_late_s': 60, 'series': 'S', 'occurrence': 1,
+            'repeat_count': 10, 'repeat_every_s': 120}))
+        env = dict(self.env, SPR_RUNNER_WAIT_MAX='0')
+        self.assertEqual(self.run_script(self.app / 'runner.sh', env=env).returncode, 0)
+        status = json.loads((self.sessions / 'status' / 'S.json').read_text())
+        self.assertEqual(status['state'], 'expired')
+        self.assertIn('late', status['reason'])
+        nxt = plistlib.loads((q / 'S-o4.json').read_bytes())     # slots 2 and 3 are in the past: skipped, counted
+        self.assertEqual((nxt['occurrence'], nxt['not_before'], nxt['series']), (4, now - 300 + 360, 'S'))
+        self.assertFalse((self.sessions / 'order').exists())
+        nxt['not_before'] = now - 1                               # due now; the series was cancelled meanwhile
+        (q / 'S-o4.json').write_bytes(plistlib.dumps(nxt))
+        (q / 'cancel').mkdir(exist_ok=True)
+        (q / 'cancel' / 'S').write_text('')
+        self.assertEqual(self.run_script(self.app / 'runner.sh', env=env).returncode, 0)
+        self.assertEqual(json.loads((self.sessions / 'status' / 'S-o4.json').read_text())['state'], 'cancelled')
+        self.assertEqual(list(q.glob('*.json')), [])
+        self.assertFalse((self.sessions / 'order').exists())
+        (q / 'R.json').write_bytes(plistlib.dumps({
+            'mode': 'scan', 'not_before': now - 5, 'series': 'R', 'occurrence': 1, 'repeat_count': 2,
+            'repeat_every_s': 3600, 'max_late_s': 3600}))
+        self.assertEqual(self.run_script(self.app / 'runner.sh', env=env).returncode, 0)
+        self.assertEqual(json.loads((self.sessions / 'status' / 'R.json').read_text())['state'], 'finished')
+        last = plistlib.loads((q / 'R-o2.json').read_bytes())
+        self.assertEqual((last['occurrence'], last['not_before']), (2, now - 5 + 3600))
+        last['not_before'] = now - 1
+        (q / 'R-o2.json').write_bytes(plistlib.dumps(last))
+        self.assertEqual(self.run_script(self.app / 'runner.sh', env=env).returncode, 0)
+        self.assertEqual(list(q.glob('*.json')), [])               # occurrence 2 of 2: the series is complete
+        self.assertEqual((self.sessions / 'order').read_text().split(), ['R', 'R-o2'])
+
+    def test_runner_rejects_malformed_schedules(self):
+        import json
+        q = self.sessions / 'queue'
+        for name, extra in (('neg', {'not_before': -1}), ('text', {'not_before': 'soon'}),
+                            ('every', {'series': 'every', 'repeat_count': 3, 'repeat_every_s': 10}),
+                            ('partial', {'repeat_count': 3}), ('series', {'series': 'a b', 'repeat_count': 2,
+                                                                          'repeat_every_s': 60}),
+                            ('timeout', {'timeout_s': 0})):
+            (q / (name + '.json')).write_bytes(plistlib.dumps(dict({'mode': 'scan'}, **extra)))
+        self.assertEqual(self.run_script(self.app / 'runner.sh').returncode, 0)
+        for name in ('neg', 'text', 'every', 'partial', 'series', 'timeout'):
+            self.assertEqual(json.loads((self.sessions / 'status' / (name + '.json')).read_text())['state'], 'rejected', name)
+        self.assertFalse((self.sessions / 'order').exists())
 
     def test_session_script_rejects_an_undeclared_input_before_touching_hardware(self):
         session = RUNNER / 'run_session.sh'

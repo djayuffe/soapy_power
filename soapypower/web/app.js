@@ -6,7 +6,8 @@ const model = {
   state: null, selected: null, detail: null, epoch: 0,
   connected: false, lastState: 0, lastDetail: 0, polling: false,
   timer: null, failures: 0, action: null, awaiting: null, awaitingJob: null, confirmation: null,
-  detailController: null, toastTimer: null, drawPending: false, tableSignature: null, pendingLocal: null, chartSignature: null
+  detailController: null, toastTimer: null, drawPending: false, tableSignature: null, pendingLocal: null, chartSignature: null,
+  jobSignature: null, dismissed: new Set()
 };
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const format = (value, digits = 1) => finite(value)
@@ -154,7 +155,10 @@ function renderActions() {
   const selected = model.detail?.session?.id === model.selected;
   const detailFresh = selected && Date.now() - model.lastDetail < 10000;
   const canQueue = online && !!state?.runner_ready && !state?.busy && !model.action && !model.awaiting;
-  for (const id of ['new-scan', 'scan-nav', 'probe-button', 'start-scan']) $(id).disabled = !canQueue;
+  // A scan with a start time can be scheduled while the runner is busy; the server enforces the same rule.
+  const canSchedule = online && !!state?.runner_ready && !model.action && !model.awaiting;
+  for (const id of ['new-scan', 'scan-nav', 'start-scan']) $(id).disabled = !canSchedule;
+  $('probe-button').disabled = !canQueue;
   const detail = model.detail;
   $('generate-report').disabled = !canQueue || !detailFresh || active(detail?.session)
     || !/^(superscan|hopscan|fullrange)-\d{8}-\d{6}$/.test(model.selected || '');
@@ -166,10 +170,10 @@ function renderActions() {
       (id !== 'stop-scan' && !!pending) || (id === 'stop-scan' && detail?.stop_requested) ||
       (id === 'retry-scan' && !active(detail?.session) && !canQueue);
   }
-  $('confirm-stop').disabled = !!model.action || !online || !detailFresh;
+  $('confirm-stop').disabled = !!model.action || !online || (model.confirmation?.action !== 'cancel' && !detailFresh);
   if (online) {
     if (!state?.runner_ready) showNotice('Saved-results mode. ' + (state.runner_message || 'The scan runner is not loaded.'));
-    else if (state.busy) showNotice('Runner reserved by a queued or active job.');
+    else if (state.busy) showNotice('Runner reserved by a queued or active job. Scans with a start time can still be scheduled.');
     else if (detailFresh) showNotice(null);
   }
 }
@@ -219,10 +223,83 @@ function renderSessions() {
   if(focused) [...body.querySelectorAll('button')].find(button=>button.dataset.session===focused)?.focus({preventScroll:true});
 }
 
+const epochTime = t => finite(t) ? new Date(t * 1000).toLocaleString(undefined,
+  {weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '—';
+const interval = s => s >= 86400 && s % 86400 === 0 ? `${s / 86400} d` : s >= 3600 && s % 3600 === 0 ? `${s / 3600} h` : `${Math.round(s / 60)} min`;
+const FAILED = ['failed', 'interrupted', 'expired'];
+
 function renderJobs() {
-  const job = model.state?.jobs?.[0];
+  const state = model.state, jobs = state?.jobs || [], pending = state?.pending || [], runner = state?.runner || {};
+  const job = jobs[0];
   put('job-status', job ? `${job.id || job.mode || 'Job'} · ${job.state || 'unknown'}${job.exit != null ? ' · exit ' + job.exit : ''}` : 'No runner jobs recorded');
+  put('runner-summary', !runner.version ? 'Runner heartbeat not seen yet (the launch agent starts the runner within 15 s).'
+    : `Runner v${runner.version} · ${runner.state || 'unknown'}${runner.next_start_utc ? ' · next scheduled start ' + stamp(runner.next_start_utc) : ''}${runner.time_zone ? ' · ' + runner.time_zone : ''}`);
+  const failed = jobs.find(j => FAILED.includes(j.outcome));
+  const when = failed && Date.parse(failed.finished_utc || failed.utc || '');
+  const recent = failed && Number.isFinite(when) && Date.now() - when < 6 * 3600e3 && !model.dismissed.has(failed.id);
+  $('job-alert').hidden = !recent;
+  if (recent) put('job-alert-text', `${failed.id}: ${failed.message}`);
+  const signature = JSON.stringify([pending, jobs.slice(0, 10).map(j => [j.id, j.state, j.outcome, j.message, j.session])]);
+  if (signature === model.jobSignature) return;
+  model.jobSignature = signature;
+  const rows = [];
+  for (const p of pending) rows.push({id: p.id, kind: p.kind, state: p.due ? 'queued' : 'scheduled',
+    time: p.due ? 'next' : epochTime(p.not_before), series: !!p.series, cancel: p.series || p.id,
+    detail: (p.series ? `Occurrence ${p.occurrence} of ${p.repeat_count}, every ${interval(p.repeat_every_s)}. ` : '')
+      + (p.due ? 'Starts when the runner is free.' : 'Waits for its start time.')});
+  for (const j of jobs.slice(0, 10)) {
+    if (!j.id) continue;
+    rows.push({id: j.id, kind: j.kind || j.mode || '', state: j.outcome === 'ok' ? 'completed' : j.outcome,
+      time: stamp(j.finished_utc || j.started_utc || j.utc), detail: j.message, session: j.session,
+      series: !!j.series, cancel: j.state === 'running' ? (j.series || j.id) : null, running: j.state === 'running'});
+  }
+  const body = $('job-list'), fragment = document.createDocumentFragment();
+  for (const row of rows) {
+    const tr = document.createElement('tr'), cell = () => tr.appendChild(document.createElement('td'));
+    cell().textContent = row.id;
+    cell().textContent = row.kind || '—';
+    const badge = document.createElement('span');
+    badge.className = 'status ' + row.state; badge.textContent = row.state === 'completed' ? 'done' : row.state;
+    cell().append(badge);
+    cell().textContent = row.time;
+    const detail = cell(); detail.className = 'detail'; detail.textContent = row.detail || '';
+    if (row.session) {
+      const open = document.createElement('button');
+      open.className = 'ghost small'; open.textContent = 'Open session';
+      open.onclick = () => { model.awaiting = null; selectSession(row.session); renderSessions(); refresh(); };
+      detail.append(open);
+    }
+    const action = cell();
+    if (row.cancel) {
+      const button = document.createElement('button');
+      button.className = 'ghost small'; button.textContent = row.series ? 'Cancel series' : 'Cancel';
+      button.onclick = () => confirmCancel(row);
+      action.append(button);
+    }
+    fragment.append(tr);
+  }
+  if (!rows.length) {
+    const tr = document.createElement('tr'), td = document.createElement('td');
+    td.colSpan = 6; td.className = 'empty-row'; td.textContent = 'No queued or recent runner jobs.';
+    tr.append(td); fragment.append(tr);
+  }
+  body.replaceChildren(fragment);
 }
+
+function confirmCancel(row) {
+  model.confirmation = {action: 'cancel', job: row.cancel};
+  put('confirm-title', row.series ? 'Cancel this repeating scan?' : 'Cancel this job?');
+  put('confirm-message', row.running
+    ? 'The runner stops the running request. Supervised satellite captures stop gracefully: accepted data is kept and the report is generated.'
+    : row.series ? 'Every remaining occurrence is removed from the queue.' : 'The request is removed from the queue before it starts.');
+  put('confirm-stop', 'Cancel job');
+  $('confirm-dialog').showModal(); renderActions();
+}
+$('job-alert-close').onclick = () => {
+  const failed = (model.state?.jobs || []).find(j => FAILED.includes(j.outcome));
+  if (failed) model.dismissed.add(failed.id);
+  $('job-alert').hidden = true;
+};
 
 function renderEmpty() {
   for (const id of ['acquisition-state', 'duration-value', 'record-value', 'recovery-value', 'temperature',
@@ -399,7 +476,28 @@ function configure() {
   put('scan-summary', blade ? 'Uses the bladeRF + XB-200 gain/filter profile. Duration applies to each selected procedure. Live pause/retry is unavailable.' : summaries[workflow]);
   document.querySelector('.included').hidden = !satellite;
 }
-function openScan() { configure(); $('form-error').hidden = true; $('scan-dialog').showModal(); }
+function localInput(time) {
+  const d = new Date(time); d.setSeconds(0, 0);
+  return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+}
+function schedule() {
+  const mode = $('start-mode').value, every = Number($('repeat-every').value);
+  $('start-at-field').hidden = mode !== 'at'; $('start-in-field').hidden = mode !== 'in';
+  $('repeat-count-field').hidden = !every;
+  const v2 = (model.state?.runner?.version || 0) >= 2, scheduled = mode !== 'now' || every;
+  const text = !scheduled ? '' : !v2 ? 'Scheduling needs runner v2; its heartbeat has not been seen yet.'
+    : `${mode === 'now' ? 'Starts as soon as the runner is free' : mode === 'at' ? 'Starts at the chosen time on this Mac' : 'Starts after the delay'}`
+      + (every ? `, then every ${interval(every)} for ${$('repeat-count').value} occurrences in total. An occurrence that cannot start within one interval is skipped.`
+        : '. Skipped if it cannot start within 30 minutes (Mac asleep or runner busy).')
+      + ' Idle sleep is prevented while a scheduled scan is pending.';
+  $('schedule-summary').hidden = !text; put('schedule-summary', text);
+}
+$('start-mode').onchange = schedule; $('repeat-every').onchange = schedule; $('repeat-count').oninput = schedule;
+function openScan() {
+  configure();
+  if (!$('start-at').value || Date.parse($('start-at').value) < Date.now()) $('start-at').value = localInput(Date.now() + 15 * 6e4);
+  schedule(); $('form-error').hidden = true; $('scan-dialog').showModal();
+}
 function confirmAction(action) {
   if (!model.detail || model.detail.session.id !== model.selected) return;
   const isActive = active(model.detail.session), cfg = model.detail.retry_config;
@@ -417,13 +515,14 @@ async function perform(action, data, onSuccess = null) {
   model.action = action; renderActions();
   try {
     const result = await request('/api/' + action, data);
-    if (result.job_id && action !== 'report' && action !== 'probe') {
+    if (result.job_id && result.state !== 'scheduled' && action !== 'report' && action !== 'probe') {
       model.awaiting = new Set(model.state?.sessions.map(session => session.id) || []);
       model.awaitingJob=result.job_id;
     }
     if(result.request_id || result.state==='stop_requested')model.pendingLocal={session:data.session,action,id:result.request_id};
     onSuccess?.(result);
-    notify(result.job_id ? `Queued ${result.job_id}` : `${action} requested. Awaiting supervisor acknowledgement.`);
+    notify(result.job_id ? `${result.state === 'scheduled' ? 'Scheduled' : 'Queued'} ${result.job_id}`
+      : action === 'cancel' ? (result.detail || 'Cancel requested') : `${action} requested. Awaiting supervisor acknowledgement.`);
   } catch (error) { notify(error.message); throw error; }
   finally { model.action = null; renderActions(); refresh(); }
 }
@@ -443,6 +542,7 @@ $('retry-scan').onclick = () => confirmAction('retry');
 $('cancel-stop').onclick = () => $('confirm-dialog').close();
 $('confirm-stop').onclick = () => {
   const confirmation = model.confirmation;
+  if (confirmation?.action === 'cancel') { perform('cancel', {job: confirmation.job}, () => $('confirm-dialog').close()).catch(() => {}); return; }
   if(confirmation && (confirmation.session!==model.selected || (confirmation.action==='retry' && confirmation.active!==active(model.detail?.session)))) { $('confirm-dialog').close(); notify('Session state changed. Review the action again.'); return; }
   if (confirmation) perform(confirmation.action, {session: confirmation.session, ...(confirmation.action === 'retry' ? {mode: confirmation.active ? 'attempt' : 'repeat'} : {})}, () => $('confirm-dialog').close()).catch(() => {});
 };
@@ -451,6 +551,12 @@ $('scan-form').onsubmit = async event => {
   const data = Object.fromEntries(new FormData(event.target));
   for (const key of ['duration_s', 'rate_msps', 'dither_khz']) data[key] = Number(data[key]);
   if (data.gain !== 'auto') data.gain = Number(data.gain);
+  const mode = data.start_mode, every = Number(data.repeat_every_s);
+  delete data.start_mode;
+  if (mode !== 'at') delete data.start_at;
+  if (mode === 'in') data.start_in_s = Number(data.start_in_s); else delete data.start_in_s;
+  if (every) { data.repeat_every_s = every; data.repeat_count = Number(data.repeat_count); }
+  else { delete data.repeat_every_s; delete data.repeat_count; if (mode !== 'now') data.max_late_s = 1800; }
   try { await perform('scan', data, () => $('scan-dialog').close()); }
   catch (error) { put('form-error', error.message); $('form-error').hidden = false; }
 };

@@ -68,6 +68,10 @@
     <main>
       <div id="notice" class="notice" role="status" hidden>
       </div>
+      <div id="job-alert" class="notice alert" role="alert" hidden>
+        <span id="job-alert-text"></span>
+        <button class="ghost small" id="job-alert-close" type="button">Dismiss</button>
+      </div>
       <section class="metrics">
         <article>
           <span class="metric-label">
@@ -275,6 +279,30 @@
             These checks qualify delivered data.
             <br>
             They do not establish absolute RF calibration.
+          </div>
+        </article>
+        <article class="panel jobs-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>
+                Runner queue
+              </h2>
+              <span class="subtle" id="runner-summary">
+                Checking the runner…
+              </span>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>JOB</th><th>REQUEST</th><th>STATE</th><th>WHEN</th><th>DETAIL</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="job-list">
+                <tr><td colspan="6" class="empty-row">Loading the runner queue…</td></tr>
+              </tbody>
+            </table>
           </div>
         </article>
         <article class="panel session-panel">
@@ -605,6 +633,45 @@
               </option>
             </select>
           </label>
+          <label>
+            Start
+            <select name="start_mode" id="start-mode">
+              <option value="now" selected>Now</option>
+              <option value="at">At a time</option>
+              <option value="in">After a delay</option>
+            </select>
+          </label>
+          <label id="start-at-field" hidden>
+            Start time (this Mac)
+            <input type="datetime-local" name="start_at" id="start-at" step="60">
+          </label>
+          <label id="start-in-field" hidden>
+            Delay
+            <select name="start_in_s">
+              <option value="600">10 minutes</option>
+              <option value="1800" selected>30 minutes</option>
+              <option value="3600">1 hour</option>
+              <option value="7200">2 hours</option>
+              <option value="21600">6 hours</option>
+              <option value="43200">12 hours</option>
+            </select>
+          </label>
+          <label>
+            Repeat
+            <select name="repeat_every_s" id="repeat-every">
+              <option value="0" selected>Once</option>
+              <option value="3600">Every hour</option>
+              <option value="7200">Every 2 hours</option>
+              <option value="10800">Every 3 hours</option>
+              <option value="21600">Every 6 hours</option>
+              <option value="43200">Every 12 hours</option>
+              <option value="86400">Every day</option>
+            </select>
+          </label>
+          <label id="repeat-count-field" hidden>
+            Occurrences
+            <input type="number" name="repeat_count" id="repeat-count" min="2" max="1000" value="6">
+          </label>
           <label id="blade-job" hidden>
             bladeRF procedure
             <select name="bladerf_job">
@@ -624,6 +691,8 @@
           </label>
         </div>
         <div class="scan-summary" id="scan-summary">
+        </div>
+        <div class="scan-summary" id="schedule-summary" hidden>
         </div>
         <div class="included">
           <strong>

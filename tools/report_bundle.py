@@ -100,9 +100,9 @@ def bundle(destination, inputs=()):
             # Complete every file before exposing the generation to readers.
             for p in stage.rglob('*'):
                 if p.is_file():
-                    with p.open('rb') as f:
+                    with p.open('rb' if os.name != 'nt' else 'r+b') as f:  # Windows fsync needs write access
                         os.fsync(f.fileno())
-            os.symlink(os.path.relpath(stage, dest.parent), link)
+            os.symlink(os.path.relpath(stage, dest.parent), link, target_is_directory=True)
             if dest.exists() and not dest.is_symlink():
                 archived = generations / ('legacy-' + uuid.uuid4().hex)
                 os.replace(dest, archived)

@@ -29,6 +29,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import webbrowser
+import xml.parsers.expat
 
 from soapypower.gui_service import PS_ENV
 
@@ -115,7 +116,69 @@ def number(value, low, high, label, integer=False):
     return int(value) if integer else value
 
 
-def scan_arguments(payload):
+SCHEDULE_FIELDS = ('start_at', 'start_in_s', 'repeat_count', 'repeat_every_s', 'max_late_s')
+SCHEDULE_KEYS = {
+    'queued_utc',
+    'not_before',
+    'max_late_s',
+    'timeout_s',
+    'series',
+    'occurrence',
+    'repeat_count',
+    'repeat_every_s',
+}
+
+
+def scan_arguments(payload, now=None):
+    """Typed scan settings (and an optional schedule) -> queue.sh arguments."""
+    if not isinstance(payload, dict):
+        raise ValueError('Unknown scan fields')
+    args = acquisition_arguments({k: v for k, v in payload.items() if k not in SCHEDULE_FIELDS})
+    schedule = {k: payload[k] for k in SCHEDULE_FIELDS if k in payload}
+    return args + schedule_arguments(schedule, int(args[args.index('--seconds') + 1]), now)
+
+
+def schedule_arguments(plan, duration, now=None):
+    """start_at is wall time on this Mac (YYYY-MM-DDTHH:MM); the runner starts the request then, or every
+    repeat_every_s seconds for repeat_count occurrences. max_late_s skips a start that cannot happen in time."""
+    now = time.time() if now is None else now
+    start = None
+    if plan.get('start_at') not in (None, ''):
+        text = plan['start_at']
+        if not isinstance(text, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?', text):
+            raise ValueError('Start time must be YYYY-MM-DDTHH:MM')
+        try:
+            local = datetime.datetime.fromisoformat(text)
+        except ValueError:
+            raise ValueError('Start time does not exist') from None
+        start = local.timestamp()  # naive: this computer's local time zone
+        if datetime.datetime.fromtimestamp(start).replace(second=0) != local.replace(second=0):
+            raise ValueError('Start time falls in a daylight-saving gap')
+    if plan.get('start_in_s') is not None:
+        if start is not None:
+            raise ValueError('Choose a start time or a delay, not both')
+        start = now + number(plan['start_in_s'], 0, 31 * 86400, 'Start delay', True)
+    count = number(plan.get('repeat_count', 1), 1, 1000, 'Occurrences', True)
+    args = []
+    if start is not None:
+        if start < now - 60:
+            raise ValueError('Start time is in the past')
+        if start > now + 31 * 86400:
+            raise ValueError('Start time is more than 31 days ahead')
+        args += ['--at', '@{}'.format(int(start))]
+    if count > 1:
+        every = number(plan.get('repeat_every_s'), 600, 7 * 86400, 'Repeat interval', True)
+        if every < duration:
+            raise ValueError('Repeat interval must be at least the scan duration')
+        args += ['--repeat', str(count), '--every', str(every)]
+    if plan.get('max_late_s') is not None:
+        if not args:
+            raise ValueError('Allowed delay needs a start time or repetition')
+        args += ['--max-late', str(number(plan['max_late_s'], 60, 7 * 86400, 'Allowed delay', True))]
+    return args
+
+
+def acquisition_arguments(payload):
     allowed = {
         'duration_s',
         'device',
@@ -191,9 +254,121 @@ def scan_arguments(payload):
     return args
 
 
+def result_fields(text):
+    """RESULT=…;SESSION=…;… as written by run_session.sh (last value wins)."""
+    fields = {}
+    for part in (text if isinstance(text, str) else '').split(';'):
+        key, sep, value = part.partition('=')
+        if sep and re.fullmatch(r'[A-Z_]{1,32}', key):
+            fields[key] = value
+    return fields
+
+
+def request_kind(r):
+    """Readable summary of a queued request plist."""
+    if r.get('gui'):
+        return 'Workspace {}'.format(r['gui'])
+    if r.get('reanalyze'):
+        return 'Report for {}'.format(r['reanalyze'])
+    if r.get('runner_update') == 1:
+        return 'Runner update'
+    if r.get('satdb_refresh') == 1:
+        return 'Satellite database refresh'
+    if r.get('mode') in ('probe', 'setup'):
+        return 'Receiver {} ({})'.format(r['mode'], r.get('device', 'b200'))
+    seconds = r.get('scan_seconds')
+    length = (
+        '{} min'.format(round(seconds / 60, 1)) if isinstance(seconds, int) and not isinstance(seconds, bool) else ''
+    )
+    if r.get('superscan') == 1:
+        gain = r.get('superscan_gain', 'auto')
+        return 'Satellite scan · {} · gain {} · {} MS/s'.format(length, gain, r.get('superscan_rate', 8))
+    if r.get('hopscan') == 1:
+        return '140–150 MHz hop scan · {}'.format(length)
+    if r.get('device') == 'bladerf':
+        return 'bladeRF {} · {}'.format(r.get('bladerf_job', 'survey'), length)
+    return '{} · {}'.format(
+        {'fullrange': 'Full-range survey', 'baseline': 'Baseline captures'}.get(
+            r.get('procedure'), '100–300 MHz suite'
+        ),
+        length,
+    )
+
+
+def job_summary(job):
+    """(outcome, message) for a runner status: ok | failed | running | cancelled | expired | interrupted | rejected."""
+    state = job.get('state')
+    fields = result_fields(job.get('result'))
+    result = fields.get('RESULT', '')
+    if state == 'running':
+        return 'running', 'Running'
+    if state != 'finished':
+        default = {
+            'rejected': 'Request rejected',
+            'cancelled': 'Cancelled before it started',
+            'expired': 'Not started: the scheduled time had passed',
+            'interrupted': 'Interrupted',
+        }
+        return (state if state in default else 'failed'), str(job.get('reason') or default.get(state, 'Unknown state'))
+    code = job.get('exit')
+    if job.get('stop') == 'cancelled':
+        return 'cancelled', 'Cancelled while running' + (
+            '; accepted data and report kept' if 'SESSION' in fields else ''
+        )
+    usb = fields.get('USB', '')
+    holders = fields.get('HOLDERS', 'none')
+    text = None
+    if result == 'no_b200_stack':
+        if usb in ('', 'absent'):
+            text = 'B200 not found on USB. Check the USB cable, hub and power, then use Probe receiver.'
+        else:
+            text = 'B200 is on USB ({}) but UHD could not open it. Close other SDR programs or replug it.'.format(usb)
+        if holders not in ('', 'none'):
+            text += ' Possible holders: {}.'.format(holders)
+    elif result.startswith('missing_packages:'):
+        text = 'Python packages missing ({}). Queue a receiver setup.'.format(result.split(':', 1)[1].strip() or '?')
+    elif result == 'low_disk':
+        text = 'Not started: only {} MB free on the sessions disk.'.format(fields.get('FREE_MB', '?'))
+    elif result == 'superscan_gain_unqualified':
+        text = 'No gain passed the headroom and burst-reserve check; nothing was recorded.'
+    elif result == 'superscan_plan_failed':
+        text = 'The satellite band plan could not be built.'
+    elif result == 'terminated':
+        text = 'Stopped by the runner'
+    elif re.fullmatch(r'(superscan|hopscan)_exit_\d+', result):
+        rc, report = result.rsplit('_', 1)[1], fields.get('REPORT')
+        text = (
+            'Completed; report ready'
+            if rc == '0' and report == '0'
+            else 'Completed; report generation failed'
+            if rc == '0'
+            else 'Acquisition ended with exit {}'.format(rc)
+        )
+    elif result.startswith('reanalyze_'):
+        text = 'Report regenerated' if result == 'reanalyze_0' else 'Report generation failed ({})'.format(result)
+    elif result in ('probe_ok', 'setup_ok'):
+        text = 'Receiver ready: B200 {}'.format(fields.get('SERIAL', '')).strip()
+    elif result in ('gui_started', 'gui_running'):
+        text = 'Workspace at {}'.format(fields.get('URL', ''))
+    elif result == 'runner_update_scheduled':
+        text = 'Runner update installed; launchd reloads it when idle'
+    elif result:
+        text = result.replace('_', ' ')
+    if job.get('stop') == 'timeout':
+        limit = job.get('timeout_s')
+        return 'failed', 'Stopped at the {} time limit'.format('{} s'.format(limit) if limit else 'run') + (
+            '; ' + text if text else ''
+        )
+    ok = code == 0
+    return ('ok' if ok else 'failed'), text or ('Finished' if ok else 'Exit {}'.format(code))
+
+
 class Control:
-    def __init__(self, repo, sessions, queue=None):
+    def __init__(self, repo, sessions, queue=None, cancel=None):
         self.repo = Path(repo).resolve()
+        self.cancel_override = cancel
+        self.kind_cache = {}
+        self.cache_lock = threading.Lock()
         self.sessions = Path(sessions).resolve()
         self.queue_override = queue
         self.token = secrets.token_urlsafe(32)
@@ -471,7 +646,7 @@ class Control:
                 LOG.warning('Cannot inspect session %s: %s', path.name, error)
         return result
 
-    def jobs(self):
+    def jobs(self, enrich=True):
         files = []
         for path in (self.sessions / 'status').glob('*.json'):
             try:
@@ -479,7 +654,93 @@ class Control:
                     files.append((path.stat().st_mtime, path))
             except OSError:
                 continue
-        return [x for _, p in sorted(files, reverse=True)[:30] if isinstance((x := json_file(p)), dict)]
+        jobs = [x for _, p in sorted(files, reverse=True)[:30] if isinstance((x := json_file(p)), dict)]
+        for job in jobs if enrich else ():
+            job['outcome'], job['message'] = job_summary(job)
+            job['kind'] = self.request_kind_of(job.get('id'))
+            session = result_fields(job.get('result')).get('SESSION', '')
+            name = session.replace('\\', '/').rsplit('/', 1)[-1]
+            job['session'] = name if NAME.fullmatch(name or '-') and (self.sessions / name).is_dir() else None
+        return jobs
+
+    def request_kind_of(self, ident):
+        """Readable request of a runner job, from the request file the runner took (cached by path)."""
+        if not isinstance(ident, str) or not NAME.fullmatch(ident):
+            return None
+        try:
+            taken = sorted((self.sessions / 'queue/taken').glob(ident + '-*.json'))
+        except OSError:
+            return None
+        if not taken:
+            return None
+        path = taken[-1]
+        with self.cache_lock:
+            if str(path) in self.kind_cache:
+                return self.kind_cache[str(path)]
+        try:
+            r = plistlib.loads(path.read_bytes()) if path.stat().st_size <= 16384 else None
+        except (OSError, ValueError, plistlib.InvalidFileException, xml.parsers.expat.ExpatError):
+            r = None
+        kind = request_kind(r) if isinstance(r, dict) else None
+        with self.cache_lock:
+            self.kind_cache[str(path)] = kind
+        return kind
+
+    def pending(self):
+        """Queued requests, scheduled ones with their start time; due = the runner takes it as soon as it is free."""
+        now, out = time.time(), []
+        try:
+            files = sorted((self.sessions / 'queue').glob('*.json'))[:200]
+        except OSError:
+            return []
+        for path in files:
+            try:
+                if not NAME.fullmatch(path.stem) or path.stat().st_size > 16384:
+                    continue
+                r = plistlib.loads(path.read_bytes())
+            except (OSError, ValueError, plistlib.InvalidFileException, xml.parsers.expat.ExpatError):
+                continue
+            if not isinstance(r, dict):
+                continue
+            typed = {k: r[k] for k in SCHEDULE_KEYS if isinstance(r.get(k), int) and not isinstance(r[k], bool)}
+            series = r.get('series') if isinstance(r.get('series'), str) and NAME.fullmatch(r['series']) else None
+            start = typed.get('not_before')
+            out.append(
+                dict(
+                    id=path.stem,
+                    kind=request_kind(r),
+                    not_before=start,
+                    due=start is None or start <= now,
+                    series=series,
+                    occurrence=typed.get('occurrence'),
+                    repeat_count=typed.get('repeat_count'),
+                    repeat_every_s=typed.get('repeat_every_s'),
+                    queued_utc=typed.get('queued_utc'),
+                )
+            )
+        out.sort(key=lambda x: (x['not_before'] or x['queued_utc'] or 0, x['id']))
+        return out
+
+    def runner(self):
+        """Runner heartbeat (sessions/runner.json); a dead pid reads as stopped."""
+        beat = json_file(self.sessions / 'runner.json', {}) or {}
+        pid, alive = beat.get('pid'), False
+        if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except PermissionError:
+                alive = True
+            except OSError:
+                pass
+        state = beat.get('state') if alive or beat.get('state') in ('idle', 'stopped') else 'stopped'
+        return dict(
+            version=beat.get('version'),
+            state=state,
+            next_start_utc=beat.get('next_start_utc'),
+            heartbeat_utc=beat.get('utc'),
+            time_zone=beat.get('tz'),
+        )
 
     def supervisor_alive(self, folder, manifest):
         if self.queue_override:
@@ -496,12 +757,15 @@ class Control:
             return False
 
     def busy(self):
-        if any((self.sessions / 'queue').glob('*.json')):
+        if any(job['due'] for job in self.pending()):
             return True
         if os.name == 'nt':
             return False
+        waiting = self.runner().get('state') == 'waiting'  # holds .runner.lock while it waits for a start time
         for name in ('.runner.lock', '.receiver.lock'):
             path = self.sessions / name
+            if name == '.runner.lock' and waiting:
+                continue
             if path.exists():
                 try:
                     from soapypower.gui_service import file_lock
@@ -512,7 +776,7 @@ class Control:
                     return True
                 except OSError:
                     return True  # uncertainty must not admit another hardware job
-        for job in self.jobs():
+        for job in self.jobs(enrich=False):
             if job.get('state') != 'running' or not isinstance(job.get('pid'), int):
                 continue
             try:
@@ -536,6 +800,8 @@ class Control:
                 value = dict(
                     sessions=self.catalog(),
                     jobs=self.jobs(),
+                    pending=self.pending(),
+                    runner=self.runner(),
                     runner_ready=self.ready(),
                     runner_message=self.ready_reason,
                     busy=self.busy(),
@@ -547,12 +813,17 @@ class Control:
     def enqueue(self, args):
         from soapypower.gui_service import file_lock
 
+        scheduled = '--at' in args or '--repeat' in args
         admission = nullcontext() if self.queue_override else file_lock(self.sessions / '.gui-admission.lock')
         with self.lock, admission:
             if not self.ready():
                 raise ValueError('The macOS scan runner is not loaded. Install tools/macos_runner/install.sh first.')
-            if self.busy() or time.monotonic() - self.last_queue < 3:
-                raise RuntimeError('A job is already queued or running')
+            if time.monotonic() - self.last_queue < 3:
+                raise RuntimeError('A request was just queued; wait a moment')
+            if not scheduled and self.busy():
+                raise RuntimeError(
+                    'A job is already queued or running. Choose a start time to schedule this scan for later.'
+                )
             if self.queue_override:
                 ident = self.queue_override(args)
             else:
@@ -570,7 +841,27 @@ class Control:
                     raise RuntimeError('Runner did not return a valid job identifier; inspect queue before retrying')
                 ident = lines[0]
             self.last_queue = time.monotonic()
-            return {'job_id': ident, 'state': 'queued'}
+            self.snapshot_cache = (0, None)
+            return {'job_id': ident, 'state': 'scheduled' if scheduled else 'queued'}
+
+    def cancel(self, ident):
+        """Cancel a pending request (or a whole series); a running one gets a stop request through the runner."""
+        if not isinstance(ident, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', ident):
+            raise ValueError('Invalid job id')
+        with self.lock:
+            if self.cancel_override:
+                return {'state': 'cancel_requested', 'detail': self.cancel_override(ident)}
+            r = subprocess.run(
+                ['bash', str(self.repo / 'tools/macos_runner/queue.sh'), 'cancel', ident],
+                env={**os.environ, 'SPR_SESSIONS': str(self.sessions)},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if r.returncode:
+                raise ValueError(r.stderr.strip() or 'Nothing to cancel')
+            self.snapshot_cache = (0, None)
+            return {'state': 'cancel_requested', 'detail': r.stdout.strip()}
 
     def expert(self, payload):
         from soapypower.gui_jobs import queue, preflight
@@ -626,6 +917,7 @@ class Control:
                     'overflow_probe',
                     'satdb_refresh',
                 }
+                allowed |= SCHEDULE_KEYS  # a scheduled origin still repeats as an immediate scan
                 if not isinstance(r, dict) or set(r) - allowed or r.get('mode') != 'scan':
                     continue
                 if any(r.get(k) for k in ('reanalyze', 'plan_args', 'overflow_probe', 'satdb_refresh')):
@@ -1146,6 +1438,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = control(c.sessions, data['id'], data['action'])
             elif self.path == '/api/scan':
                 result = c.enqueue(scan_arguments(data))
+            elif self.path == '/api/cancel':
+                if set(data) != {'job'}:
+                    raise ValueError('Expected job only')
+                result = c.cancel(data['job'])
             elif self.path == '/api/probe':
                 if set(data) - {'device'} or data.get('device', 'b200') not in ('b200', 'bladerf'):
                     raise ValueError('Invalid probe')

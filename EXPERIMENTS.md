@@ -253,8 +253,34 @@ tools/macos_runner/queue.sh probe --wait 120            # Python/SoapySDR/module
 tools/macos_runner/queue.sh setup --wait 170            # sessions/.venv-* with numpy scipy simplesoapy simplespectral
 tools/macos_runner/queue.sh scan --input terminated --wait 600
 tools/macos_runner/queue.sh scan --input terminated --procedure baseline --wait 600   # fixed-tune captures
+tools/macos_runner/queue.sh scan --superscan 1 --seconds 1800 --at 03:10 --max-late 15m   # scheduled (Mac local time)
+tools/macos_runner/queue.sh scan --superscan 1 --seconds 1800 --repeat 6 --every 2h      # series, starts now
+tools/macos_runner/queue.sh list                       # runner heartbeat, pending/scheduled, running, recent results
+tools/macos_runner/queue.sh cancel <id|series|all>     # pending: removed; running: stopped (superscans gracefully)
 bash tools/macos_runner/uninstall.sh
 ```
+
+- **Runner (v2):** the launchd shim runs `tools/macos_runner/runner.py` from the checkout, so a `git pull` updates
+  it without reinstalling. Requests run one at a time in order of their start time (`not_before`) or queue time
+  (`queued_utc`), oldest first. While only scheduled requests are pending the runner stays alive, polls every
+  5 s (immediate requests still start at once) and holds `caffeinate -i -s` so idle sleep does not delay the start.
+  `sessions/runner.json` is its heartbeat (version, state, time zone, next start).
+- **Scheduling:** `--at` takes `YYYY-MM-DD[T ]HH:MM[:SS][Z|±HH:MM]`, `HH:MM` (next occurrence) or `@EPOCH`; without
+  an offset it is the runner Mac's local time (from the heartbeat, also when queuing from another machine).
+  `--repeat N --every D` queues occurrence n+1 when occurrence n starts, at the first future slot of the grid;
+  missed slots are skipped and count toward N. `--max-late` (default: the interval for a series) marks a start that
+  comes too late as `expired` instead of running it. Scheduling needs the v2 heartbeat.
+- **Time limit and cancel:** every request has a wall-clock limit (`--timeout`, default max(2 h, 3 × duration + 1 h)).
+  At the limit, or on `cancel`, a supervised satellite capture first gets `stop-request.json` and 15 minutes to keep
+  its accepted data and build its report; then the job's process group gets TERM and, 30 s later, KILL. The status
+  records `stop: timeout|cancelled`. Cancelling a series id also stops its running occurrence; cancelling one pending
+  occurrence ends the series after the running one.
+- **B200 not found:** `no_b200_stack` results now say whether macOS lists the Ettus/NI USB device at all
+  (`USB=absent`: cable, hub, power) or lists it while UHD cannot open it (another program holds it, firmware/USB
+  fault), with possible holder processes. The last working Python/SoapySDR/module combination is cached in
+  `sessions/.b200-stack.env` and tried first, with two retries when the device is on USB but not yet enumerable.
+- **Disk space:** acquisitions refuse to start with less than `SPR_MIN_FREE_MB` (default 2048) MB free
+  (`RESULT=low_disk`).
 
 - **Requests:** XML property lists in `sessions/queue/` with only `mode`,
   `scan_seconds`, `gain_db`, `antenna` and `input`, validated by the runner. The
