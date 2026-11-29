@@ -366,7 +366,8 @@ PY=""; SDRPATH=""; PLUGIN=""; SDRDYLD=""; IMAGES=""; SERIAL=""; SEEN=" "
 usb_b200() {
   [ "$(uname -s)" = Darwin ] || return 0
   ioreg -p IOUSB -l -w 0 2>/dev/null | awk '
-    function flush() { if (v == 9472 || v == 14627 || (v == 1204 && p == 243))
+    function flush() { if (name == "" || name == "Unknown") name = (v == 9472 && p == 32) ? "B200/B210" : (v == 9472 && p == 33) ? "B200mini" : (v == 9472 && p == 34) ? "B205mini" : (v == 1204 && p == 243) ? "FX3 bootloader (no firmware)" : name
+                       if (v == 9472 || v == 14627 || (v == 1204 && p == 243))
                          printf "%s%04x:%04x %s%s%s", (n++ ? ", " : ""), v, p, name, (sn != "" ? " serial " sn : ""), (sp != "" ? " " sp : "");
                        v = p = -1; name = sn = sp = "" }
     BEGIN { v = p = -1 }
