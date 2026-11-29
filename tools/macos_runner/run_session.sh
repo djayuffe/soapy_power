@@ -1,7 +1,7 @@
 #!/bin/bash
 # B200 (UHD via SoapySDR) 100-300 MHz experiment session on macOS, receive only.
 #   bash tools/macos_runner/run_session.sh            (or through runner.sh / launchd)
-# Environment: MODE=probe|setup|scan (default scan), SCAN_SECONDS (5-600, default 30),
+# Environment: MODE=probe|setup|scan (default scan), SCAN_SECONDS (5-3600, up to 14400 for superscan/hopscan; default 30),
 # GAIN_DB (0-70, default 20), ANTENNA (RX2 | TX/RX, default RX2),
 # INPUT (antenna | terminated, default antenna; what the operator connected to the port),
 # PROCEDURE (suite | baseline | fullrange, default suite):
@@ -52,7 +52,10 @@ PROCEDURE="${PROCEDURE:-$(req_field procedure)}"; PROCEDURE="${PROCEDURE:-suite}
 MODE="${MODE:-scan}"; [ "${PROBE_ONLY:-0}" = 1 ] && MODE=probe
 SCAN_SECONDS="${SCAN_SECONDS:-30}"; GAIN_DB="${GAIN_DB:-20}"; ANTENNA="${ANTENNA:-RX2}"
 case "$MODE" in probe|setup|scan) ;; *) echo "FEIL: MODE må være probe, setup eller scan"; exit 2;; esac
-if ! [[ "$SCAN_SECONDS" =~ ^[0-9]+$ ]] || [ "$SCAN_SECONDS" -lt 5 ] || [ "$SCAN_SECONDS" -gt 3600 ]; then echo "FEIL: SCAN_SECONDS må være 5-3600"; exit 2; fi
+LONGEST=3600; { [ "${SUPERSCAN:-$(req_field superscan)}" = 1 ] || [ "${HOPSCAN:-$(req_field hopscan)}" = 1 ]; } && LONGEST=14400
+if ! [[ "$SCAN_SECONDS" =~ ^[0-9]+$ ]] || [ "$SCAN_SECONDS" -lt 5 ] || [ "$SCAN_SECONDS" -gt "$LONGEST" ]; then echo "FEIL: SCAN_SECONDS må være 5-$LONGEST"; exit 2; fi
+DWELL="${DWELL:-$(req_field dwell)}"; DWELL="${DWELL:-0.5}"
+case "$DWELL" in 0.25|0.5|1|2) ;; *) echo "FEIL: dwell must be 0.25, 0.5, 1 or 2 s"; exit 2;; esac
 if ! [[ "$GAIN_DB" =~ ^[0-9]+(\.[0-9]+)?$ ]] || ! awk -v g="$GAIN_DB" 'BEGIN{exit !(g>=0 && g<=70)}'; then echo "FEIL: GAIN_DB må være 0-70"; exit 2; fi
 case "$ANTENNA" in RX2|TX/RX) ;; *) echo "FEIL: ANTENNA må være RX2 eller TX/RX"; exit 2;; esac
 case "$INPUT" in antenna|terminated) ;; *) echo "FEIL: INPUT må være antenna eller terminated"; exit 2;; esac
@@ -76,10 +79,13 @@ on_signal() { trap '' TERM INT HUP PIPE; finish "${SESSION:+SESSION=$SESSION
 SESSION=""
 trap on_signal TERM INT HUP
 # Acquisitions refuse to start without room for raw data (SPR_MIN_FREE_MB, default 2048).
-disk_check() {
-  local free; free="$(df -Pk "$OUTDIR" 2>/dev/null | awk 'NR==2{print int($4/1024)}')"
-  if [ -n "$free" ] && [ "$free" -lt "${SPR_MIN_FREE_MB:-2048}" ]; then
-    echo "FEIL: only $free MB free in $OUTDIR (need ${SPR_MIN_FREE_MB:-2048} MB)"; finish "RESULT=low_disk;FREE_MB=$free"; exit 1
+disk_check() {  # disk_check [MB the acquisition will write]: refuse below that plus the SPR_MIN_FREE_MB reserve
+  local free need=$(( ${1:-0} + ${SPR_MIN_FREE_MB:-2048} )); free="$(df -Pk "$OUTDIR" 2>/dev/null | awk 'NR==2{print int($4/1024)}')"
+  if [ -n "$free" ] && [ "$free" -lt "$need" ]; then
+    echo "FEIL: only $free MB free in $OUTDIR (need $need MB: ${1:-0} MB raw data + ${SPR_MIN_FREE_MB:-2048} MB reserve)"
+    [ -z "$SESSION" ] || echo "not started: $free MB free, $need MB needed (${1:-0} MB estimated raw data)" >> "$SESSION/result.txt"
+    finish "${SESSION:+SESSION=$SESSION
+}RESULT=low_disk;FREE_MB=$free;NEED_MB=$need"; exit 1
   fi
 }
 echo "== soapy_power $MODE $STAMP  repo=$REPO  $(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null)"
@@ -156,7 +162,7 @@ RESULT=reanalyze_missing_analysis_dependencies"; exit 1
     superscan-*) if [ -f "$SESSION/captures.json" ]; then report_set "$SESSION"
                  else report analyze_superscan.py "$SESSION/superscan.jsonl" "$SESSION" superscan --bands "$SESSION/bands.json"; fi;;
     fullrange-*) MPLBACKEND=Agg "$PY" "$REPO/tools/report_auto.py" "$SESSION" > "$SESSION/report.log" 2>&1; ARC=$?;;
-    hopscan-*) report analyze_hopscan.py "$SESSION/scan_140_150.jsonl" "$SESSION" hopscan;;
+    hopscan-*) RAW="$(find "$SESSION" -maxdepth 1 -name 'scan_*.jsonl' | sort | head -1)"; report analyze_hopscan.py "${RAW:-$SESSION/scan_140_150.jsonl}" "$SESSION" hopscan;;
   esac
   finish "SESSION=$SESSION
 RESULT=reanalyze_$ARC"
@@ -501,7 +507,9 @@ fi
 
 # ---- 3d. superscan (request key, integer 1): interleaved satellite-band scan, all bands revisited every sweep.
 # Full description: docs/SUPERSCAN.md.
-#   superscan_plan   sat | sat-full | sat-s (default sat-full)    tools/satplan.py: DC >= 100 kHz outside every band
+#   superscan_plan   sat | sat-full | sat-s | sat-wx | sat-l | sat-amateur | sat-gnss | sat-all | custom (default sat-full)
+#                    tools/satplan.py: DC >= 100 kHz outside every band; custom takes superscan_bands "137-138,435-438" (MHz)
+#   dwell            0.25 | 0.5 | 1 | 2 s per hop (default 0.5); the sweep period is about hops x (dwell + 0.16 s)
 #   superscan_rate   8 | 4 | 2 MS/s (default 8)                   sat-full: 5 / 11 / 20 hops (14 / 26 / 44 with a 300 kHz
 #                                                                 dither), bins 4096 x rate (244 Hz)
 #   superscan_gain   auto (default) | dB (0-76)
@@ -526,18 +534,19 @@ if [ "${SUPERSCAN:-$(req_field superscan)}" = 1 ] && [ "$DEVICE_KIND" = b200 ]; 
   PLAN="$(req_field superscan_plan)"; [ -n "$PLAN" ] || PLAN=sat-full
   RATE="$(req_field superscan_rate)"; case "$RATE" in 2|4|8) ;; *) RATE=8;; esac
   DITH="$(req_field superscan_dither)"; case "$DITH" in ''|*[!0-9]*) DITH=0;; esac
+  SBANDS="$(req_field superscan_bands)"
   ss_plan() {
-    if [ "$DITH" -gt 0 ]; then CENTERS=$("$PY" "$REPO/tools/satplan.py" "$PLAN" "$SESSION/bands.json" --rate "$RATE" --dither "$DITH" 2>>"$ERR") || return 1
-    else CENTERS=$("$PY" "$REPO/tools/satplan.py" "$PLAN" "$SESSION/bands.json" --rate "$RATE" 2>>"$ERR") || return 1; fi
+    local extra=(--rate "$RATE"); [ "$DITH" -gt 0 ] && extra+=(--dither "$DITH"); [ -z "$SBANDS" ] || extra+=(--bands "$SBANDS")
+    CENTERS=$("$PY" "$REPO/tools/satplan.py" "$PLAN" "$SESSION/bands.json" "${extra[@]}" 2>>"$ERR") || return 1
     printf '%s\n' '{"version":1,"temperature_interval_s":1,"temperature_max_age_s":3,"require_temperature":true,"require_native_chain":true,"reference_lock":"selected"}' > "$SESSION/telemetry-policy.json"
     BINS=$(( 4096 * RATE )); NRF=$(( 256 * RATE )); [ "$NRF" -le 1024 ] || NRF=1024   # macOS libusb refuses 2048 transfers
     BWHZ=$(( 1250000 * RATE )); WS=$(( RATE * 40000000 + 33554432 ))
     DEVSTR="driver=uhd,type=b200,serial=$SERIAL,num_recv_frames=$NRF"
     [ "$RATE" -lt 8 ] || DEVSTR="$DEVSTR,recv_frame_size=16360"   # 1024 x 16360 B = 0.5 s of ring at 8 MS/s (full-range stack setting)
-    echo "superscan plan=$PLAN rate=${RATE}M dither=${DITH}k bins=$BINS bw=$BWHZ centers=$CENTERS" | tee -a "$LOG" "$SESSION/result.txt"
+    echo "superscan plan=$PLAN${SBANDS:+ bands=$SBANDS} rate=${RATE}M dither=${DITH}k dwell=${DWELL}s bins=$BINS bw=$BWHZ hops=$(printf '%s' "$CENTERS" | tr ',' '\n' | wc -l | tr -d ' ') centers=$CENTERS" | tee -a "$LOG" "$SESSION/result.txt"
   }
   ss_args() {
-    SS_ARGS=( "$WRAP" -d "$DEVSTR" -A "$ANTENNA" -C 0 -r "${RATE}M" -b "$BINS" -w "$BWHZ" -t 0.5 --centers "$CENTERS"
+    SS_ARGS=( "$WRAP" -d "$DEVSTR" -A "$ANTENNA" -C 0 -r "${RATE}M" -b "$BINS" -w "$BWHZ" -t "$DWELL" --centers "$CENTERS"
       --fft-window blackman --dc-mask-width 5000 --tune-delay 0.05 --fft-threads 1 --max-threads 1 --partial-policy reject
       --reopen-stream --require-timestamps --lock-sensor lo_locked --rf-state --telemetry-policy "$SESSION/telemetry-policy.json" )
   }
@@ -546,8 +555,12 @@ if [ "${SUPERSCAN:-$(req_field superscan)}" = 1 ] && [ "$DEVICE_KIND" = b200 ]; 
     ss_args
     "${SS_ARGS[@]}" -g "$g" -F json -O "$o" "$@"
   }
-  ss_plan || { echo "superscan plan '$PLAN' failed" | tee -a "$SESSION/result.txt"; finish "SESSION=$SESSION
+  ss_plan || { echo "superscan plan '$PLAN' failed: $(tail -1 "$ERR" 2>/dev/null)" | tee -a "$SESSION/result.txt"; finish "SESSION=$SESSION
 RESULT=superscan_plan_failed"; exit 2; }
+  SGAIN="$(req_field superscan_gain)"; [ -n "$SGAIN" ] || SGAIN=auto
+  NEED_MB=$("$PY" "$REPO/tools/satplan.py" --need-mb "$SESSION/bands.json" "$SCAN_SECONDS" --dwell "$DWELL" --gain "$SGAIN" 2>>"$ERR") || NEED_MB=0
+  echo "superscan estimated raw data ${NEED_MB} MB" | tee -a "$LOG" "$SESSION/result.txt"
+  disk_check "$NEED_MB"
   satdb_refresh 24 >> "$SESSION/reference-refresh.log" 2>&1 || echo 'reference refresh failed; retaining previous cache' >> "$SESSION/result.txt"
   "$PY" "$REPO/tools/satdb.py" snapshot "$OUTDIR/satdb" "$SESSION/reference" --qth "$OUTDIR/qth.json" > "$SESSION/reference-snapshot.log" 2>&1 || {
     echo 'reference snapshot failed; scan may proceed without satellite attribution' >> "$SESSION/result.txt"
@@ -560,7 +573,6 @@ RESULT=superscan_plan_failed"; exit 2; }
     [ "$PRC" = 0 ] && [ "$POV" = 0 ] && [ "$PSET" -le 3 ] && break   # a settle overflow is re-settled, not lost data
     RATE=$(( RATE / 2 )); ss_plan || break
   done
-  SGAIN="$(req_field superscan_gain)"; [ -n "$SGAIN" ] || SGAIN=auto
   if [ "$SGAIN" = auto ]; then
     CAL="$SESSION/gaincal"; mkdir -p "$CAL"; TC=$(date +%s)
     for G in 30 40 50 60 70 76; do
@@ -598,16 +610,32 @@ RESULT=superscan_exit_$RC;REPORT=$ARC"
   exit 0
 fi
 
-# ---- 3c. hopscan (request key, integer 1): the 140-150 MHz single-thread hop scan for SCAN_SECONDS with the UHD
-# ring enlarged in the device string (device-open arg), finishing the hop in flight instead of cutting it.
+# ---- 3c. hopscan (request key, integer 1): single-thread range hop scan for SCAN_SECONDS with the UHD ring enlarged in
+# the device string (device-open arg), finishing the hop in flight instead of cutting it.
+#   hopscan_range LO-HI MHz (default 140-150, raw file scan_140_150.jsonl; 137.5-140 -> scan_137p5_140.jsonl)
+#   hopscan_rate  2 | 4 | 8 MS/s (default 2), bins 4096 x rate (244 Hz), overlap 25 %; dwell 0.25 | 0.5 | 1 | 2 s
 if [ "${HOPSCAN:-$(req_field hopscan)}" = 1 ] && [ "$DEVICE_KIND" = b200 ]; then
   SESSION="$OUTDIR/hopscan-$STAMP"; mkdir -p "$SESSION"; save_request
-  OUT="$SESSION/scan_140_150.jsonl"; ERR="$SESSION/scan.log"; T0=$(date +%s)
-  "$WRAP" -d "driver=uhd,type=b200,serial=$SERIAL,num_recv_frames=512" -A "$ANTENNA" -C 0 -f 140M:150M -r 2M -b 8192 -g "$GAIN_DB" -o 25 -t 0.5 \
+  HRANGE="$(req_field hopscan_range)"; HRANGE="${HRANGE:-140-150}"
+  HRATE="$(req_field hopscan_rate)"; case "$HRATE" in 2|4|8) ;; *) HRATE=2;; esac
+  ERR="$SESSION/scan.log"
+  HSTEM=$("$PY" -c 'import sys; from soapypower.bandplan import hopscan_plan; p = hopscan_plan(sys.argv[1], int(sys.argv[2])); print(p["raw_file"][:-6], len(p["centers_hz"]))' "$HRANGE" "$HRATE" 2>>"$ERR") || {
+    echo "hopscan range '$HRANGE' rejected: $(tail -1 "$ERR")" | tee "$SESSION/result.txt"; finish "SESSION=$SESSION
+RESULT=hopscan_plan_failed"; exit 2; }
+  HHOPS="${HSTEM##* }"; HSTEM="${HSTEM% *}"
+  OUT="$SESSION/$HSTEM.jsonl"; HLO="${HRANGE%-*}"; HHI="${HRANGE#*-}"; HBINS=$(( 4096 * HRATE ))
+  HNEED=$(awk -v s="$SCAN_SECONDS" -v d="$DWELL" -v b="$HBINS" 'BEGIN{print int(s / (d + 0.10) * b * 23.77 / 1048576) + 1}')
+  echo "hopscan range=${HLO}-${HHI} MHz rate=${HRATE}M dwell=${DWELL}s hops=$HHOPS estimated raw data ${HNEED} MB" | tee "$SESSION/result.txt"
+  disk_check "$HNEED"
+  HDEV="driver=uhd,type=b200,serial=$SERIAL,num_recv_frames=512"; HBW=()
+  if [ "$HRATE" -gt 2 ]; then HDEV="driver=uhd,type=b200,serial=$SERIAL,num_recv_frames=1024"; HBW=(-w $(( 1250000 * HRATE ))); fi
+  [ "$HRATE" -lt 8 ] || HDEV="$HDEV,recv_frame_size=16360"
+  T0=$(date +%s)
+  "$WRAP" -d "$HDEV" -A "$ANTENNA" -C 0 -f "${HLO}M:${HHI}M" -r "${HRATE}M" ${HBW[@]+"${HBW[@]}"} -b "$HBINS" -g "$GAIN_DB" -o 25 -t "$DWELL" \
     -e "$SCAN_SECONDS" --deadline-policy finish-hop --fft-window blackman --dc-mask-width 5000 --tune-delay 0.05 \
     --fft-threads 1 --max-threads 1 --partial-policy reject -F json -O "$OUT" > "$ERR" 2>&1
   RC=$?; REC=$(wc -l < "$OUT" 2>/dev/null | tr -d ' ')
-  echo "hopscan exit=$RC records=${REC:-0} settle_overflow_warnings=$(grep -c 'during settling' "$ERR") measurement_overflow=$(grep -c 'Measurement failed: SDR overflow' "$ERR") seconds=$(( $(date +%s) - T0 )) of=$SCAN_SECONDS" | tee "$SESSION/result.txt"
+  echo "hopscan exit=$RC records=${REC:-0} settle_overflow_warnings=$(grep -c 'during settling' "$ERR") measurement_overflow=$(grep -c 'Measurement failed: SDR overflow' "$ERR") seconds=$(( $(date +%s) - T0 )) of=$SCAN_SECONDS" | tee -a "$SESSION/result.txt"
   report analyze_hopscan.py "$OUT" "$SESSION" hopscan
   finish "SESSION=$SESSION
 RESULT=hopscan_exit_$RC;REPORT=$ARC"

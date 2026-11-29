@@ -507,9 +507,13 @@
           </button>
         </div>
         <p class="dialog-intro">
-          Select the receiver, connected input and acquisition procedure.
+          Select the receiver, connected input and acquisition procedure. The plan preview shows hops, revisit time and raw data before anything is queued.
         </p>
-        <button type="button" id="scan-satnogs">Plan from SatNOGS passes and transmitters</button>
+        <div class="prefill-banner" id="prefill-banner" role="status" hidden></div>
+        <div class="dialog-shortcuts">
+          <button type="button" id="scan-satnogs">Plan from SatNOGS passes and transmitters</button>
+          <a class="button-link" href="/geoqfh/" id="scan-geoqfh">Pick a pass in GeoQFH</a>
+        </div>
         <div class="form-grid">
           <label>
             Receiver
@@ -529,7 +533,7 @@
                 Satellite bands
               </option>
               <option value="hopscan">
-                140–150 MHz hop scan
+                Range hop scan
               </option>
               <option value="fullrange">
                 Full-range survey
@@ -544,22 +548,16 @@
           </label>
           <label>
             Duration
-            <select name="duration_s">
-              <option value="300">
-                5 minutes
-              </option>
-              <option value="900">
-                15 minutes
-              </option>
-              <option value="1800" selected>
-                30 minutes
-              </option>
-              <option value="3600">
-                1 hour
-              </option>
-              <option value="30">
-                30-second receive check
-              </option>
+            <select name="duration_s" id="duration">
+              <option value="30">30-second receive check</option>
+              <option value="120">2 minutes</option>
+              <option value="300">5 minutes</option>
+              <option value="600">10 minutes</option>
+              <option value="900">15 minutes</option>
+              <option value="1800" selected>30 minutes</option>
+              <option value="3600">1 hour</option>
+              <option value="7200" data-long>2 hours · satellite and hop scans</option>
+              <option value="14400" data-long>4 hours · satellite and hop scans</option>
             </select>
           </label>
           <label>
@@ -587,68 +585,95 @@
           <label>
             Gain
             <select name="gain" id="gain">
-              <option value="60" selected>
-                60 dB
-              </option>
-              <option value="50">
-                50 dB
-              </option>
-              <option value="40">
-                40 dB
-              </option>
-              <option value="30">
-                30 dB
-              </option>
-              <option value="20">
-                20 dB
-              </option>
-              <option value="70">
-                70 dB
-              </option>
-              <option value="auto">
-                Automatic · pilot + burst reserve
-              </option>
+              <option value="auto">Automatic · headroom sweep + burst reserve</option>
+              <option value="76" data-satellite>76 dB · maximum</option>
+              <option value="70">70 dB</option>
+              <option value="65">65 dB</option>
+              <option value="60" selected>60 dB</option>
+              <option value="55">55 dB</option>
+              <option value="50">50 dB</option>
+              <option value="45">45 dB</option>
+              <option value="40">40 dB</option>
+              <option value="35">35 dB</option>
+              <option value="30">30 dB</option>
+              <option value="25">25 dB</option>
+              <option value="20">20 dB</option>
+              <option value="10">10 dB</option>
+              <option value="0">0 dB</option>
             </select>
           </label>
-          <label class="satellite-field">
+          <label class="rate-field">
             Sample rate
-            <select name="rate_msps">
-              <option value="2" selected>
-                2 MS/s
-              </option>
-              <option value="4">
-                4 MS/s
-              </option>
-              <option value="8">
-                8 MS/s
-              </option>
+            <select name="rate_msps" id="rate">
+              <option value="2" selected>2 MS/s · 1.7 MHz per hop</option>
+              <option value="4">4 MS/s · 3.4 MHz per hop</option>
+              <option value="8">8 MS/s · 6.8 MHz per hop (pilot falls back on overflow)</option>
+            </select>
+          </label>
+          <label class="rate-field">
+            Dwell per hop
+            <select name="dwell_s" id="dwell">
+              <option value="0.25">0.25 s · fastest revisit</option>
+              <option value="0.5" selected>0.5 s · standard</option>
+              <option value="1">1 s · lower noise</option>
+              <option value="2">2 s · weak carriers</option>
             </select>
           </label>
           <label class="satellite-field">
             Band plan
-            <select name="plan">
-              <option value="sat-full">
-                VHF + UHF satellite bands
-              </option>
-              <option value="sat">
-                Narrow satellite plan
-              </option>
-              <option value="sat-s">
-                Satellite + S-band
-              </option>
+            <select name="plan" id="plan">
+              <option value="sat-full">VHF + UHF satellite bands</option>
+              <option value="sat">Narrow satellite plan (137, 145.8, 435 MHz)</option>
+              <option value="sat-wx">Weather satellites (137 MHz + 1.7 GHz)</option>
+              <option value="sat-amateur">Amateur satellite (2 m, 70 cm, 13 cm)</option>
+              <option value="sat-l">L-band downlinks (MSS, Iridium, met-sat)</option>
+              <option value="sat-s">S-band downlinks (2200–2290, 2400–2450 MHz)</option>
+              <option value="sat-gnss">GNSS L-band (RFI survey)</option>
+              <option value="sat-all">All satellite bands (VHF, UHF, L, S)</option>
+              <option value="custom">Custom bands…</option>
             </select>
           </label>
           <label class="satellite-field">
             LO dither
-            <select name="dither_khz">
-              <option value="300" selected>
-                300 kHz · overlapping LO views
-              </option>
-              <option value="0">
-                No extra dither
-              </option>
+            <select name="dither_khz" id="dither">
+              <option value="0">None · single LO view</option>
+              <option value="150">150 kHz · overlapping LO views</option>
+              <option value="300" selected>300 kHz · overlapping LO views</option>
+              <option value="500">500 kHz · overlapping LO views</option>
             </select>
           </label>
+          <label class="satellite-field custom-field wide-field" hidden>
+            Custom bands (MHz)
+            <input type="text" name="bands" id="bands" maxlength="400" spellcheck="false" autocomplete="off"
+              placeholder="137-138, 435-438, 1698" aria-describedby="bands-help">
+            <span class="field-help" id="bands-help">LO-HI ranges separated by commas; a single frequency means ±50 kHz. 70–6000 MHz.</span>
+          </label>
+          <label class="hopscan-field">
+            Range preset
+            <select id="range-preset">
+              <option value="140-150" selected>140–150 MHz · reference hop scan</option>
+              <option value="88-108">88–108 MHz · FM broadcast</option>
+              <option value="108-137">108–137 MHz · aeronautical</option>
+              <option value="137-138">137–138 MHz · weather satellites</option>
+              <option value="144-146">144–146 MHz · 2 m amateur</option>
+              <option value="156-163">156–163 MHz · marine VHF</option>
+              <option value="430-440">430–440 MHz · 70 cm amateur</option>
+              <option value="863-870">863–870 MHz · SRD / LoRa</option>
+              <option value="1525-1559">1525–1559 MHz · L-band MSS</option>
+              <option value="2400-2483.5">2400–2483.5 MHz · 2.4 GHz ISM</option>
+              <option value="custom">Custom range…</option>
+            </select>
+          </label>
+          <div class="hopscan-field range-pair">
+            <label>
+              From (MHz)
+              <input type="number" id="range-lo" min="70" max="6000" step="0.001" value="140" inputmode="decimal">
+            </label>
+            <label>
+              To (MHz)
+              <input type="number" id="range-hi" min="70" max="6000" step="0.001" value="150" inputmode="decimal">
+            </label>
+          </div>
           <label>
             Start
             <select name="start_mode" id="start-mode">
@@ -708,6 +733,18 @@
         </div>
         <div class="scan-summary" id="scan-summary">
         </div>
+        <section class="plan-preview" id="plan-preview" aria-labelledby="plan-preview-title" aria-live="polite" hidden>
+          <div class="plan-preview-head">
+            <strong id="plan-preview-title">Plan preview</strong>
+            <span id="plan-preview-state">Computing…</span>
+          </div>
+          <div class="plan-tiles" id="plan-tiles"></div>
+          <canvas id="plan-canvas" class="plan-canvas" role="img" aria-label="Band plan: trusted hop windows and LO views per band"></canvas>
+          <p class="plan-legend"><span class="swatch two"></span>2+ LO views <span class="swatch one"></span>1 view <span class="swatch none"></span>not covered <span class="swatch lo"></span>LO (DC excluded)</p>
+          <div class="plan-table-wrap"><table class="plan-table" id="plan-table"></table></div>
+          <ul class="plan-notes" id="plan-notes"></ul>
+          <p class="plan-basis" id="plan-basis"></p>
+        </section>
         <div class="scan-summary" id="schedule-summary" hidden>
         </div>
         <div class="included">

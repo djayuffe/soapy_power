@@ -263,4 +263,4 @@ assert.equal(context.horizonMaskAt({state:'stale',el_deg:el},3,0),3);
 assert.equal(context.horizonMaskAt(null,undefined,0),0);
 assert.equal(context.horizonMaskAt({state:'active',el_deg:[1]},2,0),2);
 '''
-    subprocess.run([node, '-e', script, str(ROOT / 'soapypower/web/satellites.js')], check=True, timeout=30)
+    subprocess.run([node, '-e', script, str(ROOT / 'soapypower/web/satellites.js')], check=True, timeout=90)

@@ -40,8 +40,10 @@ bash tools/macos_runner/queue.sh scan --reanalyze superscan-YYYYMMDD-HHMMSS
 | `queue.sh` flag | Request key | Values (default) | Meaning |
 | --- | --- | --- | --- |
 | `--superscan 1` | `superscan` | 1 | Run the superscan workflow (B200 only). |
-| `--seconds N` | `scan_seconds` | 5–3600 (30) | Credited scan time requested from the supervisor. |
-| `--superscan-plan` | `superscan_plan` | `sat`, `sat-full`, `sat-s` (`sat-full`) | Band preset, see below. |
+| `--seconds N` | `scan_seconds` | 5–14400 (30) | Credited scan time requested from the supervisor (other workflows: 5–3600). |
+| `--superscan-plan` | `superscan_plan` | a preset below or `custom` (`sat-full`) | Band preset, see below. |
+| `--superscan-bands` | `superscan_bands` | MHz ranges, with `custom` only | Custom bands, e.g. `137-138,435-438,1698` (a single frequency means ±50 kHz). |
+| `--dwell` | `dwell` | 0.25, 0.5, 1, 2 s (0.5) | Integration per hop. The sweep period is about hops × (dwell + 0.16 s). |
 | `--superscan-rate` | `superscan_rate` | 2, 4, 8 MS/s (8) | Planned sample rate; the pilot may lower it. |
 | `--superscan-gain` | `superscan_gain` | `auto` or 0–76 dB (`auto`) | Fixed gain, or automatic selection. |
 | `--superscan-dither` | `superscan_dither` | 0–9999 kHz (0) | Second hop grid shifted by this amount. |
@@ -56,9 +58,24 @@ bash tools/macos_runner/queue.sh scan --reanalyze superscan-YYYYMMDD-HHMMSS
 
 | Preset | Bands (MHz) | Hops without / with 300 kHz dither at 2, 4, 8 MS/s |
 | --- | --- | --- |
-| `sat` | 137–138, 145.8–146.0, 435–438 | 6/15, 4/11, 3/9 |
+| `sat` | 137–138, 145.8–146, 435–438 | 6/15, 4/11, 3/9 |
 | `sat-full` | 137–138, 144–146, 399.9–403, 430–440 | 20/44, 11/26, 5/14 |
 | `sat-s` | 2200–2290, 2400–2450 | 185/372, 87/176, 42/86 |
+| `sat-wx` | 137–138, 1690–1710 (APT/LRPT, HRPT/AHRPT/HRIT) | 28/58, 13/28, 6/14 |
+| `sat-l` | 1525–1559, 1616–1626.5, 1690–1710 (MSS, Iridium, met-sat) | 84/171, 39/81, 18/39 |
+| `sat-amateur` | 145.8–146, 435–438, 2400–2450 | 70/143, 34/71, 17/37 |
+| `sat-gnss` | 1164–1240, 1559–1610 (GNSS; an RFI survey, the signals are below the noise floor) | 168/338, 78/158, 37/76 |
+| `sat-all` | all of `sat-full`, `sat-l` and `sat-s` | 289/587, 137/283, 65/139 |
+| `custom` | `superscan_bands`, up to 24 ranges and 1000 MHz in total, 70–6000 MHz | depends on the bands |
+
+Cost. On this receiver a hop takes the dwell plus 0.157 s (2,740 records in 1,800 s at 2 MS/s and 0.5 s dwell)
+and a JSON record holds 23.8 bytes per bin (194,690 bytes at 8,192 bins). So 30 minutes of `sat-full` at
+2 MS/s write about 0.5 GB and revisit each band every 29 s, while `sat-s` at 2 MS/s with dither needs 4 minutes
+per sweep (about 7 looks in 30 minutes) and `sat-s` at 8 MS/s 56 s, at four times the data rate. `satplan.py
+--summary PRESET` prints the plan, the per-band LO coverage and these estimates; the GUI shows them live
+(see [GUI.md](GUI.md)), calibrated from the completed sessions. Before RF starts, `run_session.sh` estimates the
+raw data (`satplan.py --need-mb`) and refuses the scan (`RESULT=low_disk;NEED_MB=…`) when it and the
+`SPR_MIN_FREE_MB` reserve (2048 MB) do not fit on the sessions disk.
 
 `tools/satplan.py` places the hops so that the outer 0.425 × rate of each hop is flat and every band
 frequency stays at least 100 kHz from a hop centre (the DC/LO-leak skirt). With `--dither`, the planner
@@ -109,7 +126,10 @@ means a slower revisit. At 8 MS/s with 14 hops, each band is revisited about eve
      automatic retry budget.
    - **Sleep:** on macOS the supervisor holds `caffeinate -i -s` while it runs.
 5. **Report.** `analyze_scan_set.py` analyses every capture partition separately and publishes
-   `SESSION/analysis` as an atomic bundle.
+   `SESSION/analysis` as an atomic bundle. Each partition report has a **Plan and coverage** page
+   (`superscan_p2_plan.png`, `superscan_plan.csv`, `plan` in `superscan_summary.json`): per band the planned
+   LO views as exact intervals (≥2, one, none), the hops planned, recorded and used, the share of the band with
+   data, the measured revisit and longest gap, and the duty cycle above the band detection threshold.
 
 ## Session folder
 

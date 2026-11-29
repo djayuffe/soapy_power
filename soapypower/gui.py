@@ -22,6 +22,7 @@ import uuid
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -200,20 +201,60 @@ def schedule_arguments(plan, duration, now=None):
     return args
 
 
+SCAN_FIELDS = {
+    'duration_s',
+    'device',
+    'workflow',
+    'antenna',
+    'input',
+    'rate_msps',
+    'gain',
+    'plan',
+    'bands',
+    'dither_khz',
+    'dwell_s',
+    'range_mhz',
+    'bladerf_job',
+}
+LONG_WORKFLOWS = ('satellite', 'hopscan')  # acquisitions that may run up to 4 h
+
+
+def dwell_text(value):
+    """Seconds per hop as the request string ('0.25', '0.5', '1', '2')."""
+    from soapypower.bandplan import DWELLS
+
+    text = '{:g}'.format(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+    if text not in DWELLS:
+        raise ValueError('Dwell must be 0.25, 0.5, 1 or 2 s per hop')
+    return text
+
+
+def scan_plan(payload):
+    """(workflow, bandplan plan, dwell s, duration s, gain) of a satellite or hop-scan payload; None for others."""
+    from soapypower import bandplan
+
+    workflow = payload.get('workflow', 'satellite')
+    if payload.get('device', 'b200') != 'b200' or workflow not in LONG_WORKFLOWS:
+        return None
+    rate = number(payload.get('rate_msps', 2), 2, 8, 'Sample rate', True)
+    if rate not in bandplan.RATES:
+        raise ValueError('Sample rate must be 2, 4 or 8 MS/s')
+    dwell = dwell_text(payload.get('dwell_s', 0.5))
+    if workflow == 'hopscan':
+        p = bandplan.hopscan_plan(payload.get('range_mhz', '140-150'), rate)
+    else:
+        name = payload.get('plan', 'sat-full')
+        if name not in bandplan.PLANS:
+            raise ValueError('Invalid satellite plan')
+        bands = payload.get('bands') if name == 'custom' else None
+        if name != 'custom' and payload.get('bands') not in (None, ''):
+            raise ValueError('Custom bands need the custom band plan')
+        p = bandplan.build(name, rate, number(payload.get('dither_khz', 300), 0, 9999, 'LO dither', True), bands)
+    return p, float(dwell)
+
+
 def acquisition_arguments(payload):
-    allowed = {
-        'duration_s',
-        'device',
-        'workflow',
-        'antenna',
-        'input',
-        'rate_msps',
-        'gain',
-        'plan',
-        'dither_khz',
-        'bladerf_job',
-    }
-    if not isinstance(payload, dict) or set(payload) - allowed:
+    if not isinstance(payload, dict) or set(payload) - SCAN_FIELDS:
         raise ValueError('Unknown scan fields')
     device = payload.get('device', 'b200')
     workflow = payload.get('workflow', 'satellite')
@@ -223,7 +264,14 @@ def acquisition_arguments(payload):
         raise ValueError('Unsupported device or workflow')
     if antenna not in ('RX2', 'TX/RX') or load not in ('antenna', 'terminated'):
         raise ValueError('Invalid RF input')
-    duration = number(payload.get('duration_s', 1800), 5, 3600, 'Duration', True)
+    longest = 14400 if device == 'b200' and workflow in LONG_WORKFLOWS else 3600
+    duration = number(payload.get('duration_s', 1800), 5, longest, 'Duration (s)', True)
+    if any(k in payload for k in ('bands', 'range_mhz', 'dwell_s')) and (
+        device != 'b200' or workflow not in LONG_WORKFLOWS
+    ):
+        raise ValueError('Bands, range and dwell apply to satellite and hop scans')
+    if 'range_mhz' in payload and workflow != 'hopscan':
+        raise ValueError('A frequency range applies to the hop scan')
     gain = payload.get('gain', 60)
     if gain != 'auto':
         gain = number(gain, 0, 76 if workflow == 'satellite' else 70, 'Gain')
@@ -249,28 +297,29 @@ def acquisition_arguments(payload):
         if job not in ('dense-dc', 'survey', 'survey-anchor', 'dense-dc+survey'):
             raise ValueError('Invalid bladeRF job')
         return args + ['--bladerf-job', job, '--procedure', 'fullrange']
+    planned = scan_plan(payload)
+    dwell = [] if planned is None or planned[1] == 0.5 else ['--dwell', dwell_text(planned[1])]
     if workflow == 'satellite':
-        rate = number(payload.get('rate_msps', 2), 2, 8, 'Sample rate', True)
-        if rate not in (2, 4, 8):
-            raise ValueError('Sample rate must be 2, 4 or 8 MS/s')
-        plan = payload.get('plan', 'sat-full')
-        if plan not in ('sat', 'sat-full', 'sat-s'):
-            raise ValueError('Invalid satellite plan')
-        dither = number(payload.get('dither_khz', 300), 0, 9999, 'LO dither', True)
+        p = planned[0]
+        args += ['--superscan', '1', '--superscan-plan', p['preset']]
+        if p['preset'] == 'custom':
+            args += ['--superscan-bands', p['spec']]
         args += [
-            '--superscan',
-            '1',
-            '--superscan-plan',
-            plan,
             '--superscan-rate',
-            str(rate),
+            str(int(p['sample_rate_hz'] / 1e6)),
             '--superscan-dither',
-            str(dither),
+            str(int(p.get('dither_hz', 0) / 1e3)),
             '--superscan-gain',
             str(gain),
-        ]
+        ] + dwell
     elif workflow == 'hopscan':
+        p = planned[0]
         args += ['--hopscan', '1']
+        if p['range'] != '140-150':
+            args += ['--hopscan-range', p['range']]
+        if p['sample_rate_hz'] != 2e6:
+            args += ['--hopscan-rate', str(int(p['sample_rate_hz'] / 1e6))]
+        args += dwell
     else:
         args += ['--procedure', workflow]
     return args
@@ -314,10 +363,19 @@ def request_kind(r):
         '{} min'.format(round(seconds / 60, 1)) if isinstance(seconds, int) and not isinstance(seconds, bool) else ''
     )
     if r.get('superscan') == 1:
+        from soapypower.bandplan import LABELS
+
         gain = r.get('superscan_gain', 'auto')
-        return 'Satellite scan · {} · gain {} · {} MS/s'.format(length, gain, r.get('superscan_rate', 8))
+        plan = r.get('superscan_plan', 'sat-full')
+        bands = r.get('superscan_bands') if plan == 'custom' else None
+        name = 'Custom {} MHz'.format(str(bands)[:60]) if bands else LABELS.get(plan, str(plan))
+        return 'Satellite scan · {} · {} · gain {} · {} MS/s'.format(length, name, gain, r.get('superscan_rate', 8))
     if r.get('hopscan') == 1:
-        return '140–150 MHz hop scan · {}'.format(length)
+        return '{} MHz hop scan · {}{}'.format(
+            str(r.get('hopscan_range', '140-150')).replace('-', '–'),
+            length,
+            ' · {} MS/s'.format(r['hopscan_rate']) if r.get('hopscan_rate') not in (None, '2') else '',
+        )
     if r.get('device') == 'bladerf':
         return 'bladeRF {} · {}'.format(r.get('bladerf_job', 'survey'), length)
     return '{} · {}'.format(
@@ -361,7 +419,11 @@ def job_summary(job):
     elif result.startswith('missing_packages:'):
         text = 'Python packages missing ({}). Queue a receiver setup.'.format(result.split(':', 1)[1].strip() or '?')
     elif result == 'low_disk':
-        text = 'Not started: only {} MB free on the sessions disk.'.format(fields.get('FREE_MB', '?'))
+        text = 'Not started: only {} MB free on the sessions disk'.format(fields.get('FREE_MB', '?')) + (
+            ' ({} MB needed with the reserve).'.format(fields['NEED_MB']) if fields.get('NEED_MB') else '.'
+        )
+    elif result == 'hopscan_plan_failed':
+        text = 'The hop-scan range was rejected; nothing was recorded.'
     elif result == 'superscan_gain_unqualified':
         text = 'No gain passed the headroom and burst-reserve check; nothing was recorded.'
     elif result == 'superscan_plan_failed':
@@ -864,6 +926,104 @@ class Control:
                 self.snapshot_cache = (time.monotonic(), value)
             return value
 
+    def calibration(self):
+        """Measured seconds per hop and bytes per bin of recent superscans, per sample rate (cached 5 min)."""
+        cached = getattr(self, '_calibration', None)
+        if cached and time.monotonic() - cached[0] < 300:
+            return cached[1]
+        rows = {}
+        try:
+            folders = sorted(self.sessions.glob('superscan-*'), reverse=True)[:40]
+        except OSError:
+            folders = []
+        for folder in folders:
+            try:
+                m = json_file(folder / 'captures.json', {}) or {}
+                b = json_file(folder / 'bands.json', {}) or {}
+                caps = objects(m.get('captures'))
+                rate, bins = b.get('sample_rate_hz'), b.get('bins')
+                records = sum(int(c.get('records') or 0) for c in caps)
+                credited = sum(float(c.get('credited_seconds') or 0) for c in caps)
+                if not caps or records < 50 or credited < 60 or not rate or not bins:
+                    continue
+                size = sum((folder / str(c['file'])).stat().st_size for c in caps if c.get('file'))
+                dwell = 0.5
+                if (folder / 'request.plist').is_file():
+                    dwell = float(plistlib.loads((folder / 'request.plist').read_bytes()).get('dwell', 0.5))
+                rows.setdefault(int(round(rate / 1e6)), []).append(
+                    (credited / records - dwell, size / records / bins, folder.name)
+                )
+            except (OSError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
+                continue
+        out = {}
+        for rate, values in rows.items():
+            overhead = sorted(v[0] for v in values)[len(values) // 2]
+            per_bin = sorted(v[1] for v in values)[len(values) // 2]
+            if 0 < overhead < 5 and 1 < per_bin < 200:
+                out[rate] = dict(overhead_s=overhead, bytes_per_bin=per_bin, sessions=len(values))
+        self._calibration = (time.monotonic(), out)
+        return out
+
+    def scan_preview(self, payload):
+        """Plan, coverage, timing and disk estimate for a scan-dialog payload (nothing is queued)."""
+        from soapypower import bandplan
+
+        if not isinstance(payload, dict):
+            raise ValueError('Expected scan settings')
+        data = {k: v for k, v in payload.items() if k not in SCHEDULE_FIELDS}
+        args = acquisition_arguments(data)
+        seconds = int(args[args.index('--seconds') + 1])
+        repeat = payload.get('repeat_count', 1)
+        repeat = repeat if isinstance(repeat, int) and not isinstance(repeat, bool) and 1 <= repeat <= 1000 else 1
+        usage = shutil.disk_usage(self.sessions)
+        reserve = int(os.environ.get('SPR_MIN_FREE_MB', '2048')) * 1048576
+        disk = dict(free_bytes=usage.free, total_bytes=usage.total, reserve_bytes=reserve)
+        planned = scan_plan(data)
+        if planned is None:
+            return dict(supported=False, workflow=data.get('workflow', 'satellite'), seconds=seconds, disk=disk)
+        p, dwell = planned
+        rate = int(round(p['sample_rate_hz'] / 1e6))
+        hop = data.get('workflow') == 'hopscan'
+        measured = None if hop else self.calibration().get(rate)
+        model = dict(
+            overhead_s=bandplan.HOPSCAN_OVERHEAD_S if hop else bandplan.HOP_OVERHEAD_S,
+            bytes_per_bin=bandplan.BYTES_PER_BIN,
+        )
+        basis = dict(measured or model)
+        basis.pop('sessions', None)
+        out = bandplan.summary(p, seconds, dwell, data.get('gain', 60), **basis)
+        out.update(supported=True, workflow=data.get('workflow', 'satellite'), seconds=seconds, dwell_s=dwell)
+        out['calibration'] = dict(
+            source='measured' if measured else 'model',
+            sessions=(measured or {}).get('sessions', 0),
+            overhead_s=basis['overhead_s'],
+            bytes_per_bin=basis['bytes_per_bin'],
+        )
+        need = out['estimate']['data_bytes']
+        disk.update(
+            need_bytes=need,
+            series_bytes=need * repeat,
+            occurrences=repeat,
+            blocked=usage.free < need + reserve,
+            series_short=usage.free < need * repeat + reserve,
+        )
+        out['disk'] = disk
+        return out
+
+    def scan(self, payload):
+        """Queue a scan-dialog request after the disk check (raw data of one run plus the reserve must fit)."""
+        args = scan_arguments(payload)
+        preview = self.scan_preview(payload)
+        disk = preview['disk']
+        if disk.get('blocked'):
+            raise ValueError(
+                'Not enough disk space: about {:.1f} GB of raw data plus the {:.0f} GB reserve, {:.1f} GB free. '
+                'Shorten the scan, lower the rate or free space.'.format(
+                    disk['need_bytes'] / 1e9, disk['reserve_bytes'] / 2**30, disk['free_bytes'] / 1e9
+                )
+            )
+        return self.enqueue(args)
+
     def enqueue(self, args):
         from soapypower.gui_service import file_lock
 
@@ -966,6 +1126,10 @@ class Control:
                     'superscan_rate',
                     'superscan_dither',
                     'superscan_plan',
+                    'superscan_bands',
+                    'hopscan_range',
+                    'hopscan_rate',
+                    'dwell',
                     'reanalyze',
                     'plan_args',
                     'overflow_probe',
@@ -990,11 +1154,20 @@ class Control:
                     antenna=r.get('antenna', 'RX2'),
                     input=r.get('input', 'antenna'),
                     gain=r.get('superscan_gain', 'auto') if workflow == 'satellite' else r.get('gain_db', 20),
-                    rate_msps=int(r.get('superscan_rate', 8)),
+                    rate_msps=int(r.get('superscan_rate', 8) if workflow == 'satellite' else r.get('hopscan_rate', 2)),
                     plan=r.get('superscan_plan', 'sat-full'),
                     dither_khz=int(r.get('superscan_dither', 0)),
                     bladerf_job=r.get('bladerf_job', 'dense-dc+survey'),
                 )
+                if workflow == 'satellite' and r.get('superscan_bands'):
+                    payload['bands'] = r['superscan_bands']
+                if workflow == 'hopscan' and r.get('hopscan_range'):
+                    payload['range_mhz'] = r['hopscan_range']
+                if r.get('dwell'):
+                    payload['dwell_s'] = float(r['dwell'])
+                if workflow not in LONG_WORKFLOWS:
+                    for key in ('rate_msps', 'plan', 'dither_khz'):
+                        payload.pop(key)
                 if isinstance(payload['gain'], bool):
                     continue
                 if payload['gain'] != 'auto':
@@ -1086,6 +1259,9 @@ class Control:
         if not filename and objects(m.get('captures')):
             filename = objects(m.get('captures'))[-1].get('file')
         path = self.child(folder, filename) if filename else folder / 'superscan.jsonl'
+        if folder.name.startswith('hopscan-'):
+            raw = sorted(folder.glob('scan_*.jsonl'))
+            path = raw[0] if raw else None
         if folder.name.startswith('expert-'):
             candidates = sorted(folder.glob('attempt-*.jsonl'))
             path = candidates[-1] if candidates else None
@@ -1542,7 +1718,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Expected expert job id and action')
                 result = control(c.sessions, data['id'], data['action'])
             elif self.path == '/api/scan':
-                result = c.enqueue(scan_arguments(data))
+                result = c.scan(data)
+            elif self.path == '/api/scan-plan':
+                result = c.scan_preview(data)
             elif self.path == '/api/cancel':
                 if set(data) != {'job'}:
                     raise ValueError('Expected job only')

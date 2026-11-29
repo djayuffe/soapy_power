@@ -89,6 +89,9 @@ def validate(value):
     return config
 
 
+SUPERSCAN_PLANS = ('sat', 'sat-full', 'sat-s', 'sat-wx', 'sat-l', 'sat-amateur', 'sat-gnss', 'sat-all', 'custom')
+
+
 def validate_request(value):
     allowed = {
         'mode',
@@ -106,6 +109,10 @@ def validate_request(value):
         'superscan_gain',
         'superscan_rate',
         'superscan_dither',
+        'superscan_bands',
+        'hopscan_range',
+        'hopscan_rate',
+        'dwell',
         'satdb_refresh',
         'reanalyze',
         'gui',
@@ -155,27 +162,44 @@ def validate_request(value):
         if r[field] not in choices:
             raise ValueError(message)
     seconds, gain = r['scan_seconds'], r['gain_db']
-    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 5 <= seconds <= 3600:
-        raise ValueError('bad number: seconds 5–3600')
+    longest = 14400 if r.get('superscan') == 1 or r.get('hopscan') == 1 else 3600
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 5 <= seconds <= longest:
+        raise ValueError('bad number: seconds 5–{} for this workflow'.format(longest))
     if isinstance(gain, bool) or not isinstance(gain, (int, float)) or not math.isfinite(gain) or not 0 <= gain <= 70:
         raise ValueError('bad number: gain 0–70')
     for field in ('overflow_probe', 'hopscan', 'superscan', 'satdb_refresh'):
         if field in r and (type(r[field]) is not int or r[field] != 1):
             raise ValueError('bad ' + field + ' flag')
     for field, choices in [
-        ('superscan_plan', ('sat', 'sat-full', 'sat-s')),
+        ('superscan_plan', SUPERSCAN_PLANS),
         ('superscan_rate', ('2', '4', '8')),
+        ('hopscan_rate', ('2', '4', '8')),
+        ('dwell', ('0.25', '0.5', '1', '2')),
         ('gui', ('start', 'stop')),
     ]:
         if field in r and r[field] not in choices:
             raise ValueError('bad ' + field)
     for field, pattern in [
         ('superscan_dither', r'[0-9]{1,4}'),
+        ('superscan_bands', r'[0-9.,;\- ]{1,400}'),
+        ('hopscan_range', r'[0-9]{2,4}(?:\.[0-9]{1,3})?-[0-9]{2,4}(?:\.[0-9]{1,3})?'),
         ('reanalyze', r'(?:hopscan|superscan|fullrange)-[0-9]{8}-[0-9]{6}'),
         ('plan_args', r'[A-Za-z0-9 .=_-]*'),
     ]:
         if field in r and (not isinstance(r[field], str) or not re.fullmatch(pattern, r[field])):
             raise ValueError('bad ' + field)
+    if ('superscan_bands' in r) != (r.get('superscan_plan') == 'custom') or (
+        'superscan_bands' in r and r.get('superscan') != 1
+    ):
+        raise ValueError('bad superscan_bands: a custom plan needs its bands, and bands need the custom plan')
+    if 'hopscan_range' in r:
+        lo, hi = (float(x) for x in r['hopscan_range'].split('-'))
+        if not 70 <= lo < hi <= 6000:
+            raise ValueError('bad hopscan_range: 70-6000 MHz with LO < HI')
+    if any(k in r for k in ('hopscan_range', 'hopscan_rate')) and r.get('hopscan') != 1:
+        raise ValueError('hop-scan settings need hopscan')
+    if 'dwell' in r and r.get('superscan') != 1 and r.get('hopscan') != 1:
+        raise ValueError('dwell applies to superscan and hopscan')
     if 'superscan_gain' in r and r['superscan_gain'] != 'auto':
         g = r['superscan_gain']
         if not isinstance(g, str) or not re.fullmatch(r'[0-9]{1,2}(?:\.[0-9])?', g) or float(g) > 76:

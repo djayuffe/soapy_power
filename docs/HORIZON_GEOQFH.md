@@ -133,6 +133,12 @@ propagation, the grid lab, setup and method notes. In the integrated page:
   stores the selected source for soapy_power. For terrain, the host recomputes
   the profile from the same rasters. A comparison plot shows the published and
   the current source.
+* **Scan a pass.** *Scan the selected pass with soapy_power…* (Mission) and
+  *Scan selected pass…* (Passes) open the console's scan dialog prefilled with a
+  custom satellite band around the pass's catalogued downlinks (maximum Doppler
+  shift plus 10 kHz), a start 2 minutes before AOS and an end 1 minute after
+  LOS. The operator reviews the plan preview and starts the scan there; the
+  page queues nothing itself (see [GUI.md](GUI.md)).
 * **Security.** The page runs under `connect-src 'self'`. Every remote source
   goes through the host. Plotly's WebGL traces need `'unsafe-eval'`, and this
   page alone gets it. Third-party notices are listed in
