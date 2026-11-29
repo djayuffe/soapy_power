@@ -27,7 +27,8 @@ MODE="${1:-}"; [ $# -gt 0 ] && shift
 case "$MODE" in probe|setup|scan|list|cancel) ;; *) usage;; esac
 
 # Local time means the runner Mac's zone, also when queuing from another machine sharing the sessions folder.
-heartbeat_field() { [ -f "$SESSIONS/runner.json" ] || return 0; sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" "$SESSIONS/runner.json" | head -1; }
+# Never fatal: the runner replaces runner.json atomically, but a network/VM mount can briefly show it missing.
+heartbeat_field() { { sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" "$SESSIONS/runner.json" 2>/dev/null || true; } | head -1; }
 if [ -z "${TZ:-}" ]; then
   RTZ="$(heartbeat_field tz)"
   if [[ "$RTZ" =~ ^[A-Za-z0-9_+/-]{1,64}$ ]] && [ -e "/usr/share/zoneinfo/$RTZ" ]; then export TZ="$RTZ"; fi
@@ -119,7 +120,7 @@ if [ "$MODE" = list ]; then
     s="$(state_of "$f")"; [ "$s" != running ] || continue
     r="$(sed -n 's/.*"result":"\([^"]*\)".*/\1/p' "$f" | tr ';' '\n' | grep -E '^(RESULT|SESSION)=' | sed 's#^SESSION=.*/#SESSION=#' | tr '\n' ' ')"
     why="$(sed -n 's/.*"reason":"\([^"]*\)".*/\1/p' "$f")"
-    echo "  $(basename "$f" .json) $s$(sed -n 's/.*"exit":\(-\{0,1\}[0-9]*\).*/ exit=\1/p' "$f") ${r}${why}"
+    echo "  $(basename "$f" .json) $s$(sed -n 's/.*"exit":\(-\{0,1\}[0-9][0-9]*\).*/ exit=\1/p' "$f") ${r}${why}"
   done || true
   exit 0
 fi

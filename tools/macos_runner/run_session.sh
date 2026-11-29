@@ -374,6 +374,7 @@ usb_b200() {
     /"idVendor" = / { v = $NF + 0 }
     /"idProduct" = / { p = $NF + 0 }
     /"(USB Serial Number|kUSBSerialNumberString)" = / { sn = $NF; gsub(/"/, "", sn) }
+    /"(USB Product Name|kUSBProductString)" = / { name = $0; sub(/.*" = "/, "", name); sub(/".*/, "", name) }
     /"Device Speed" = / { split("low full high super super+", s, " "); sp = "speed " s[$NF + 1] }
     END { flush() }' | tr ';=' ',:'
 }
