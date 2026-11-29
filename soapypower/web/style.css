@@ -794,3 +794,45 @@ select {
 .sky-event { font-variant-numeric:tabular-nums; font-size:12px; color:#526b80; margin:4px 0 10px; }
 .sky-readout select { max-width:100%; width:100%; }
 .satellite-item { gap:8px; }
+label input {
+  display:block;
+  width:100%;
+  margin-top:7px;
+  border:1px solid #b9c3ce;
+  border-radius:3px;
+  color:var(--ink);
+  background:#fff;
+  padding:8px 9px;
+  font:inherit;
+  font-size:12px
+}
+.jobs-panel {
+  grid-column:1/-1
+}
+.notice.alert {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:16px;
+  border-color:#d9a3a1;
+  background:#fdf0ef;
+  color:#7d2c29
+}
+.status.ok {
+  color:#2d6a4a
+}
+.status.queued,.status.scheduled {
+  color:#5b4ba0
+}
+.status.cancelled,.status.expired,.status.rejected {
+  color:#8d660e
+}
+td.detail {
+  white-space:normal;
+  min-width:260px;
+  line-height:1.5
+}
+td.detail button {
+  margin-left:6px
+}
+

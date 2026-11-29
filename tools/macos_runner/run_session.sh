@@ -28,10 +28,25 @@ OUTDIR="${SPR_SESSIONS:-$REPO/sessions}"
 mkdir -p "$OUTDIR"
 REQ="${REQUEST_FILE:-}"
 # Preserve typed acquisition settings so Repeat scan creates a fresh session.
-save_request() { [ ! -f "${REQ:-}" ] || cp "$REQ" "$SESSION/request.plist"; }
+# active-session names the capture the runner asks to stop gracefully on cancel or at its time limit.
+save_request() { printf '%s\n' "$SESSION" > "$OUTDIR/active-session"; [ ! -f "${REQ:-}" ] || cp "$REQ" "$SESSION/request.plist"; }
 
 if [ -z "$REQ" ] && [ -n "${SPR_SESSIONS:-}" ]; then REQ="$(ls -t "$OUTDIR"/queue/taken/*.json 2>/dev/null | head -1)"; fi
-req_field() { if [ -n "$REQ" ] && [ -f "$REQ" ]; then plutil -extract "$1" raw -o - "$REQ" 2>/dev/null || true; fi; }
+# One request value. plutil prints its "No value at that key path" error on stdout on some macOS releases, so only
+# a successful extraction counts. Without plutil (tests, Linux) the same property list is read with plistlib.
+req_field() {
+  [ -n "$REQ" ] && [ -f "$REQ" ] || return 0
+  local v
+  if command -v plutil >/dev/null 2>&1; then
+    v="$(plutil -extract "$1" raw -o - "$REQ" 2>/dev/null)" && printf '%s' "$v"
+  else
+    python3 -c 'import plistlib,sys
+v = plistlib.load(open(sys.argv[2], "rb")).get(sys.argv[1])
+if isinstance(v, bool): v = int(v)
+if isinstance(v, (str, int, float)): sys.stdout.write(str(v))' "$1" "$REQ" 2>/dev/null
+  fi
+  return 0
+}
 INPUT="${INPUT:-$(req_field input)}"; INPUT="${INPUT:-antenna}"
 PROCEDURE="${PROCEDURE:-$(req_field procedure)}"; PROCEDURE="${PROCEDURE:-suite}"
 MODE="${MODE:-scan}"; [ "${PROBE_ONLY:-0}" = 1 ] && MODE=probe
@@ -54,6 +69,19 @@ LOG="$OUTDIR/run-$STAMP.log"
 LAST="$OUTDIR/last-run.env"
 exec > >(tee "$LOG") 2>&1
 finish() { { echo "STAMP=$STAMP"; echo "LOG=$LOG"; echo "INPUT=$INPUT"; echo "PROCEDURE=$PROCEDURE"; echo "$1"; } > "$LAST"; }
+# The runner stops a request by signalling its process group (cancel, time limit, logout). Record that and exit; the
+# supervisor finalizes its own manifest. tee may already be gone, so nothing is printed here.
+on_signal() { trap '' TERM INT HUP PIPE; finish "${SESSION:+SESSION=$SESSION
+}RESULT=terminated"; exit 143; }
+SESSION=""
+trap on_signal TERM INT HUP
+# Acquisitions refuse to start without room for raw data (SPR_MIN_FREE_MB, default 2048).
+disk_check() {
+  local free; free="$(df -Pk "$OUTDIR" 2>/dev/null | awk 'NR==2{print int($4/1024)}')"
+  if [ -n "$free" ] && [ "$free" -lt "${SPR_MIN_FREE_MB:-2048}" ]; then
+    echo "FEIL: only $free MB free in $OUTDIR (need ${SPR_MIN_FREE_MB:-2048} MB)"; finish "RESULT=low_disk;FREE_MB=$free"; exit 1
+  fi
+}
 echo "== soapy_power $MODE $STAMP  repo=$REPO  $(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null)"
 echo "   scan_seconds=$SCAN_SECONDS gain_db=$GAIN_DB antenna=$ANTENNA input=$INPUT procedure=$PROCEDURE device=$DEVICE_KIND  PATH=$PATH"
 
@@ -133,6 +161,29 @@ RESULT=reanalyze_missing_analysis_dependencies"; exit 1
   finish "SESSION=$SESSION
 RESULT=reanalyze_$ARC"
   [ "$ARC" = 0 ] && exit 0 || exit 1
+fi
+
+satdb_refresh() {  # satdb_refresh [max_age_hours]: refresh $OUTDIR/satdb when missing or older than max_age_hours
+  local age=${1:-0} meta="$OUTDIR/satdb/meta.json"
+  if [ "$age" -gt 0 ] && [ -f "$meta" ] && [ $(( $(date +%s) - $(stat -f %m "$meta" 2>/dev/null || stat -c %Y "$meta" 2>/dev/null || echo 0) )) -lt $(( age * 3600 )) ]; then
+    echo "satdb fresh (< ${age} h)"; return 0; fi
+  "$PY" -c 'import sgp4' >/dev/null 2>&1 || "$PY" -m pip install --quiet sgp4 >/dev/null 2>&1
+  "$PY" "$REPO/tools/satdb.py" refresh "$OUTDIR/satdb" > "$OUTDIR/satdb-refresh.log" 2>&1; local rc=$?
+  echo "satdb refresh exit=$rc sgp4=$("$PY" -c 'import sgp4; print(sgp4.__version__)' 2>/dev/null || echo missing) tle=$(grep -o '"tle_count": [0-9]*' "$OUTDIR/satdb/meta.json" 2>/dev/null | grep -o '[0-9]*$')"
+  return $rc
+}
+# The satellite database refresh is network/file-only: no SDR bindings, discovery or receiver (works without the B200).
+if [ "$(req_field satdb_refresh)" = 1 ]; then
+  unset PYTHONPATH SOAPY_SDR_PLUGIN_PATH
+  PY=""
+  for candidate in "$OUTDIR/.venv/bin/python" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
+    if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then PY="$candidate"; break; fi
+  done
+  [ -n "$PY" ] || { finish "RESULT=satdb_refresh_needs_python_3_9"; exit 1; }
+  satdb_refresh 0 | tee -a "$LOG"; SRC=${PIPESTATUS[0]}
+  finish "SESSION=$OUTDIR/satdb
+RESULT=satdb_refresh_$SRC"
+  exit "$SRC"
 fi
 
 # Typed expert jobs reuse the selected native stack. Offline work bypasses
@@ -233,7 +284,7 @@ print("RESULT", SoapySDR.getAPIVersion(), len(SoapySDR.Device.enumerate("driver=
   export SOAPY_SDR_PLUGIN_PATH="$STACK/modules"
   export DYLD_LIBRARY_PATH="$BDYLD${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
   export PYTHONPATH="$REPO:$REPO/tools/bladerf${BSITE:+:$BSITE}"
-  [ -z "$EXPERT" ] || expert_run
+  [ -z "$EXPERT" ] || { disk_check; expert_run; }
   SERIAL="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["serial"])' "$PROF/receiver-profile-final.json")"
   BDEV="driver=bladerf,serial=$SERIAL,xb200=custom"
   echo "python: $PY ($("$PY" --version 2>&1))  SOAPY_SDR_PLUGIN_PATH=$SOAPY_SDR_PLUGIN_PATH  DYLD_LIBRARY_PATH=$DYLD_LIBRARY_PATH"
@@ -259,6 +310,7 @@ PYEOF
     finish "RESULT=$([ $PROBE -eq 0 ] && echo bladerf_probe_ok || echo bladerf_probe_exit_$PROBE);SERIAL=$SERIAL"
     echo "== bladerf probe exit $PROBE"; exit $PROBE
   fi
+  disk_check
   SESSION="$OUTDIR/bladerf-$STAMP"; mkdir -p "$SESSION"; save_request
   TABLE=""; RC=0
   if [ "$BLADERF_JOB" = dense-dc ] || [ "$BLADERF_JOB" = dense-dc+survey ]; then
@@ -310,7 +362,53 @@ found = [dict(d) for d in SoapySDR.Device.enumerate("driver=uhd")]
 b2 = [d for d in found if "b200" in " ".join(map(str, d.values())).lower()]
 print("RESULT", SoapySDR.getAPIVersion(), len(mods), len(found), b2[0].get("serial", "-") if len(b2) == 1 else "-")'
 PY=""; SDRPATH=""; PLUGIN=""; SDRDYLD=""; IMAGES=""; SERIAL=""; SEEN=" "
-for c in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
+# USB view of the receiver (macOS IORegistry): Ettus 0x2500, NI 0x3923, Cypress FX3 bootloader 0x04b4:0x00f3.
+usb_b200() {
+  [ "$(uname -s)" = Darwin ] || return 0
+  ioreg -p IOUSB -l -w 0 2>/dev/null | awk '
+    function flush() { if (v == 9472 || v == 14627 || (v == 1204 && p == 243))
+                         printf "%s%04x:%04x %s%s%s", (n++ ? ", " : ""), v, p, name, (sn != "" ? " serial " sn : ""), (sp != "" ? " " sp : "");
+                       v = p = -1; name = sn = sp = "" }
+    BEGIN { v = p = -1 }
+    /\+-o / { flush(); name = $0; sub(/.*\+-o /, "", name); sub(/@.*/, "", name) }
+    /"idVendor" = / { v = $NF + 0 }
+    /"idProduct" = / { p = $NF + 0 }
+    /"(USB Serial Number|kUSBSerialNumberString)" = / { sn = $NF; gsub(/"/, "", sn) }
+    /"Device Speed" = / { split("low full high super super+", s, " "); sp = "speed " s[$NF + 1] }
+    END { flush() }' | tr ';=' ',:'
+}
+# Programs that could hold the B200 (UHD opens it exclusively); this GUI never opens an SDR.
+sdr_holders() {
+  ps -axww -o pid=,command= 2>/dev/null | grep -E '[s]oapypower|[s]oapy_power|[u]hd_(fft|usrp_probe|rx_|find)|[g]qrx|[g]nuradio|[S]DRangel|[s]drpp|[C]ubicSDR|[S]oapySDRUtil' |
+    grep -v 'soapypower[.]gui' | grep -v "^ *$$ " | head -5 | cut -c1-120 | tr ';=\n' ',: ' | sed 's/ *$//'
+}
+try_stack() {  # try_stack PY SITE DYLD PLUGINS IMAGES LABEL: set PY..SERIAL when this exact combination sees one B200
+  local out tag api nmods nfound serial
+  out="$(in_env "$2" "$3" "$4" "$5" -- "$1" -c "$UHD_TEST" 2>&1 | grep '^RESULT' | tail -1)"
+  read -r tag api nmods nfound serial <<< "${out:-RESULT ? ? ? -}"
+  echo "  $([ "$serial" != - ] && echo 'OK  ' || echo 'nei ') $6 $1 ${2:+[+$2]} ${3:+[dyld keg]} ${4:+[plugins $4]} api=$api moduler=$nmods uhd-enheter=$nfound b200=$serial"
+  [ "$serial" != - ] && [ -n "$serial" ] || return 1
+  PY="$1"; SDRPATH="$2"; SDRDYLD="$3"; PLUGIN="$4"; IMAGES="$5"; SERIAL="$serial"
+}
+USB="$(usb_b200)"
+echo "   usb: ${USB:-no Ettus/NI device listed by macOS}"
+# Last working combination first (seconds instead of a full search). A B200 that is on USB but not yet enumerable
+# (re-enumerating after a firmware load or a previous session) gets two more tries.
+STACKCACHE="$OUTDIR/.b200-stack.env"
+if [ "$DEVICE_KIND" = b200 ] && [ -f "$STACKCACHE" ]; then
+  C_PY=""; C_SITE=""; C_DYLD=""; C_PLUG=""; C_IMG=""
+  while IFS='=' read -r k v; do
+    case "$k" in PY) C_PY="$v";; SITE) C_SITE="$v";; DYLD) C_DYLD="$v";; PLUGINS) C_PLUG="$v";; IMAGES) C_IMG="$v";; esac
+  done < "$STACKCACHE"
+  if [ -x "$C_PY" ] && { [ -z "$C_SITE" ] || [ -d "$C_SITE" ]; } && { [ -z "$C_PLUG" ] || [ -d "$C_PLUG" ]; } && { [ -z "$C_IMG" ] || [ -d "$C_IMG" ]; }; then
+    for TRY in 1 2 3; do
+      try_stack "$C_PY" "$C_SITE" "$C_DYLD" "$C_PLUG" "$C_IMG" "cached(try $TRY)" && break
+      [ -n "$USB" ] && [ "$TRY" -lt 3 ] || break
+      sleep 4
+    done
+  fi
+fi
+[ -n "$PY" ] || for c in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
   [ -n "$c" ] || continue
   real="$(command -v "$c" 2>/dev/null || true)"; [ -n "$real" ] || continue
   case "$SEEN" in *" $real "*) continue;; esac; SEEN="$SEEN$real "
@@ -331,7 +429,19 @@ for c in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
     done
   done
 done
-if [ -z "$PY" ]; then echo "FEIL: ingen kombinasjon av Python/SoapySDR/modul ser en B200"; finish "RESULT=no_b200_stack"; exit 1; fi
+if [ -z "$PY" ]; then
+  HOLD="$(sdr_holders)"
+  echo "FEIL: ingen kombinasjon av Python/SoapySDR/modul ser en B200"
+  if [ "$(uname -s)" = Darwin ] && [ -z "$USB" ]; then
+    echo "      macOS lists no Ettus/NI USB device: check the USB cable, hub and power, then probe again"
+  elif [ -n "$USB" ]; then
+    echo "      on USB ($USB) but UHD cannot open it: another program holds it, or a firmware/USB fault (replug)"
+  fi
+  [ -z "$HOLD" ] || echo "      possible holders: $HOLD"
+  finish "RESULT=no_b200_stack;USB=${USB:-absent};HOLDERS=${HOLD:-none}"; exit 1
+fi
+{ echo "PY=$PY"; echo "SITE=$SDRPATH"; echo "DYLD=$SDRDYLD"; echo "PLUGINS=$PLUGIN"; echo "IMAGES=$IMAGES"; } > "$STACKCACHE.tmp" &&
+  mv -f "$STACKCACHE.tmp" "$STACKCACHE"
 [ -n "$SDRPATH" ] && export PYTHONPATH="$SDRPATH"
 [ -n "$PLUGIN" ] && export SOAPY_SDR_PLUGIN_PATH="$PLUGIN"
 [ -n "$SDRDYLD" ] && export DYLD_LIBRARY_PATH="$SDRDYLD${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
@@ -350,10 +460,11 @@ fi
 if [ -n "$MISSING" ]; then echo "FEIL: $PY mangler: $MISSING (send en setup-forespørsel)"; finish "RESULT=missing_packages:$MISSING;PY=$PY;SERIAL=$SERIAL"; exit 1; fi
 echo "python: $PY ($("$PY" --version 2>&1)) PYTHONPATH=${PYTHONPATH:-} SOAPY_SDR_PLUGIN_PATH=${SOAPY_SDR_PLUGIN_PATH:-} DYLD_LIBRARY_PATH=${DYLD_LIBRARY_PATH:-}"
 export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
+[ "$MODE" != scan ] || disk_check
 [ -z "$EXPERT" ] || expert_run
 DEV="driver=uhd,type=b200,serial=$SERIAL,recv_frame_size=16360,num_recv_frames=1024"
 echo "device: $DEV   UHD_IMAGES_DIR=${UHD_IMAGES_DIR:-<unset>}"
-if [ "$MODE" != scan ]; then echo "== $MODE ok"; finish "RESULT=${MODE}_ok;PY=$PY;SERIAL=$SERIAL"; exit 0; fi
+if [ "$MODE" != scan ]; then echo "== $MODE ok"; finish "RESULT=${MODE}_ok;PY=$PY;SERIAL=$SERIAL;USB=${USB:-unknown}"; exit 0; fi
 
 # ---- 3. scan: soapy_power from this checkout (/bin/sh drops DYLD_*, so the wrapper sets them)
 WRAP="$OUTDIR/.soapy_power-$STAMP"
@@ -385,21 +496,6 @@ RESULT=overflow_probe_done"
 fi
 
 # ---- satellite database (SatNOGS transmitters + TLEs) for superscan identification; no SDR use.
-satdb_refresh() {  # satdb_refresh [max_age_hours]: refresh $OUTDIR/satdb when missing or older than max_age_hours
-  local age=${1:-0} meta="$OUTDIR/satdb/meta.json"
-  if [ "$age" -gt 0 ] && [ -f "$meta" ] && [ $(( $(date +%s) - $(stat -f %m "$meta" 2>/dev/null || echo 0) )) -lt $(( age * 3600 )) ]; then
-    echo "satdb fresh (< ${age} h)"; return 0; fi
-  "$PY" -c 'import sgp4' >/dev/null 2>&1 || "$PY" -m pip install --quiet sgp4 >/dev/null 2>&1
-  "$PY" "$REPO/tools/satdb.py" refresh "$OUTDIR/satdb" > "$OUTDIR/satdb-refresh.log" 2>&1; local rc=$?
-  echo "satdb refresh exit=$rc sgp4=$("$PY" -c 'import sgp4; print(sgp4.__version__)' 2>/dev/null || echo missing) tle=$(grep -o '"tle_count": [0-9]*' "$OUTDIR/satdb/meta.json" 2>/dev/null | grep -o '[0-9]*$')"
-  return $rc
-}
-if [ "$(req_field satdb_refresh)" = 1 ]; then
-  satdb_refresh 0 | tee -a "$LOG"; SRC=${PIPESTATUS[0]}
-  finish "SESSION=$OUTDIR/satdb
-RESULT=satdb_refresh_$SRC"
-  exit "$SRC"
-fi
 
 # ---- 3d. superscan (request key, integer 1): interleaved satellite-band scan, all bands revisited every sweep.
 # Full description: docs/SUPERSCAN.md.

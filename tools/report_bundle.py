@@ -46,6 +46,28 @@ def hashes(paths):
 
 
 @contextlib.contextmanager
+def writer_lock(dest):
+    """Exclusive advisory lock beside the published name: flock(2), or a one-byte msvcrt lock on Windows."""
+    with (dest.parent / ('.' + dest.name + '.lock')).open('a+b') as lock:
+        try:
+            import fcntl
+        except ImportError:
+            import msvcrt
+            import time
+
+            while True:
+                try:
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # released when the handle closes
+
+
+@contextlib.contextmanager
 def bundle(destination, inputs=()):
     """Yield a private staging directory, publish only after successful completion.
 
@@ -53,14 +75,11 @@ def bundle(destination, inputs=()):
     first migration has a brief name-availability gap; subsequent publication is atomic.
     Readers needing a consistent multi-file view should resolve the symlink once.
     """
-    import fcntl  # POSIX only (macOS/Linux): advisory lock + atomic symlink publication
-
     dest = Path(destination).absolute()
     dest.parent.mkdir(parents=True, exist_ok=True)
     generations = dest.parent / ('.' + dest.name + '-generations')
     generations.mkdir(exist_ok=True)
-    with (dest.parent / ('.' + dest.name + '.lock')).open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with writer_lock(dest):
         before = hashes(inputs)
         stage = Path(tempfile.mkdtemp(prefix='generation-', dir=generations))
         link = dest.parent / ('.' + dest.name + '-' + uuid.uuid4().hex)
@@ -81,9 +100,9 @@ def bundle(destination, inputs=()):
             # Complete every file before exposing the generation to readers.
             for p in stage.rglob('*'):
                 if p.is_file():
-                    with p.open('rb') as f:
+                    with p.open('rb' if os.name != 'nt' else 'r+b') as f:  # Windows fsync needs write access
                         os.fsync(f.fileno())
-            os.symlink(os.path.relpath(stage, dest.parent), link)
+            os.symlink(os.path.relpath(stage, dest.parent), link, target_is_directory=True)
             if dest.exists() and not dest.is_symlink():
                 archived = generations / ('legacy-' + uuid.uuid4().hex)
                 os.replace(dest, archived)
@@ -106,16 +125,13 @@ def prune(destination, keep=2):
 
     Abandoned builds (no manifest) are always removed. Runs under the writer lock, so it cannot remove a
     generation that is being built. Returns the removed paths."""
-    import fcntl
-
     if not isinstance(keep, int) or isinstance(keep, bool) or keep < 1:
         raise ValueError('keep must be a positive integer')
     dest = Path(destination).absolute()
     generations = dest.parent / ('.' + dest.name + '-generations')
     if not generations.is_dir():
         return []
-    with (dest.parent / ('.' + dest.name + '.lock')).open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with writer_lock(dest):
         current = dest.resolve() if dest.is_symlink() else None
 
         def created(p):  # completed generations carry their publication time

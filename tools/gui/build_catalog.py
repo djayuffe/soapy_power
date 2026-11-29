@@ -144,7 +144,9 @@ def generate():
             for action in group._group_actions:
                 if isinstance(action, argparse._SubParsersAction):
                     continue
-                opts.append(option(action, group.title, tool, command))
+                # Python < 3.10 calls the default group "optional arguments"
+                title = 'options' if group is parser._optionals else group.title
+                opts.append(option(action, title, tool, command))
         commands.append(
             dict(
                 id=tool + (':' + ':'.join(path) if path else ''),

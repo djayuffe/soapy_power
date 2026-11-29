@@ -91,7 +91,7 @@ def device_settings(string):
 def wrap(text, indent='    '):
     """Wrap text to terminal width with default indentation"""
     wrapper = textwrap.TextWrapper(
-        width=int(os.environ.get('COLUMNS', 80)),
+        width=shutil.get_terminal_size().columns,
         initial_indent=indent,
         subsequent_indent=indent
     )
@@ -179,10 +179,6 @@ def device_info(soapy_args='', channel=0):
 
 def setup_argument_parser():
     """Setup command line parser"""
-    # Fix help formatter width
-    if 'COLUMNS' not in os.environ:
-        os.environ['COLUMNS'] = str(shutil.get_terminal_size().columns)
-
     parser = argparse.ArgumentParser(
         prog='soapy_power',
         formatter_class=argparse.RawDescriptionHelpFormatter,

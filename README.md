@@ -34,6 +34,7 @@ With the runner installed, it can also start the workspace in the background (no
 
 ```sh
 bash tools/macos_runner/queue.sh scan --gui start --wait 60   # --gui stop ends it; --gui-port N for another port
+bash tools/macos_runner/queue.sh list                         # queue, schedule and recent results; cancel <id|series|all>
 ```
 
 Open **http://127.0.0.1:8765**. The server binds only to loopback; `--port` selects another port. On macOS, install the existing launchd runner with `tools/macos_runner/install.sh` to enable queued acquisition. Read that script's setup instructions before installation. Without a loaded runner, the GUI remains a saved-result viewer.

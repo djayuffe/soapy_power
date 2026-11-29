@@ -15,6 +15,8 @@ from unittest import mock
 import pytest
 from soapypower import gui, gui_service
 
+POSIX_ONLY = pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: macOS runner (flock leases, process groups, ps identity) or symlinks')
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -154,6 +156,7 @@ def test_history_and_summary_cache_are_bounded(tmp_path):
     assert all('large_unused_field' not in value[1] for value in control.report_cache.values())
 
 
+@POSIX_ONLY
 def test_gui_service_refuses_pid_reuse(tmp_path):
     state = dict(pid=100, process_stamp='old process', instance_id='a' * 32, port=8765)
     gui_service.atomic_json(tmp_path / 'gui-service.json', state)
@@ -167,6 +170,7 @@ def test_gui_service_refuses_pid_reuse(tmp_path):
     assert (tmp_path / 'gui-service.json').exists()
 
 
+@POSIX_ONLY
 def test_runner_validates_full_schema_before_execution():
     spec = importlib.util.spec_from_file_location('audited_runner', ROOT / 'tools/macos_runner/runner.py')
     module = importlib.util.module_from_spec(spec)
@@ -186,6 +190,7 @@ def test_runner_validates_full_schema_before_execution():
             module.validate(payload)
 
 
+@POSIX_ONLY
 def test_service_does_not_adopt_an_unrelated_http_server(tmp_path):
     other = gui.Control(ROOT, tmp_path / 'other', queue=lambda _: 'unused')
     http = gui.Server(('127.0.0.1', 0), other)
@@ -248,6 +253,7 @@ def test_busy_server_rejects_excess_connections_and_recovers(tmp_path):
         thread.join()
 
 
+@POSIX_ONLY  # enqueues through the bash queue script
 def test_two_gui_instances_admit_only_one_queued_job(tmp_path):
     controls = [gui.Control(ROOT, tmp_path) for _ in range(2)]
     for control in controls:
@@ -365,6 +371,7 @@ def test_expert_http_plan_artifact_and_job_flow(server):
     assert error.value.code == 409
 
 
+@POSIX_ONLY
 def test_expert_artifact_download_cannot_escape_sessions(server):
     c, url = server
     (c.sessions / 'outside.json').symlink_to('/etc/hosts')
@@ -420,8 +427,8 @@ def test_satellite_routes_validate_observer_and_never_queue_rx(server):
     post(c, url, '/api/satellites/observer', newer).close()
     assert json.loads((c.sessions / 'qth.json').read_text()) == newer
     assert len(list((c.sessions / '.observer-history').glob('*.json'))) == 1
-    assert (c.sessions / 'qth.json').stat().st_mode & 0o777 == 0o600
-    assert (c.sessions / '.observer-history').stat().st_mode & 0o777 == 0o700
+    assert os.name == 'nt' or (c.sessions / 'qth.json').stat().st_mode & 0o777 == 0o600  # no POSIX modes on Windows
+    assert os.name == 'nt' or (c.sessions / '.observer-history').stat().st_mode & 0o777 == 0o700
     with pytest.raises(urllib.error.HTTPError):
         post(c, url, '/api/satellites/observer', dict(qth, lat_deg=True))
     with mock.patch.object(c.satellites, 'refresh', return_value={'state': 'starting'}) as refresh:
@@ -449,6 +456,7 @@ def test_shared_clock_and_offline_map_routes(server):
     assert not c.calls
 
 
+@POSIX_ONLY
 def test_fullrange_reanalysis_and_publication_lock(server):
     import fcntl
     c,url=server

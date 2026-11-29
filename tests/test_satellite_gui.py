@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import os
 from pathlib import Path
 import time
 from unittest import mock
@@ -9,6 +10,8 @@ from unittest import mock
 import numpy as np
 import pytest
 from soapypower import gui_jobs, satellites as sat
+
+POSIX_ONLY = pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: flock leases or symlink targets such as /tmp')
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,6 +157,7 @@ def test_prepare_freezes_reference_before_rx_and_rejects_changed_cache(local, mo
         sat.freeze(ROOT, local, folder, payload['satellite'])
 
 
+@POSIX_ONLY
 def test_reference_escape_rejected(local, tmp_path):
     folder = local / 'superscan-20261127-000000'
     folder.mkdir()
@@ -267,6 +271,7 @@ def test_queued_target_expiry_is_rechecked_before_snapshot(local, monkeypatch):
     assert not (folder / 'reference').exists()
 
 
+@POSIX_ONLY  # flock lease
 def test_satellite_refresh_can_run_while_receiver_lease_is_held(local):
     import fcntl
 

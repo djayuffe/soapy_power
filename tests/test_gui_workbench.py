@@ -15,6 +15,8 @@ import pytest
 from soapypower import gui_jobs as jobs
 from soapypower.scan_spurs import analyze_files
 
+POSIX_ONLY = pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: macOS runner (flock leases, process groups, ps identity) or symlinks')
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -76,6 +78,7 @@ def test_rejects_malformed_or_conflicting_options(tmp_path, values):
         jobs.plan(dict(command='acquisition', values=values), tmp_path)
 
 
+@POSIX_ONLY
 def test_artifacts_confined_and_never_overwritten(tmp_path):
     result = jobs.create_artifact(tmp_path, {'name': 'policy.json', 'data': {'x': 1}})
     assert jobs.artifact(tmp_path, result['path']).read_text().strip() == '{\n  "x": 1\n}'
@@ -102,6 +105,7 @@ def test_experiment_roles_do_not_confuse_operator_declaration_with_file(tmp_path
     assert spec['argv'][1] == str(suite)
 
 
+@POSIX_ONLY
 def test_offline_job_through_real_queue_and_runner(tmp_path):
     payload = {'command': 'spurs:plan', 'values': {'count': 3}, 'runtime': 'generic'}
     ident = jobs.queue(payload, tmp_path)['job_id']
@@ -271,6 +275,7 @@ def test_high_resolution_report_preserves_data_and_reports_guard_limits(tmp_path
         assert image.size[0] >= 3900
 
 
+@POSIX_ONLY
 def test_experiment_trial_inherits_receiver_lease(tmp_path, monkeypatch):
     from soapypower.experiments import subprocess_runner
 
@@ -306,6 +311,7 @@ def test_non_json_formats_are_partitioned_without_false_live_reports(tmp_path):
         )
 
 
+@POSIX_ONLY
 def test_direct_worker_cannot_bypass_receiver_lock(tmp_path):
     import fcntl
 
