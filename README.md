@@ -41,6 +41,8 @@ Open **http://127.0.0.1:8765**. The server binds only to loopback; `--port` sele
 
 The workspace provides scan configuration, receiver probing, latest spectrum and sampled IF waterfall, headroom/temperature/LO-lock/continuity evidence, session history, report links and queued reanalysis. Defaults are starting points, not universal optimum settings. Select the input that actually matches the connected antenna or termination.
 
+The scan dialog offers eight satellite band presets plus custom bands, range hop scans anywhere in 70–6000 MHz, 2/4/8 MS/s, LO dither, dwell per hop, gain 0–76 dB or automatic, and runs of 30 s to 4 h. A live plan preview shows hops, revisit time, LO coverage, raw data and free disk before anything is queued, and refuses scans the disk cannot hold. GeoQFH can hand a selected pass to the dialog. See [scan options](docs/GUI.md#scan-options-and-the-plan-preview) and [band presets](docs/SUPERSCAN.md#band-presets).
+
 ### Scan controls
 
 | Control | Behavior |
@@ -123,7 +125,8 @@ minimum elevation with a 360° profile computed on this host from Kartverket
 DTM/DOM rasters. Predictions, the sky view, identification and reports use it,
 and every acquisition reference freezes it. The **GeoQFH** observatory
 (`/geoqfh/`) adds 3D terrain, Fresnel profiles, a QFH antenna model, a link
-budget and mask publishing on the receiver's own data.
+budget, mask publishing on the receiver's own data and a prefilled scan of any
+selected pass.
 
 Satellite operations also provide pass search/pagination, downlink-specific
 Doppler/readout selection, target-duration controls and explicit connection

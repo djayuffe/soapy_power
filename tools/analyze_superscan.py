@@ -13,16 +13,20 @@ that allows the largest LEO Doppler rate; each track is fitted with constant, li
 f(t) = f0 - A tanh((t - tca)/tau). A track is reported as LEO-Doppler-like only when the frequency
 falls with time, the shift and rate are inside LEO bounds for its carrier, and the S/linear fit beats
 a constant. That is a signature, not an identification: no orbit data is used.
+Plan and coverage: per band the planned LO views (exact intervals from bands.json), the hops recorded, the
+measured revisit, the share of the band with data, and the duty cycle above the detection threshold.
 Outputs (prefix <tag>_): analysis.pdf, summary.json, tracks.csv, lines.csv, events.csv, waterfall_<band>.png,
-doppler.png, waterfall_<band>.html (interactive, full resolution, tracks overlaid)."""
+doppler.png, p2_plan.png, plan.csv, waterfall_<band>.html (interactive, full resolution, tracks overlaid)."""
 import collections, csv, datetime, json, math, sys, textwrap, warnings
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
 from waterfall_geometry import dwell_mesh, nan_gaps_expected
 import analyze_hopscan as ah                      # noqa: E402  style + Agg backend
 import hopscan_waterfall as hw                    # noqa: E402  viewer template, quantiser, colormaps
 import superscan_id as sid                       # noqa: E402  identification (SatNOGS + SGP4) and signal format
+from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
 import matplotlib.pyplot as plt                   # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages   # noqa: E402
 from scipy.ndimage import percentile_filter, uniform_filter, label, find_objects   # noqa: E402
@@ -715,6 +719,78 @@ def id_pages(A, pdf, out, tag):
     fig.savefig(out / f'{tag}_p8_passes.png', dpi=110); pdf.savefig(fig); plt.close(fig)
 
 
+def plan_coverage(A):
+    """Planned versus recorded coverage per band (JSON-ready; also drives the plan page)."""
+    cfg = A['cfg']; planned = sorted(float(c) for c in cfg.get('centers_hz') or A['centers'])
+    u = cfg.get('usable_halfwidth_hz', 8.5e5); dc = cfg.get('dc_exclude_hz', 1e5); rows = []
+    for Bd in A['bands']:
+        b, S = Bd['band'], Bd['S']; lo, hi = b['lo_hz'], b['hi_hz']
+        prof = bandplan.view_profile(planned, lo, hi, u, dc); width = max(hi - lo, 1.0)
+        share = lambda test: 100 * sum(y - x for x, y, k in prof if test(k)) / width  # noqa: E731
+        t = S['T0'][:, 0] if S['T0'].size else np.array([])
+        visits = np.isfinite(t); gaps = np.diff(t[visits]) if visits.sum() > 1 else np.array([])
+        D = S['D']; fin = np.isfinite(D); above = fin & (np.nan_to_num(D, nan=-99) > Bd['thr'])
+        per_bin = np.where(fin.sum(0) > 0, above.sum(0) / np.maximum(fin.sum(0), 1), np.nan)
+        rows.append(dict(
+            name=b['name'], lo_hz=lo, hi_hz=hi, width_hz=hi - lo,
+            planned_hops=int(sum(c - u < hi and c + u > lo for c in planned)),
+            recorded_hops=int(sum(c - u < hi and c + u > lo for c in A['centers'])), stitched_hops=len(S['hops']),
+            two_view_pct=share(lambda k: k >= 2), single_view_pct=share(lambda k: k == 1), uncovered_pct=share(lambda k: k == 0),
+            data_pct=float(100 * np.mean(fin.any(0))) if fin.size else 0.0,
+            visits=int(visits.sum()), revisit_s=float(np.median(gaps)) if gaps.size else None,
+            longest_gap_s=float(np.max(gaps)) if gaps.size else None,
+            occupancy_pct=float(100 * np.nanmean(per_bin)) if np.isfinite(per_bin).any() else 0.0,
+            busy_bins_pct=float(100 * np.nanmean(per_bin > 0.5)) if np.isfinite(per_bin).any() else 0.0,
+            threshold_db=float(Bd['thr']), duty=per_bin, profile=prof))
+    return dict(preset=cfg.get('preset'), label=bandplan.LABELS.get(cfg.get('preset'), cfg.get('preset')), spec=cfg.get('spec'),
+                planned_hops=len(planned), recorded_hops=int(A['info']['hops']), dither_hz=cfg.get('dither_hz', 0),
+                sample_rate_hz=A['info'].get('sample_rate_hz'), dc_exclude_hz=dc, usable_halfwidth_hz=u,
+                lo_diversity_repairs=len(cfg.get('lo_diversity_repairs_hz') or []), bands=rows)
+
+
+def plan_page(A, pdf, out, tag):
+    P = A['plan']; rows = P['bands']
+    if not rows:
+        return
+    VIEW = {0: '#c0504d', 1: '#7fa7c9', 2: '#2d7fb8'}
+    for start in range(0, len(rows), 6):
+        chunk = rows[start:start + 6]; n = len(chunk)
+        sub = (f"{P['label'] or 'plan'}{' · ' + P['spec'] if P.get('spec') else ''} · {P['recorded_hops']} hops recorded ({P['planned_hops']} planned) · "
+               f"{(P['sample_rate_hz'] or 0) / 1e6:g} MS/s · DC ±{P['dc_exclude_hz'] / 1e3:.0f} kHz, trusted ±{P['usable_halfwidth_hz'] / 1e3:.0f} kHz"
+               + (f" · {P['dither_hz'] / 1e3:.0f} kHz LO dither, {P['lo_diversity_repairs']} repair hops" if P.get('dither_hz') else ' · no LO dither')
+               + f" · sweep {A['timing']['sweep_period_s']:.1f} s")
+        fig = ah.page(pdf, 'Plan and coverage' + (f' ({start // 6 + 1})' if len(rows) > 6 else ''), sub)
+        top, bottom = 0.86, 0.07; h = (top - bottom) / n
+        for i, r in enumerate(chunk):
+            y0 = top - (i + 1) * h; f0, f1 = r['lo_hz'] / 1e6, r['hi_hz'] / 1e6
+            ax = fig.add_axes([0.05, y0 + h * 0.36, 0.62, h * 0.5]); duty = np.asarray(r['duty'], float)
+            k = max(1, len(duty) // 900); m = len(duty) // k * k
+            pooled = np.nanmax(duty[:m].reshape(-1, k), 1) if m else duty
+            x = np.linspace(f0, f1, len(pooled)) if len(pooled) > 1 else np.array([f0, f1]); pooled = pooled if len(pooled) > 1 else np.repeat(pooled, 2)
+            ax.fill_between(x, 0, 100 * np.nan_to_num(pooled), step='mid', color=ah.C1, alpha=.85, lw=0)
+            ax.set_xlim(f0, f1); ax.set_ylim(0, 100); ax.set_ylabel('% sweeps', fontsize=9); ax.tick_params(labelsize=8.5, labelbottom=False)
+            ax.set_title(r['name'] + ' · MHz', fontsize=10.5, loc='left', color=FG, pad=3)
+            av = fig.add_axes([0.05, y0 + h * 0.16, 0.62, h * 0.16], sharex=ax)
+            for a, b, views in r['profile']:
+                av.axvspan(a / 1e6, b / 1e6, color=VIEW[min(views, 2)], lw=0)
+            for c in A['centers']:
+                if f0 - 2 <= c / 1e6 <= f1 + 2:
+                    av.axvline(c / 1e6, color='#e8edf5', lw=.6, alpha=.8)
+            av.set_xlim(f0, f1); av.set_yticks([]); av.tick_params(labelsize=8.5, pad=2)
+            stats = (f"{r['width_hz'] / 1e6:.3f} MHz · {r['recorded_hops']} of {r['planned_hops']} planned hops recorded, {r['stitched_hops']} used\n"
+                     f"LO views: {r['two_view_pct']:.1f} % ≥2 · {r['single_view_pct']:.1f} % one · {r['uncovered_pct']:.1f} % none\n"
+                     f"data on {r['data_pct']:.1f} % of the band · {r['visits']} visits"
+                     + (f", revisit {r['revisit_s']:.1f} s (longest gap {r['longest_gap_s']:.1f} s)" if r['revisit_s'] is not None else '') + '\n'
+                     f"duty above {r['threshold_db']:.2f} dB: mean {r['occupancy_pct']:.2f} %, {r['busy_bins_pct']:.2f} % of bins busy > half the sweeps")
+            fig.text(0.70, y0 + h * 0.86, stats, fontsize=9.2 if n > 3 else 10.5, va='top', color='#c9d4e6', linespacing=1.55)
+        fig.text(0.05, 0.045, '\n'.join(textwrap.wrap(
+            'Top of each band: share of sweeps in which a bin exceeds the band detection threshold (3-bin average, max-pooled for display). '
+            'Strip: planned LO views (dark blue ≥2, light blue one, red none) with recorded LO positions as white ticks. '
+            '"Used" hops supply the stitched band (nearest LO outside the DC exclusion). Levels uncalibrated.', 200)),
+                 fontsize=9.5, color='#8fa0bd', va='top')
+        fig.savefig(out / (f'{tag}_p2_plan.png' if start == 0 else f'{tag}_p2_plan_{start // 6 + 1}.png'), dpi=110); pdf.savefig(fig); plt.close(fig)
+
+
 def gain_page(A, pdf, out, tag):
     gc = A.get('gaincal')
     if not gc:
@@ -812,8 +888,12 @@ def _generate(output_override=None):
                                                 not_heard=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('not_heard', [])]),
                             gain_selection=dict(used=A['info'].get('gain'), calibration={k: v for k, v in (A.get('gaincal') or {}).items() if k != 'rows'} or None),
                             passes=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('passes', [])])
+    A['plan'] = plan_coverage(A)
+    s['plan'] = {k: v for k, v in A['plan'].items() if k != 'bands'}
+    s['plan']['bands'] = [{k: v for k, v in r.items() if k not in ('duty', 'profile')} for r in A['plan']['bands']]
     pdf = PdfPages(out / f'{tag}_analysis.pdf')
     summary_page(A, pdf, out, tag)
+    plan_page(A, pdf, out, tag)
     gain_page(A, pdf, out, tag)
     for Bd in A['bands']:
         fig, _ = band_figure(A, Bd, out, tag); pdf.savefig(fig); plt.close(fig)
@@ -830,6 +910,12 @@ def _generate(output_override=None):
                         f"{t['rate_peak_hz_s']:.2f}", f"{t['rms_hz']:.0f}", '' if t['tca_s'] is None else f"{t['tca_s']:.1f}", f"{t['f0_hz'] / 1e6:.6f}", f"{t['mean_level_db']:.2f}",
                         t['format']['cls'], f"{t['format']['bw_hz']:.0f}", i.get('name', ''), i.get('norad', ''), i.get('mode', ''), i.get('baud', ''),
                         f"{i['offset_hz']:.0f}" if i else '', f"{i['rms_hz']:.0f}" if i.get('rms_hz') is not None else '', i.get('confidence', ''), i.get('format_check', '')])
+    with open(out / f'{tag}_plan.csv', 'w', newline='') as fh:
+        w = csv.writer(fh); keys = ['name', 'lo_hz', 'hi_hz', 'width_hz', 'planned_hops', 'recorded_hops', 'stitched_hops', 'two_view_pct', 'single_view_pct', 'uncovered_pct',
+                                    'data_pct', 'visits', 'revisit_s', 'longest_gap_s', 'occupancy_pct', 'busy_bins_pct', 'threshold_db']
+        w.writerow(keys)
+        for r in s['plan']['bands']:
+            w.writerow(['' if r[k] is None else (f'{r[k]:.4f}' if isinstance(r[k], float) else r[k]) for k in keys])
     with open(out / f'{tag}_passes.csv', 'w', newline='') as fh:
         w = csv.writer(fh); w.writerow(['norad', 'name', 'sat_status', 'max_el_deg', 't_max_el_s', 't_rise_s', 't_set_s', 'heard', 'downlinks'])
         for p in A['id'].get('passes', []):
@@ -861,7 +947,7 @@ def main():
     # Acquisition evidence and generated reports must have separate destinations.
     if src.resolve().is_relative_to(dest.resolve()):
         raise ValueError('report destination contains raw input; choose a separate analysis directory')
-    inputs = [src] + list(Path(__file__).parent.glob('*.py'))
+    inputs = [src] + list(Path(__file__).parent.glob('*.py')) + [Path(__file__).resolve().parents[1] / 'soapypower' / 'bandplan.py']
     for name in ('bands.json','gaincal.json','gaincal.png','reference'):
         if (src.parent/name).exists(): inputs.append(src.parent/name)
     for option in ('--bands','--qth','--satdb'):

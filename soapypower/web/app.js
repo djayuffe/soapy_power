@@ -456,25 +456,37 @@ function drawCharts() {
   put('if-label', `IF ±${format(finite(live?.rate_hz)?live.rate_hz/2e6:null, 2)} MHz · ${rows.length} sampled visits · RF center varies`);
 }
 
+function rangeText() {
+  const edge = id => String(+Number($(id).value).toFixed(3));
+  return `${edge('range-lo')}-${edge('range-hi')}`;
+}
 function configure() {
   const blade = $('device').value === 'bladerf';
   if (blade) $('workflow').value = 'fullrange';
   for (const option of $('workflow').options) option.disabled = blade && option.value !== 'fullrange';
-  const workflow = $('workflow').value, satellite = !blade && workflow === 'satellite';
+  const workflow = $('workflow').value, satellite = !blade && workflow === 'satellite', hop = !blade && workflow === 'hopscan';
+  const long = satellite || hop;
   document.querySelectorAll('.satellite-field').forEach(field => { field.hidden = !satellite; });
+  document.querySelectorAll('.rate-field').forEach(field => { field.hidden = !long; });
+  document.querySelectorAll('.hopscan-field').forEach(field => { field.hidden = !hop; });
+  document.querySelector('.custom-field').hidden = !satellite || $('plan').value !== 'custom';
   $('blade-job').hidden = !blade; $('antenna-field').hidden = blade;
   $('gain').closest('label').hidden = blade;
   $('gain').querySelector('[value="auto"]').disabled = !satellite;
-  if (!satellite && $('gain').value === 'auto') $('gain').value = '60';
+  $('gain').querySelector('[value="76"]').disabled = !satellite;
+  if (!satellite && ['auto', '76'].includes($('gain').value)) $('gain').value = '60';
+  for (const option of $('duration').options) if ('long' in option.dataset) option.disabled = !long;
+  if ($('duration').selectedOptions[0]?.disabled) $('duration').value = '3600';
   const summaries = {
     satellite: 'Supervised satellite bands. Pause/resume, bounded recovery and automatic reports. Time is credited only after record validation.',
-    hopscan: '140–150 MHz hop scan with automatic analysis. Live pause/retry is unavailable for this workflow.',
+    hopscan: `${rangeText().replace('-', '–')} MHz hop scan with automatic analysis (soapy_power planner, 25 % overlap). Live pause/retry is unavailable for this workflow.`,
     fullrange: '70–6000 MHz survey. Dither ON and OFF each use the selected duration; total acquisition is approximately twice that duration. Live pause/retry is unavailable.',
     baseline: 'Fixed baseline procedure uses its own capture lengths. The duration selector does not change those captures.',
     suite: '100–300 MHz experiment suite. Duration applies to each experiment, not to the entire suite.'
   };
   put('scan-summary', blade ? 'Uses the bladeRF + XB-200 gain/filter profile. Duration applies to each selected procedure. Live pause/retry is unavailable.' : summaries[workflow]);
   document.querySelector('.included').hidden = !satellite;
+  schedulePreview();
 }
 function localInput(time) {
   const d = new Date(time); d.setSeconds(0, 0);
@@ -493,10 +505,181 @@ function schedule() {
   $('schedule-summary').hidden = !text; put('schedule-summary', text);
 }
 $('start-mode').onchange = schedule; $('repeat-every').onchange = schedule; $('repeat-count').oninput = schedule;
-function openScan() {
+function openScan(prefilled = false) {
+  if (!prefilled) $('prefill-banner').hidden = true;
   configure();
   if (!$('start-at').value || Date.parse($('start-at').value) < Date.now()) $('start-at').value = localInput(Date.now() + 15 * 6e4);
-  schedule(); $('form-error').hidden = true; $('scan-dialog').showModal();
+  schedule(); $('form-error').hidden = true;
+  if (!$('scan-dialog').open) $('scan-dialog').showModal();
+  updatePreview();
+}
+
+/* ---- scan settings payload and the live plan preview (POST /api/scan-plan: nothing is queued) ---- */
+function scanPayload() {
+  const data = Object.fromEntries(new FormData($('scan-form')));
+  const b200 = data.device !== 'bladerf', satellite = b200 && data.workflow === 'satellite', hop = b200 && data.workflow === 'hopscan';
+  for (const key of ['duration_s', 'rate_msps', 'dither_khz', 'dwell_s']) if (key in data) data[key] = Number(data[key]);
+  if (data.gain !== 'auto') data.gain = Number(data.gain);
+  if (!satellite) { delete data.plan; delete data.dither_khz; delete data.bands; }
+  else if (data.plan !== 'custom') delete data.bands;
+  else data.bands = data.bands.trim();
+  if (!satellite && !hop) { delete data.rate_msps; delete data.dwell_s; }
+  if (hop) data.range_mhz = rangeText();
+  const mode = data.start_mode, every = Number(data.repeat_every_s);
+  delete data.start_mode;
+  if (mode !== 'at') delete data.start_at;
+  if (mode === 'in') data.start_in_s = Number(data.start_in_s); else delete data.start_in_s;
+  if (every) { data.repeat_every_s = every; data.repeat_count = Number(data.repeat_count); }
+  else { delete data.repeat_every_s; delete data.repeat_count; if (mode !== 'now') data.max_late_s = 1800; }
+  return data;
+}
+const preview = {timer: null, controller: null, seq: 0, result: null};
+function schedulePreview() {
+  if (!$('scan-dialog').open) return;
+  clearTimeout(preview.timer); preview.timer = setTimeout(updatePreview, 250);
+}
+const bytes = n => !finite(n) ? '—' : n >= 1e9 ? `${format(n / 1e9, n >= 1e10 ? 0 : 1)} GB` : n >= 1e6 ? `${format(n / 1e6, 0)} MB` : `${format(n / 1e3, 0)} kB`;
+const span = s => !finite(s) ? '—' : s < 90 ? `${format(s, s < 10 ? 1 : 0)} s` : s < 5400 ? `${format(s / 60, s < 600 ? 1 : 0)} min` : `${format(s / 3600, 1)} h`;
+const mhz = hz => `${format(hz / 1e6, hz < 1e7 ? 3 : 1)} MHz`;
+const freq = hz => String(+(hz / 1e6).toFixed(3));  // RF labels without digit grouping
+async function updatePreview() {
+  clearTimeout(preview.timer);
+  const box = $('plan-preview'), seq = ++preview.seq;
+  let data;
+  try { data = scanPayload(); } catch (error) { return; }
+  if (data.device === 'bladerf' || !['satellite', 'hopscan'].includes(data.workflow)) {
+    box.hidden = true; preview.result = null; $('start-scan').disabled = false; return;
+  }
+  preview.controller?.abort(); preview.controller = new AbortController();
+  box.hidden = false; put('plan-preview-state', 'Computing…');
+  try {
+    const result = await request('/api/scan-plan', data, true, preview.controller.signal);
+    if (seq === preview.seq) renderPreview(result);
+  } catch (error) {
+    if (seq !== preview.seq || error.name === 'AbortError') return;
+    preview.result = null; box.classList.add('blocked'); put('plan-preview-state', error.message);
+    $('plan-tiles').replaceChildren(); $('plan-table').replaceChildren(); $('plan-notes').replaceChildren(); put('plan-basis', '');
+    drawPlan(null); $('plan-canvas').hidden = true; document.querySelector('.plan-legend').hidden = true;
+    $('start-scan').disabled = true;
+  }
+}
+function tile(value, label, level = '') {
+  const node = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span');
+  node.className = 'plan-tile' + (level ? ' ' + level : ''); b.textContent = value; s.textContent = label; b.title = value;
+  node.append(b, s); return node;
+}
+function renderPreview(r) {
+  preview.result = r;
+  const box = $('plan-preview'), e = r.estimate, d = r.disk, hop = r.workflow === 'hopscan';
+  box.classList.toggle('blocked', !!d.blocked);
+  put('plan-preview-state', d.blocked ? 'Not enough disk space for this scan' : `${r.label || r.plan}${r.spec && r.plan === 'custom' ? ' · ' + r.spec : ''}`);
+  const minViews = Math.min(...r.bands.map(b => b.min_views ?? Infinity));
+  const tiles = [
+    tile(String(e.hops), `hops · ${format(e.resolution_hz, 0)} Hz bins`),
+    tile(span(e.sweep_s), hop ? 'per sweep' : 'revisit per band', e.sweeps < 2 ? 'bad' : e.sweep_s > 60 ? 'warn' : ''),
+    tile(format(Math.floor(e.sweeps), 0), `sweeps in ${span(r.seconds)}`, e.sweeps < 2 ? 'bad' : e.sweeps < 8 ? 'warn' : ''),
+    tile(mhz(r.covered_hz), hop ? 'range' : Number.isFinite(minViews) ? `covered · min ${minViews} LO view${minViews === 1 ? '' : 's'}` : 'covered', !hop && minViews < 1 ? 'bad' : ''),
+    tile(bytes(d.need_bytes), d.occurrences > 1 ? `raw data · ${bytes(d.series_bytes)} for ${d.occurrences} runs` : 'raw data (JSONL)', d.series_short ? 'warn' : ''),
+    tile(bytes(d.free_bytes), `free · ${bytes(d.reserve_bytes)} reserve`, d.blocked ? 'bad' : d.series_short ? 'warn' : ''),
+    tile(span(e.wall_s), e.calibration_s ? `wall time · ${span(e.calibration_s)} auto-gain` : 'wall time incl. setup'),
+  ];
+  $('plan-tiles').replaceChildren(...tiles);
+  const table = $('plan-table'), head = document.createElement('tr');
+  const columns = hop ? ['Range', 'Width', 'Hops'] : ['Band', 'Width', 'Hops', '2+ LO views', '1 view', 'Gap'];
+  for (const [i, text] of columns.entries()) { const th = document.createElement('th'); th.textContent = text; if (i) th.className = 'num'; head.append(th); }
+  const rows = r.bands.map(b => {
+    const tr = document.createElement('tr');
+    const cells = hop ? [b.name, mhz(b.width_hz), b.hops] : [b.name, mhz(b.width_hz), b.hops, `${format(b.two_view_pct, 1)} %`, `${format(b.single_view_pct, 1)} %`, `${format(b.uncovered_pct, 1)} %`];
+    for (const [i, text] of cells.entries()) { const td = document.createElement('td'); td.textContent = String(text); if (i) td.className = 'num'; tr.append(td); }
+    return tr;
+  });
+  table.replaceChildren(head, ...rows);
+  const notes = [...r.notes];
+  if (d.blocked) notes.unshift(`About ${bytes(d.need_bytes)} of raw data plus the ${bytes(d.reserve_bytes)} reserve exceed the ${bytes(d.free_bytes)} free. Shorten the scan, lower the rate or free space.`);
+  else if (d.series_short) notes.unshift(`${d.occurrences} runs write about ${bytes(d.series_bytes)}; only ${bytes(d.free_bytes)} are free. Later runs will be refused when the disk is short.`);
+  if (d.total_bytes && d.free_bytes / d.total_bytes < 0.05) notes.push(`The sessions disk is ${format(100 - d.free_bytes / d.total_bytes * 100, 0)} % full.`);
+  $('plan-notes').replaceChildren(...notes.map(text => { const li = document.createElement('li'); li.textContent = text; return li; }));
+  const c = r.calibration;
+  put('plan-basis', `${c.source === 'measured' ? `Timing and size measured on ${c.sessions} completed scan${c.sessions === 1 ? '' : 's'} at ${format(r.sample_rate_hz / 1e6, 0)} MS/s` : `Modelled timing and size (no completed scan at ${format(r.sample_rate_hz / 1e6, 0)} MS/s yet)`}: ${format(r.dwell_s + c.overhead_s, 3)} s per hop, ${format(c.bytes_per_bin, 1)} bytes per bin. ${hop ? 'soapy_power hop planner, 25 % overlap.' : `DC exclusion ±${format(r.dc_exclude_hz / 1e3, 0)} kHz, trusted ±${format(r.usable_halfwidth_hz / 1e3, 0)} kHz per LO${r.dither_hz ? `, ${format(r.dither_hz / 1e3, 0)} kHz dither` : ''}.`}`);
+  $('start-scan').disabled = !!d.blocked;
+  $('plan-canvas').hidden = false; document.querySelector('.plan-legend').hidden = false;
+  drawPlan(r);
+}
+function viewCount(f, centers, usable, dc) {
+  let n = 0;
+  for (const c of centers) { const off = Math.abs(f - c); if (off >= dc && off <= usable) n++; }
+  return n;
+}
+function drawPlan(r) {
+  const canvas = $('plan-canvas'), ratio = window.devicePixelRatio || 1;
+  const width = Math.max(240, canvas.clientWidth || 600), height = canvas.clientHeight || 120;
+  canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
+  const g = canvas.getContext('2d'); g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, width, height);
+  if (!r?.bands?.length) return;
+  const hop = r.workflow === 'hopscan', centers = r.centers_hz.slice().sort((a, b) => a - b);
+  const usable = hop ? r.sample_rate_hz / 2 : r.usable_halfwidth_hz, dc = hop ? 2500 : r.dc_exclude_hz;
+  const weights = r.bands.map(b => Math.sqrt(b.width_hz)), gap = 12, total = weights.reduce((a, b) => a + b, 0);
+  const free = width - 16 - gap * (r.bands.length - 1), minimum = Math.min(70, free / r.bands.length);
+  const widths = weights.map(w => Math.max(minimum, w / total * free)), scale = free / widths.reduce((a, b) => a + b, 0);
+  let x0 = 8;
+  g.font = '10px -apple-system, BlinkMacSystemFont, sans-serif'; g.textBaseline = 'alphabetic';
+  r.bands.forEach((band, index) => {
+    const w = widths[index] * scale, serving = centers.filter(c => c - usable < band.hi_hz && c + usable > band.lo_hz);
+    const lo = Math.min(band.lo_hz, ...serving.map(c => c - (hop ? 0 : dc))), hi = Math.max(band.hi_hz, ...serving.map(c => c + (hop ? 0 : dc)));
+    const pad = (hi - lo) * 0.03 || 1e4, a = lo - pad, b = hi + pad, X = f => x0 + (f - a) / (b - a) * w;
+    g.fillStyle = '#26313d'; g.textAlign = 'left';
+    const title = `${freq(band.lo_hz)}–${freq(band.hi_hz)} MHz`;
+    g.fillText(w > g.measureText(title).width ? title : freq(band.lo_hz), x0, 12);
+    const steps = Math.max(1, Math.min(600, Math.round(X(band.hi_hz) - X(band.lo_hz))));
+    for (let i = 0; i < steps; i++) {
+      const f = band.lo_hz + (i + 0.5) / steps * (band.hi_hz - band.lo_hz), k = viewCount(f, serving, usable, dc);
+      g.fillStyle = k >= 2 ? '#2d608b' : k === 1 ? '#9cc0de' : '#e6b1ae';
+      g.fillRect(X(band.lo_hz) + i / steps * (X(band.hi_hz) - X(band.lo_hz)), 20, (X(band.hi_hz) - X(band.lo_hz)) / steps + 0.6, 22);
+    }
+    g.globalAlpha = 0.5;
+    serving.forEach((c, i) => {
+      const y = 50 + (i % 4) * 9; g.fillStyle = '#5f8fb8';
+      if (hop) g.fillRect(X(c - usable), y, X(c + usable) - X(c - usable), 5);
+      else { g.fillRect(X(c - usable), y, X(c - dc) - X(c - usable), 5); g.fillRect(X(c + dc), y, X(c + usable) - X(c + dc), 5); }
+    });
+    g.globalAlpha = 1; g.fillStyle = '#26313d';
+    for (const c of serving) g.fillRect(Math.round(X(c)), 46, 1, 42);
+    g.fillStyle = '#657180'; g.textAlign = 'left'; g.fillText(`${serving.length} hop${serving.length === 1 ? '' : 's'}`, x0, height - 6);
+    x0 += w + gap;
+  });
+}
+function setDuration(seconds) {
+  const select = $('duration'), value = String(Math.max(30, Math.min(14400, Math.round(seconds))));
+  select.querySelectorAll('[data-pass]').forEach(option => option.remove());
+  if (![...select.options].some(option => option.value === value)) {
+    const option = document.createElement('option'); option.value = value; option.dataset.pass = '';
+    if (Number(value) > 3600) option.dataset.long = '';
+    option.textContent = `${duration(Number(value))} · from the selected pass`; select.append(option);
+  }
+  select.value = value;
+}
+function prefillFromLink() {
+  const match = location.hash.match(/^#scan=(.{1,4000})$/);
+  if (!match) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let p;
+  try { p = JSON.parse(decodeURIComponent(match[1])); } catch { notify('Ignored an unreadable scan link'); return; }
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return;
+  $('device').value = 'b200';
+  if (['satellite', 'hopscan'].includes(p.workflow)) $('workflow').value = p.workflow;
+  const choose = (id, value) => { if (value !== undefined && [...$(id).options].some(o => o.value === String(value))) $(id).value = String(value); };
+  choose('plan', p.plan); choose('rate', p.rate_msps); choose('dither', p.dither_khz); choose('dwell', p.dwell_s); choose('gain', p.gain);
+  if (typeof p.bands === 'string') $('bands').value = p.bands.slice(0, 400);
+  if (typeof p.range_mhz === 'string' && /^\d{2,4}(\.\d{1,3})?-\d{2,4}(\.\d{1,3})?$/.test(p.range_mhz)) {
+    const [lo, hi] = p.range_mhz.split('-'); $('range-lo').value = lo; $('range-hi').value = hi; $('range-preset').value = 'custom';
+  }
+  if (finite(p.duration_s)) setDuration(p.duration_s);
+  if (finite(p.start_at_ms) && p.start_at_ms > Date.now() + 60000) { $('start-mode').value = 'at'; $('start-at').value = localInput(p.start_at_ms); }
+  else $('start-mode').value = 'now';
+  $('repeat-every').value = '0';
+  put('prefill-banner', `Prefilled from GeoQFH: ${String(p.label || 'selected pass').slice(0, 200)}. Review the bands, start time and duration; nothing is queued until you start the scan.`);
+  $('prefill-banner').hidden = false;
+  openScan(true);
 }
 function confirmAction(action) {
   if (!model.detail || model.detail.session.id !== model.selected) return;
@@ -548,21 +731,27 @@ $('confirm-stop').onclick = () => {
 };
 $('scan-form').onsubmit = async event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.target));
-  for (const key of ['duration_s', 'rate_msps', 'dither_khz']) data[key] = Number(data[key]);
-  if (data.gain !== 'auto') data.gain = Number(data.gain);
-  const mode = data.start_mode, every = Number(data.repeat_every_s);
-  delete data.start_mode;
-  if (mode !== 'at') delete data.start_at;
-  if (mode === 'in') data.start_in_s = Number(data.start_in_s); else delete data.start_in_s;
-  if (every) { data.repeat_every_s = every; data.repeat_count = Number(data.repeat_count); }
-  else { delete data.repeat_every_s; delete data.repeat_count; if (mode !== 'now') data.max_late_s = 1800; }
+  const data = scanPayload();
   try { await perform('scan', data, () => $('scan-dialog').close()); }
   catch (error) { put('form-error', error.message); $('form-error').hidden = false; }
 };
+$('scan-form').addEventListener('input', event => {
+  if (['range-lo', 'range-hi'].includes(event.target.id)) $('range-preset').value = 'custom';
+  schedulePreview();
+});
+$('scan-form').addEventListener('change', event => {
+  if (event.target.id === 'plan') configure();
+  else if (event.target.id === 'range-preset' && event.target.value !== 'custom') {
+    const [lo, hi] = event.target.value.split('-'); $('range-lo').value = lo; $('range-hi').value = hi; configure();
+  } else if (['range-lo', 'range-hi'].includes(event.target.id)) configure();
+  else schedulePreview();
+});
+$('scan-dialog').addEventListener('close', () => { preview.controller?.abort(); clearTimeout(preview.timer); });
+window.addEventListener('hashchange', prefillFromLink);
+new ResizeObserver(() => { if (preview.result && $('scan-dialog').open) drawPlan(preview.result); }).observe($('plan-canvas'));
 new ResizeObserver(scheduleDraw).observe($('spectrum'));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 window.addEventListener('online', refresh);
 window.addEventListener('pagehide', () => { clearTimeout(model.timer); model.detailController?.abort(); });
 setInterval(renderActions, 1000);
-renderEmpty(); poll();
+renderEmpty(); poll(); prefillFromLink();

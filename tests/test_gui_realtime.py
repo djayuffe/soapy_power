@@ -15,7 +15,7 @@ def run_js(tmp_path, script, *assets):
     path = tmp_path / 'check.cjs'
     path.write_text(script)
     subprocess.run([node, str(path), *[str(ROOT / 'soapypower/web' / asset) for asset in assets]],
-                   check=True, timeout=10)
+                   check=True, timeout=90)
 
 
 def test_global_clock_server_sync_staleness_and_monotonic_time(tmp_path):

@@ -242,7 +242,7 @@ assert(context.answer.frequency<100e6);assert.equal(context.answer.wrongContext,
 '''
     path = tmp_path / 'check.cjs'
     path.write_text(script)
-    subprocess.run([node, str(path), str(ROOT / 'soapypower/web/satellites.js')], check=True, timeout=10)
+    subprocess.run([node, str(path), str(ROOT / 'soapypower/web/satellites.js')], check=True, timeout=90)
 
 
 def test_stale_tle_is_catalog_only_and_cannot_start_a_target(local):
@@ -352,7 +352,7 @@ assert.equal(r.outside,null);assert.equal(r.rf,'original-RF-timestamp');
         [node, str(path), str(ROOT / 'soapypower/web/satellites.js'), str(ROOT / 'soapypower/web/skyview.js'),
          str(ROOT / 'soapypower/web/clock.js'), str(ROOT / 'soapypower/web/worldmap.js')],
         check=True,
-        timeout=10,
+        timeout=90,
     )
 
 

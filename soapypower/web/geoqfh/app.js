@@ -849,7 +849,8 @@ const LIVE_COLS = [
 /* ===== Mission ===== */
 view({ id: 'mission', name: 'Mission', icon: '◎',
   html: () => `<div class="kpis" id="mKpi"></div><div class="grid two">${card('Sky now', plotDiv('mSky', 520))}${card('Satellites above the horizon', '<div class="scroll" id="mLive" style="height:520px"></div>', { full: false })}</div>
-  ${card('Upcoming passes', '<div class="scroll" id="mNext" style="max-height:320px"></div>', { full: false })}${card('Next 6 hours', plotDiv('mGantt', 300))}`,
+  ${card('Upcoming passes', '<div class="toolbar"><button id="mScan" class="primary">Scan the selected pass with soapy_power…</button></div><div class="scroll" id="mNext" style="max-height:320px"></div>', { full: false })}${card('Next 6 hours', plotDiv('mGantt', 300))}`,
+  init() { $('mScan').onclick = guard(() => location.assign(passScanLink(selectedPass()))); },
   render() { this.tick(true); this.timeline(); },
   timeline() { const a = App.t, b = a + 6 * 3600000; if (!App.window) return emptyPlot('mGantt', 'Waiting for orbital data'); const l = App.passes.filter(p => p.los > a && p.aos < b).sort((x, y) => y.maxEl - x.maxEl).slice(0, 40); gantt('mGantt', l.sort((x, y) => x.aos - y.aos), 'maxEl'); const el = $('mGantt'); if (el?._fullLayout && l.length) Plotly.relayout(el, { 'xaxis.range': [new Date(a - 600000).toISOString(), new Date(b).toISOString()] }); this.at = a; },
   tick(force) {
@@ -873,6 +874,29 @@ const PASS_COLS = [
   { h: 'Satellite', v: p => p.name }, { h: 'AOS UTC', v: p => p.aos, f: p => isoS(p.aos).slice(5) + (p.openStart ? ' ◂' : '') }, { h: 'TCA', v: p => p.tca, f: p => hms(p.tca) }, { h: 'LOS', v: p => p.los, f: p => (isoS(p.los).slice(0, 10) === isoS(p.aos).slice(0, 10) ? hms(p.los) : isoS(p.los).slice(5)) + (p.openEnd ? ' ▸' : '') }, { h: 'Duration', num: 1, v: p => p.dur, f: p => dur(p.dur) },
   { h: 'Max el °', num: 1, v: p => p.maxEl, f: p => fx(p.maxEl, 1) }, { h: 'Az AOS→TCA→LOS', v: p => p.azAos, f: p => `${compass(p.azAos)} → ${compass(p.azTca)} → ${compass(p.azLos)}` }, { h: 'Min km', num: 1, v: p => p.minRange, f: p => fx(p.minRange, 0) },
   { h: 'Peak SNR', num: 1, v: p => p.peakSnr, f: p => fx(p.peakSnr, 1) }, { h: 'Decode s', num: 1, v: p => p.decode, f: p => fx(p.decode, 0), title: 'Expected decodable seconds from the logistic decode proxy' }, { h: 'Δ Doppler kHz', num: 1, v: p => p.dopSpan, f: p => fx(p.dopSpan, 2) }, { h: 'Clear %', num: 1, v: p => p.clear, f: p => fx(p.clear, 0) }, { h: 'Sunlit %', num: 1, v: p => p.sunlit, f: p => fx(p.sunlit, 0) }, { h: 'TLE age d', num: 1, v: p => p.age, f: p => fx(p.age, 1) }];
+/* soapy_power console link for a pass: a custom satellite band around the catalogued downlinks (Doppler + 10 kHz
+   margin), starting 2 min before AOS and ending 1 min after LOS. The console opens its scan dialog prefilled; nothing
+   is queued until the operator starts it there. */
+function passScanLink(p) {
+  if (!p) throw Error('Select a pass first');
+  const now = Date.now();
+  if (p.los <= now + 60000) throw Error('That pass has ended; pick an upcoming one');
+  const known = bandMatches(p.id).length ? bandMatches(p.id) : (App.transmitters.get(p.id) || []);
+  const doppler = p.samples.reduce((a, s) => Math.max(a, Math.abs(s.dopp || 0)), 0) / 1e6;
+  const pad = doppler + 0.01, f = satFreq(p.id);
+  const ranges = (known.length ? known.map(r => [r[0], r[1]]) : [[f, f]])
+    .map(([lo, hi]) => [Math.max(70, Math.min(lo, hi) - pad), Math.min(6000, Math.max(lo, hi) + pad)]).filter(([lo, hi]) => hi > lo).sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const r of ranges) { const last = merged.at(-1); if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push(r.slice()); }
+  if (!merged.length) throw Error('No downlink of this satellite lies within the receiver range 70–6000 MHz');
+  if (merged.length > 24) throw Error('This satellite lists more than 24 separate downlinks; narrow the RF band in Setup');
+  const start = p.aos - 120000 > now + 90000 ? p.aos - 120000 : null, from = start ?? now;
+  const plan = { workflow: 'satellite', plan: 'custom', bands: merged.map(([lo, hi]) => `${+lo.toFixed(4)}-${+hi.toFixed(4)}`).join(','),
+    duration_s: Math.max(60, Math.min(14400, Math.ceil((p.los - from) / 1000) + 60)), rate_msps: 2, dither_khz: 300, dwell_s: 0.5,
+    label: `${cleanName(p.name)} (NORAD ${p.id}) · AOS ${isoS(p.aos)} UTC · max ${fx(p.maxEl, 0)}°${known.length ? '' : ' · no catalogued downlink: using the RF centre frequency'}` };
+  if (start !== null) plan.start_at_ms = start;
+  return '/#scan=' + encodeURIComponent(JSON.stringify(plan));
+}
 function filteredPasses() { const m = +$('paMin').value || 0, q = $('paQ').value.trim().toLowerCase(), future = $('paFuture').checked; return App.passes.filter(p => p.maxEl >= m && (!q || p.name.toLowerCase().includes(q) || p.id.includes(q)) && (!future || p.los >= App.t)); }
 const SAMPLE_COLS = ['t', 'az', 'el', 'range', 'rate', 'f', 'dopp', 'fspl', 'gain', 'pol', 'atm', 'iono', 'diff', 'fres', 'ta', 'tsys', 'noise', 'gt', 'snr', 'far', 'delay', 'lat', 'lon', 'alt', 'sunlit', 'state'];
 function exportSamples(list, name) {
@@ -881,13 +905,14 @@ function exportSamples(list, name) {
   download(name, toCSV([head, ...list.map(s => [s.name, s.id, ...SAMPLE_COLS.map(k => k === 't' ? new Date(s.t).toISOString() : k === 'az' || k === 'el' ? s[k] / D : k === 'fres' && !fin(s[k]) ? '' : s[k])])]));
 }
 view({ id: 'passes', name: 'Passes', icon: '◷',
-  html: () => `<div class="toolbar"><label class="f inline"><span>Min peak elevation °</span><input id="paMin" type="number" min="0" max="89" value="0"></label><label class="f inline"><span>Search</span><input id="paQ" type="search" placeholder="name or NORAD"></label><label class="f inline chk"><input id="paFuture" type="checkbox"><span>Upcoming only</span></label>${sel('paMetric', 'Colour by', Object.entries(PASS_METRIC).map(([k, v]) => [k, v[0]]), 'maxEl')}<span class="grow"></span><button id="paCsv">Passes CSV</button><button id="paSamples">All samples CSV</button><button id="paSel">Selected pass CSV</button></div>
+  html: () => `<div class="toolbar"><label class="f inline"><span>Min peak elevation °</span><input id="paMin" type="number" min="0" max="89" value="0"></label><label class="f inline"><span>Search</span><input id="paQ" type="search" placeholder="name or NORAD"></label><label class="f inline chk"><input id="paFuture" type="checkbox"><span>Upcoming only</span></label>${sel('paMetric', 'Colour by', Object.entries(PASS_METRIC).map(([k, v]) => [k, v[0]]), 'maxEl')}<span class="grow"></span><button id="paCsv">Passes CSV</button><button id="paSamples">All samples CSV</button><button id="paSel">Selected pass CSV</button><button id="paScan" class="primary">Scan selected pass…</button></div>
   ${card('Pass timeline', '<div class="scroll" style="max-height:620px">' + plotDiv('paGantt', 420) + '</div>')}${card('Pass table', '<div class="scroll" id="paTable" style="max-height:520px"></div>', { full: false })}${card('Satellite summary', '<div class="scroll" id="paSum" style="max-height:360px"></div>', { full: false })}`,
   init() {
     for (const i of ['paMin', 'paQ', 'paFuture', 'paMetric']) $(i).addEventListener('input', () => this.render());
     $('paCsv').onclick = guard(() => { const l = filteredPasses(); if (!l.length) throw Error('No passes to export'); download('passes.csv', toCSV([['name', 'norad', 'aos_utc', 'tca_utc', 'los_utc', 'duration_s', 'max_el_deg', 'az_aos', 'az_tca', 'az_los', 'min_range_km', 'peak_snr_db', 'decode_s', 'doppler_span_khz', 'clear_pct', 'sunlit_pct', 'tle_age_days'], ...l.map(p => [p.name, p.id, new Date(p.aos).toISOString(), new Date(p.tca).toISOString(), new Date(p.los).toISOString(), p.dur, p.maxEl, p.azAos, p.azTca, p.azLos, p.minRange, p.peakSnr, p.decode, p.dopSpan, p.clear, p.sunlit, p.age])])); });
     $('paSamples').onclick = guard(() => exportSamples(App.samples, 'samples.csv'));
     $('paSel').onclick = guard(() => exportSamples(selectedPass()?.samples || [], 'pass.csv'));
+    $('paScan').onclick = guard(() => location.assign(passScanLink(selectedPass())));
   },
   render() {
     const l = filteredPasses(); gantt('paGantt', l, $('paMetric').value);

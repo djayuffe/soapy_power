@@ -20,6 +20,18 @@ The scan dialog can start a scan now, at a time (this Mac's local time) or after
 
 The configuration dialog supports Ettus satellite, hopscan, full-range, baseline and experiment-suite workflows, and the bladeRF + XB-200 survey profile. Its settings map to the existing queue interface. RTL-SDR acquisition is not exposed by this runner. Some workflows run multiple captures: the dialog explains duration semantics. Antenna and termination selections document the actual physical connection; they do not switch physical loads.
 
+### Scan options and the plan preview
+
+| Workflow | Options |
+| --- | --- |
+| Satellite bands | Band plan: eight presets (VHF/UHF, narrow, weather, amateur, L-band, S-band, GNSS, all) or **Custom bands** (MHz ranges such as `137-138, 435-438, 1698`; a single frequency means ±50 kHz). Sample rate 2/4/8 MS/s, LO dither 0/150/300/500 kHz, dwell 0.25/0.5/1/2 s per hop, gain automatic or 0–76 dB, 30 s to 4 h. |
+| Range hop scan | Any range within 70–6000 MHz (presets: 140–150 reference, FM, aeronautical, weather satellites, 2 m, marine VHF, 70 cm, SRD 868, L-band MSS, 2.4 GHz ISM) at 2/4/8 MS/s, dwell 0.25–2 s, gain 0–70 dB, 30 s to 4 h. The raw file is `scan_LO_HI.jsonl` (`scan_140_150.jsonl` for the reference range). |
+| Full range, baseline, suite, bladeRF | As before, up to 1 h. |
+
+For satellite and hop scans the dialog shows a **plan preview** that updates as the settings change (`POST /api/scan-plan`, nothing is queued): the number of hops, the revisit time per band, the sweeps the run will see, the covered bandwidth and the minimum number of LO views, the raw data, the free disk space and the wall time including automatic gain. A strip draws every band with its trusted hop windows and colours each frequency by its LO views (two or more, one, none); a table lists width, hops and the share of each band seen from two LOs. The timing and size are measured on the completed scans at the same sample rate (median over up to 40 sessions) and modelled otherwise. The dialog warns when a band would be seen fewer than twice, when a pass would get fewer looks than Doppler tracking needs, and when a series of repeats will not fit on the disk; it refuses a scan whose raw data plus the 2 GB reserve exceed the free space. The runner applies the same estimate again before RF starts.
+
+**GeoQFH hand-off.** In GeoQFH (`/geoqfh/`), *Scan the selected pass with soapy_power…* (Mission) or *Scan selected pass…* (Passes) opens this dialog prefilled: a custom satellite band around the satellite's catalogued downlinks with the pass's maximum Doppler shift plus 10 kHz, a start 2 minutes before AOS and a duration that ends 1 minute after LOS. A banner names the pass. Nothing is queued until the operator reviews the settings and starts the scan.
+
 Saved session history links to original reports and can queue reanalysis for superscan/hopscan sessions. Receiver quality shows the latest frame's delivered-IQ headroom, RFIC temperature, LO lock, continuity and RF validity. Unknown evidence remains unknown. These values do not establish calibrated absolute power, noise figure, or phase calibration.
 
 The spectrum is a max-pooled relative PSD preview of the latest saved LO visit. Masked or missing samples remain gaps. The IF waterfall collects up to 60 visits while the page is open, preserves their actual acquisition time intervals and leaves unsampled time blank. Different rows may have different RF centers. It is not a full RF waterfall or a reconstruction of an entire historical scan; open the generated report for that analysis. The history resets when sample rate, bin count or gain changes. RF bin spacing is displayed separately from the FFT window's effective noise bandwidth.
