@@ -214,9 +214,6 @@ def plot(context, output):
                     # Hidden by the mask: faint, so the eye reads the cut instead of a missing satellite.
                     sky.plot(np.deg2rad(az), masked, color=color, lw=.8, ls=':', alpha=.6, zorder=3)
                     timeline.plot(t/scale, masked, color=color, lw=.8, ls=':', alpha=.6)
-                sample_mask = track_mask(track, data)
-                if profile is not None and np.ptp(sample_mask) > .05:
-                    timeline.plot(t/scale, sample_mask, color=color, lw=.7, ls=(0, (1, 2)), alpha=.75)
                 # Azimuth/elevation against the terrain profile; split at the 360°/0° seam.
                 seam = np.r_[False, np.abs(np.diff(az)) > 180]
                 az_line, el_line = np.where(seam, np.nan, az), el
