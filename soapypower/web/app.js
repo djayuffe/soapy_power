@@ -90,7 +90,9 @@ async function poll() {
     if (!Array.isArray(state.sessions) || !Array.isArray(state.jobs)) {
       throw new Error('Server returned an invalid workspace snapshot.');
     }
+    const firstState = !model.state;
     model.state = state;
+    if (firstState && $('scan-dialog').open) schedule();  // a dialog opened from a link before the first snapshot
     model.connected = true;
     model.lastState = Date.now();
     model.failures = 0;

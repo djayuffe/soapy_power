@@ -777,12 +777,13 @@ def plan_page(A, pdf, out, tag):
                 if f0 - 2 <= c / 1e6 <= f1 + 2:
                     av.axvline(c / 1e6, color='#e8edf5', lw=.6, alpha=.8)
             av.set_xlim(f0, f1); av.set_yticks([]); av.tick_params(labelsize=8.5, pad=2)
-            stats = (f"{r['width_hz'] / 1e6:.3f} MHz · {r['recorded_hops']} of {r['planned_hops']} planned hops recorded, {r['stitched_hops']} used\n"
-                     f"LO views: {r['two_view_pct']:.1f} % ≥2 · {r['single_view_pct']:.1f} % one · {r['uncovered_pct']:.1f} % none\n"
-                     f"data on {r['data_pct']:.1f} % of the band · {r['visits']} visits"
-                     + (f", revisit {r['revisit_s']:.1f} s (longest gap {r['longest_gap_s']:.1f} s)" if r['revisit_s'] is not None else '') + '\n'
-                     f"duty above {r['threshold_db']:.2f} dB: mean {r['occupancy_pct']:.2f} %, {r['busy_bins_pct']:.2f} % of bins busy > half the sweeps")
-            fig.text(0.70, y0 + h * 0.86, stats, fontsize=9.2 if n > 3 else 10.5, va='top', color='#c9d4e6', linespacing=1.55)
+            stats = (f"{r['width_hz'] / 1e6:.3f} MHz · hops {r['planned_hops']} planned, {r['recorded_hops']} recorded, {r['stitched_hops']} used\n"
+                     f"LO views ≥2 {r['two_view_pct']:.1f} % · one {r['single_view_pct']:.1f} % · none {r['uncovered_pct']:.1f} %\n"
+                     f"data on {r['data_pct']:.1f} % of the band · {r['visits']} visit{'' if r['visits'] == 1 else 's'}\n"
+                     + (f"revisit {r['revisit_s']:.1f} s · longest gap {r['longest_gap_s']:.1f} s\n" if r['revisit_s'] is not None else 'revisit: one visit only\n')
+                     + f"duty > {r['threshold_db']:.2f} dB: mean {r['occupancy_pct']:.2f} % · busy bins {r['busy_bins_pct']:.2f} %")
+            stats = '\n'.join(part for line in stats.split('\n') for part in textwrap.wrap(line, 58))
+            fig.text(0.70, y0 + h * 0.88, stats, fontsize=8.8 if n > 3 else 9.6, va='top', color='#c9d4e6', linespacing=1.45)
         fig.text(0.05, 0.045, '\n'.join(textwrap.wrap(
             'Top of each band: share of sweeps in which a bin exceeds the band detection threshold (3-bin average, max-pooled for display). '
             'Strip: planned LO views (dark blue ≥2, light blue one, red none) with recorded LO positions as white ticks. '
