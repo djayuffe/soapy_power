@@ -119,9 +119,12 @@ propagation, the grid lab, setup and method notes. In the integrated page:
   address lookup through the host) or new coordinates are saved to
   `qth.json` after confirmation. Nothing location-specific is built into the
   page.
-* **Satellites.** Elements and downlinks come from the host's SatNOGS cache
-  (scope: satellites with downlinks, downlinks in the RF band, or every cached
-  element set). **Update SatNOGS data** asks the host to refresh the cache.
+* **Satellites.** Elements and downlinks come from the host's SatNOGS cache.
+  The default scope is satellites with a downlink in the selected RF band, for
+  example about 300 satellites for 70 cm. The catalogue reloads when the band
+  changes. Other scopes are all satellites with downlinks and every cached
+  element set; larger sets make the 24-hour pass search proportionally slower.
+  **Update SatNOGS data** asks the host to refresh the cache.
 * **Terrain.** Rasters come from the host's cache. **Load real terrain** asks
   the host to download them when they are missing. **Download again**
   refreshes them.
