@@ -1231,6 +1231,12 @@ class Server(ThreadingHTTPServer):
             try:
                 request.settimeout(0.2)
                 request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                request.shutdown(socket.SHUT_WR)
+                # Drain the unread request first: closing with pending input makes Windows reset the
+                # connection, which discards the 503 before the client has read it.
+                deadline = time.monotonic() + 0.2
+                while time.monotonic() < deadline and request.recv(65536):
+                    pass
             except OSError:
                 pass
             self.shutdown_request(request)
