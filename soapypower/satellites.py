@@ -122,13 +122,39 @@ def observer(sd, path):
             or not low <= number <= high
         ):
             raise ValueError('Invalid observer ' + key)
+    from soapypower import horizon
+
+    try:
+        horizon.state(value)
+    except ValueError as error:
+        raise ValueError('Invalid observer horizon mask: ' + str(error)) from None
     return value
 
 
 def observer_identity(sd, path):
+    from soapypower import horizon
+
     value = observer(sd, path)
     geometry = {key: float(value.get(key, 0)) for key in ('lat_deg', 'lon_deg', 'alt_m', 'min_elevation_deg')}
+    mask = horizon.digest(value)
+    if mask is not None:  # identities of observers without a horizon are unchanged
+        geometry['horizon_sha256'] = mask
     return hashlib.sha256(json.dumps(geometry, sort_keys=True).encode()).hexdigest()
+
+
+def horizon_public(qth):
+    from soapypower import horizon
+
+    return horizon.public(qth)
+
+
+def mask_function(qth):
+    """Scalar effective mask at one azimuth (degrees) for crossing refinement."""
+    from soapypower import horizon
+
+    profile = horizon.effective(qth)
+    floor = horizon.floor_deg(qth)
+    return (lambda az: floor) if profile is None else (lambda az: horizon.interpolate(profile, az))
 
 
 def ground_track(sd, orbit, times):
@@ -159,14 +185,25 @@ def ground_track(sd, orbit, times):
 
 
 def elevation_crossing(sd, orbit, qth, first, last, mask, rising):
-    """Refine an already bracketed crossing; never invent an unbracketed event."""
+    """Refine an already bracketed crossing of the mask; never invent an unbracketed event.
+
+    ``mask`` is a constant elevation or a function of azimuth (degrees) for terrain horizons."""
     import numpy as np
-    values = sd.topo(orbit['l1'], orbit['l2'], np.array([first, last]), qth)[0] - mask
+
+    def margin(times):
+        look = sd.topo(orbit['l1'], orbit['l2'], np.asarray(times, dtype=float), qth)
+        el = np.asarray(look[0], dtype=float)
+        if not callable(mask):
+            return el - mask
+        az = np.asarray(look[1], dtype=float)
+        return np.array([e - mask(a) if math.isfinite(e) and math.isfinite(a) else math.nan for e, a in zip(el, az)])
+
+    values = margin([first, last])
     if not np.isfinite(values).all() or not (values[0] <= 0 < values[1] if rising else values[0] > 0 >= values[1]):
         return None
     while last - first > 0.5:
         middle = (first + last) / 2
-        value = sd.topo(orbit['l1'], orbit['l2'], np.array([middle]), qth)[0][0] - mask
+        value = margin([middle])[0]
         if not math.isfinite(float(value)):
             return None
         if (value > 0) == rising:
@@ -234,7 +271,10 @@ def compute(repo, sessions, spec):
         result.update(status='observer_required', error=str(error))
         qth = None
     if qth is not None:
+        from soapypower import horizon
+
         result['observer'] = {k: qth.get(k, 0) for k in ('lat_deg', 'lon_deg', 'alt_m', 'min_elevation_deg')}
+        result['horizon'] = horizon.public(qth)
     import sgp4  # noqa: F401 -- explicit capability failure instead of empty passes
 
     result['propagation'] = dict(
@@ -268,11 +308,12 @@ def compute(repo, sessions, spec):
                                         transmitters=orbit['transmitters'][:32] if n == spec.get('norad') else orbit['transmitters'][:1]))
         except (ValueError, RuntimeError, OverflowError):
             continue
-    minimum = (qth or {}).get('min_elevation_deg', 0)
+    minimum = mask_function(qth) if qth is not None else 0
     for p in predictions:
         t = np.asarray(p['t'])
         elevation = np.asarray(p['el'])
-        visible = (t >= now) & (t <= now + spec['seconds']) & np.isfinite(elevation) & (elevation > minimum)
+        floor = np.asarray(p['mask']) if 'mask' in p else np.full(t.shape, float(qth.get('min_elevation_deg', 0)))
+        visible = (t >= now) & (t <= now + spec['seconds']) & np.isfinite(elevation) & (elevation > floor)
         edges = np.flatnonzero(np.diff(np.r_[False, visible, False]))
         for a, b in zip(edges[::2], edges[1::2]):
             rise, setting = float(t[a]), float(t[b - 1])
@@ -331,6 +372,7 @@ def compute(repo, sessions, spec):
                     times_s=np.round(sample_times, 3).tolist(),
                     el_deg=np.round(sky_el, 4).tolist(),
                     az_deg=np.round(sky_az, 4).tolist(),
+                    mask_deg=np.round(sd.mask_deg(qth, sky_az), 3).tolist(),
                     range_m=np.round(sky_range, 1).tolist(),
                     range_rate_m_s=np.round(sky_rr, 3).tolist(),
                 )
@@ -360,6 +402,7 @@ def compute(repo, sessions, spec):
         frame_reference='frozen session' if frozen else 'current cache; not frozen',
         frame_cache_identity=identity(frame_cache),
         frame_min_el_deg=frame_observer.get('min_elevation_deg', 0),
+        frame_horizon=horizon_public(frame_observer),
         frame_time_start=float(times[0]),
         frame_time_stop=float(times[-1]),
     )
@@ -376,7 +419,7 @@ def compute(repo, sessions, spec):
             el, az, _, rr = sd.topo(sat['l1'], sat['l2'], times, frame_observer)
             if not (np.isfinite(el).all() and np.isfinite(rr).all() and np.isfinite(az).all()):
                 continue
-            if np.max(el) <= frame_observer.get('min_elevation_deg', 0):
+            if np.max(el - sd.mask_deg(frame_observer, az)) <= 0:
                 continue
             result['curves'].append(
                 dict(
@@ -386,6 +429,7 @@ def compute(repo, sessions, spec):
                     times_s=times.tolist(),
                     el_deg=el.tolist(),
                     az_deg=az.tolist(),
+                    mask_deg=np.round(sd.mask_deg(frame_observer, az), 3).tolist(),
                     range_rate_m_s=rr.tolist(),
                 )
             )

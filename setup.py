@@ -18,7 +18,8 @@ setup(
     project_urls={'Upstream': 'https://github.com/xmikos/soapy_power'},
     license='MIT',
     packages=['soapypower'],
-    package_data={'soapypower':['web/*.html','web/*.css','web/*.js','web/*.json']},
+    package_data={'soapypower':['web/*.html','web/*.css','web/*.js','web/*.json',
+                                'web/geoqfh/*.html','web/geoqfh/*.css','web/geoqfh/*.js','web/geoqfh/*.md','web/geoqfh/vendor/*.js']},
     include_package_data=True,
     entry_points={
         'console_scripts': [

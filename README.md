@@ -118,6 +118,13 @@ observer position and an approximate visibility footprint. Live tracking and
 1–300× pass playback share one clock; recorded RF timestamps remain unchanged.
 See [satellite tracking controls and limits](docs/SATNOGS_GUI.md#shared-utc-and-flat-world-map).
 
+A [terrain horizon mask](docs/HORIZON_GEOQFH.md) replaces the constant
+minimum elevation with a 360° profile computed on this host from Kartverket
+DTM/DOM rasters. Predictions, the sky view, identification and reports use it,
+and every acquisition reference freezes it. The **GeoQFH** observatory
+(`/geoqfh/`) adds 3D terrain, Fresnel profiles, a QFH antenna model, a link
+budget and mask publishing on the receiver's own data.
+
 Satellite operations also provide pass search/pagination, downlink-specific
 Doppler/readout selection, target-duration controls and explicit connection
 recovery. Reviewed target plans bind both catalog and observer geometry before

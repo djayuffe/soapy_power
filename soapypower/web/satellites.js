@@ -3,6 +3,14 @@ const satelliteUI = {revision:0,data:null,timer:null,polling:false,observerDirty
 const satEl = (tag,text) => {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const satTime = seconds => finite(seconds) ? new Date(seconds*1000).toISOString().slice(11,19) : '—';
 
+// Effective elevation mask: max(minimum elevation, active 360-sample horizon), linear in azimuth with wrap.
+function horizonMaskAt(horizon, floor, az) {
+  const base=finite(floor)?floor:0,profile=horizon?.state==='active'&&Array.isArray(horizon.el_deg)&&horizon.el_deg.length===360?horizon.el_deg:null;
+  if(!profile||!finite(az))return base;
+  const u=((az%360)+360)%360,i=Math.floor(u)%360,f=u-Math.floor(u);
+  return Math.max(base,profile[i]+(profile[(i+1)%360]-profile[i])*f);
+}
+
 function satelliteAt(curve, seconds) {
   const times=curve?.times_s;
   if(!times||times.length<2||!finite(seconds)|| seconds<times[0] || seconds>times.at(-1))return null;
@@ -25,7 +33,7 @@ function satelliteMarkers(live) {
   const markers=[];
   for(const curve of data.curves||[]) {
     const state=satelliteAt(curve,time);
-    if(!state||state.el<=(data.frame_min_el_deg??0))continue;
+    if(!state||state.el<=horizonMaskAt(data.frame_horizon,data.frame_min_el_deg??0,state.az))continue;
     for(const tx of curve.transmitters) {
       const low=tx.f_hz*(1-state.rr/299792458),high=(tx.f_high_hz||tx.f_hz)*(1-state.rr/299792458);
       if(high<first||low>last)continue;
@@ -208,7 +216,7 @@ $('observer-form').addEventListener('submit',async event=>{
     satelliteUI.observerDirty=editRevision!==satelliteUI.observerEditRevision;
     satelliteUI.revision++;satelliteUI.controller?.abort();satelliteUI.data=null;
     if(typeof clearSkyView==='function')clearSkyView();
-    notify(satelliteUI.observerDirty?'Position saved; newer form edits remain unsaved.':'Local observer saved. Frozen references remain unchanged.');pollSatellites();
+    notify(satelliteUI.observerDirty?'Position saved; newer form edits remain unsaved.':'Local observer saved. Frozen references remain unchanged.');pollSatellites();if(typeof pollHorizon==='function')pollHorizon();
   } catch(error){notify(error.message);}
   finally{satelliteUI.observerSaving=false;button.disabled=false;}
 });

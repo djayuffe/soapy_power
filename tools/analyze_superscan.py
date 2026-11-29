@@ -363,6 +363,17 @@ def refine_wide(raw_tracks, S, sig, step, t_ref, wide_hz=2e3):
     return keep
 
 
+def mask_note(I):
+    """One-line description of the elevation mask that gated the predictions (never the position)."""
+    m = (I or {}).get('mask') or {}
+    if m.get('state') == 'active':
+        x = m.get('summary', {})
+        return f" · mask: {m.get('label', m.get('source'))}, max {x.get('max_el_deg', 0):.1f}° at {x.get('max_az_deg', 0)}°, open sky {100 * x.get('open_sky_fraction', 1):.0f}%"
+    if m.get('state') == 'stale':
+        return f" · mask: {m.get('min_elevation_deg', 0):g}° floor (stored horizon is for another position; not applied)"
+    return f" · mask: {m.get('min_elevation_deg', 0):g}° floor" if m else ''
+
+
 def origin_note(A):
     L = [x for b in A['bands'] for x in b.get('lines', [])]
     n2 = [x for x in L if len(x.get('views', [])) >= 2]
@@ -681,13 +692,15 @@ def id_pages(A, pdf, out, tag):
     # passes timeline
     all_passes = I.get('passes', [])
     P = sorted(all_passes,key=lambda p:(not p['heard'],-p['max_el']))[:24]
-    fig = ah.page(pdf, 'Satellites above the horizon with in-band downlinks', f"{len(P)} / {len(all_passes)} passes shown; all in passes.csv · capture window only · thick = candidate match")
+    fig = ah.page(pdf, 'Satellites above the observer mask with in-band downlinks', f"{len(P)} / {len(all_passes)} passes shown; all in passes.csv · capture window only · thick = candidate match · gaps = below mask" + mask_note(I))
     if P:
         ax = fig.add_axes([0.07, 0.1, 0.6, 0.75])
         for k, p in enumerate(P):
             t = np.array(p['curve_t_s']); el = np.array(p['curve_el']); valid = (t>=0)&(t<=A['timing']['span_s']); t,el=t[valid],el[valid]
+            mk = np.array(p['curve_mask'])[valid] if len(p.get('curve_mask', [])) == len(valid) else np.zeros(len(t))
             if not len(t): continue
-            elp = np.where(el>0,el,np.nan)
+            elp = np.where(el>np.maximum(mk,0),el,np.nan)                    # gaps where terrain or the floor hides the satellite
+            if k<4 and np.ptp(mk) > 0: ax.plot(t, mk, lw=.7, ls=':', color=C_PRED, alpha=.6)
             ax.plot(t, elp, lw=2.4 if p['heard'] else 0.9, color=C_DOP if p['heard'] else C_PRED, alpha=1 if p['heard'] else .7)
             if k<4:
                 j = int(np.argmax(el)); ax.annotate(p['name'][:16],(t[j],el[j]),xytext=(3 if t[j]<A['timing']['span_s']*.2 else -4,3),textcoords='offset points',fontsize=8,color='#c9d4e6',ha='left' if t[j]<A['timing']['span_s']*.2 else 'right',va='bottom')

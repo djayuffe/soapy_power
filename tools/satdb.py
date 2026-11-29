@@ -77,7 +77,7 @@ def tle_eligibility(l1, l2, t0, t1, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
 
 def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
     cache = Path(cache).resolve(); qth_path = Path(qth_path).resolve()
-    validate_qth(json.loads(qth_path.read_text()))
+    qth = validate_qth(json.loads(qth_path.read_text())); horizon_module().state(qth)   # a frozen mask must be valid
     if not math.isfinite(max_age_days) or max_age_days <= 0: raise ValueError('invalid TLE age policy')
     files = [cache/(n+'.json') for n in ('tle','satellites','transmitters','meta')]
     if not all(p.is_file() for p in files): raise ValueError('incomplete satellite cache')
@@ -221,7 +221,11 @@ def match_orbit(times, freqs, tles, qth, track_rms, max_rms=350.0, max_tle_age_d
         rms = float(np.sqrt(np.mean(res ** 2))); ps = float(fp[-1] - fp[0]); os_ = float(freqs[-1] - freqs[0])
         if abs(ps) < 1e3 or abs(os_ - ps) > max(500.0, 0.3 * abs(ps)):
             continue
-        out.append(dict(norad=t['norad'], name=t['name'], rms_hz=rms, offset_hz=off, pred_shift_hz=ps, obs_shift_hz=os_, max_el=float(np.nanmax(el))))
+        # Reception is evidence of a path; the mask is not applied here, only reported (diffraction, reflections
+        # or a conservative profile can all explain a signal from behind the modelled horizon).
+        below = float(np.mean(el <= mask_deg(qth, az)))
+        out.append(dict(norad=t['norad'], name=t['name'], rms_hz=rms, offset_hz=off, pred_shift_hz=ps, obs_shift_hz=os_, max_el=float(np.nanmax(el)),
+                        below_mask_fraction=round(below, 3)))
     out.sort(key=lambda c: c['rms_hz'])
     return [c for c in out if c['rms_hz'] < max(max_rms, 2.0 * track_rms)]
 
@@ -270,10 +274,26 @@ def in_band(f, bands, margin=25e3):
     return any(b['lo_hz'] - margin <= f <= b['hi_hz'] + margin for b in bands)
 
 
+def horizon_module():
+    try:
+        from soapypower import horizon
+    except ImportError:                              # tools/ run as scripts: the package is the repo root
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1])); from soapypower import horizon
+    return horizon
+
+
+def mask_deg(qth, az, min_el=None):
+    """Effective elevation mask (deg) at azimuths az: max(minimum elevation, active terrain/profile horizon)."""
+    return horizon_module().mask_deg(qth, az, min_el)
+
+
 def predict(db, qth, t0, t1, bands, step=5.0, min_el=None, max_tle_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
-    """Satellites above the horizon in [t0, t1] with >= 1 downlink inside a scanned band."""
+    """Satellites above the observer mask in [t0, t1] with >= 1 downlink inside a scanned band.
+
+    The mask is azimuth dependent (qth['horizon'], see soapypower.horizon); min_el overrides only the floor.
+    Every prediction carries 'mask' (deg) aligned with 't', so consumers never re-derive a scalar mask."""
     if not all(math.isfinite(x) for x in (t0,t1,step)) or t1 < t0 or step <= 0: raise ValueError('invalid prediction interval/step')
-    min_el = qth.get('min_elevation_deg', 0.0) if min_el is None else min_el
+    horizon_module().state(qth)                      # malformed masks fail loudly, never silently flat
     t = np.arange(t0 - 60, t1 + 60 + step, step); out = []
     for n, s in db.items():
         eligibility = tle_eligibility(s['l1'],s['l2'],t0,t1,max_tle_age_days)
@@ -286,7 +306,8 @@ def predict(db, qth, t0, t1, bands, step=5.0, min_el=None, max_tle_age_days=DEFA
         except Exception:
             continue
         window=(t>=t0)&(t<=t1)&np.isfinite(el)
-        vis = window & (np.nan_to_num(el,nan=-90)>min_el)
+        mask = mask_deg(qth, az, min_el)
+        vis = window & (np.nan_to_num(el,nan=-90)>np.nan_to_num(mask,nan=90))
         if not vis.any():
             continue
         indices=np.flatnonzero(window);k=int(indices[np.argmax(el[window])])
@@ -298,7 +319,7 @@ def predict(db, qth, t0, t1, bands, step=5.0, min_el=None, max_tle_age_days=DEFA
             epoch_utc=datetime.datetime.fromtimestamp(epoch,datetime.timezone.utc).isoformat()
             age_days=((t0+t1)/2-epoch)/86400
         except (ValueError,AttributeError):pass
-        out.append(dict(norad=n, name=s['name'], sat_status=s['sat_status'], tle_epoch_utc=epoch_utc,tle_age_days_at_scan_midpoint=age_days,t=t, el=el, az=az, rng=rng, rr=rr, max_el=float(el[k]), t_max_el=float(t[k]),
+        out.append(dict(norad=n, name=s['name'], sat_status=s['sat_status'], tle_epoch_utc=epoch_utc,tle_age_days_at_scan_midpoint=age_days,t=t, el=el, az=az, rng=rng, rr=rr, mask=mask, max_el=float(el[k]), t_max_el=float(t[k]),
                         t_rise=float(t[vis][0]), t_set=float(t[vis][-1]), transmitters=txs))
     return sorted(out, key=lambda p: -p['max_el'])
 

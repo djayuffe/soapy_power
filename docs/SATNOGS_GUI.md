@@ -27,6 +27,11 @@ a private backup. Coordinates remain on this computer and are never included in
 remote satellite API requests. An observer is necessary for pass and Doppler
 prediction; cached transmitter frequencies remain catalog information.
 
+**Elevation mask · terrain horizon** below the observer form computes a 360°
+horizon from Kartverket terrain on this host and publishes it with the observer.
+Passes, AOS/LOS, the sky view and reports then use max(minimum elevation,
+horizon). See [terrain horizon mask and GeoQFH](HORIZON_GEOQFH.md).
+
 ## Passes and scan preparation
 
 Choose an RF range and a 30-minute, one-hour or two-hour look-ahead window.
@@ -96,8 +101,11 @@ require separate evidence.
 
 The Gpredict-style **Sky view** displays azimuth clockwise from North (North up,
 East right), with the horizon at the outer circle and zenith at the center.
-Elevation rings show 0°, 30° and 60°, and the amber ring shows the observer's
-minimum elevation. The selected pass is cyan; the start/end markers denote
+Elevation rings show 0°, 30° and 60°. The amber outline is the observer's
+elevation mask: a ring at the minimum elevation, or the published terrain or
+profile horizon with the hidden sky shaded (see the
+[terrain horizon mask](HORIZON_GEOQFH.md)). The elevation timeline draws the
+mask under the satellite along its track. The selected pass is cyan; the start/end markers denote
 AOS/LOS or the displayed window boundaries when the pass is clipped.
 
 Select **View pass** in the pass table or choose the pass dropdown. **Play pass**,

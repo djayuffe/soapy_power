@@ -36,6 +36,27 @@ from soapypower.gui_service import PS_ENV
 
 NAME = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 ASSETS = Path(__file__).with_name('web')
+# Plotly's WebGL traces compile shader/array kernels with Function(); only this page gets 'unsafe-eval',
+# and it may connect to this server alone (elements, terrain and the mask all come from the receiver host).
+GEOQFH_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; font-src 'self' data:; "
+    "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+GEOQFH_FILES = frozenset(
+    [
+        'style.css',
+        'bridge.js',
+        'app.js',
+        'LICENSES.md',
+        'vendor/plotly-3.3.1.min.js',
+        'vendor/satellite-6.0.1.min.js',
+        'vendor/proj4-2.12.1.min.js',
+        'vendor/geotiff-2.1.3.min.js',
+        'vendor/topojson-client-3.1.0.min.js',
+        'vendor/world-atlas-2.0.2.js',
+    ]
+)
 LOG = logging.getLogger('soapypower.gui')
 
 
@@ -398,6 +419,9 @@ class Control:
         from soapypower.satellites import SatelliteService
 
         self.satellites = SatelliteService(self.repo, self.sessions)
+        from soapypower.terrain import TerrainService
+
+        self.terrain = TerrainService(self.repo, self.sessions)
 
     def satellite_view(self, query):
         from soapypower.satellites import instant
@@ -428,10 +452,52 @@ class Control:
         value['refresh'] = self.satellites.refresh_status()
         return value
 
-    def satellite_observer(self, data):
-        from soapypower.gui_jobs import publish
+    def horizon_action(self, data):
+        """Publish, recompute or remove the azimuth mask stored with the observer (sessions/qth.json)."""
+        from soapypower import horizon, terrain
         from soapypower.gui_service import file_lock
 
+        fields = {
+            'refresh': {'params'},
+            'download': {'params'},
+            'apply': {'params'},
+            'manual': {'sectors'},
+            'grid': {'el_deg', 'label'},
+            'clear': set(),
+        }
+        action = data.get('action')
+        if action not in fields or not set(data) <= fields[action] | {'action', 'min_elevation_deg'}:
+            raise ValueError('Unknown horizon action or field')
+        floor = data.get('min_elevation_deg')
+        if floor is not None:
+            number(floor, 0, 90, 'min_elevation_deg')
+        if action in ('refresh', 'download', 'apply'):
+            settings = data.get('params') or {}
+            if not isinstance(settings, dict):
+                raise ValueError('Terrain parameters must be an object')
+            return self.terrain.start(action, settings, None if action == 'download' else floor)
+        try:
+            with file_lock(self.sessions / terrain.LOCK, blocking=False):
+                pass
+        except BlockingIOError:
+            raise ValueError('A terrain job is running; wait for it before changing the mask') from None
+        qth = terrain.observer_position(self.sessions)
+        if action == 'manual':
+            sectors = data.get('sectors')
+            profile = horizon.sectors_profile(sectors)
+            value = horizon.build('manual', profile, qth, params=dict(sectors=[float(v) for v in sectors]))
+        elif action == 'grid':
+            series = horizon._series(data.get('el_deg'), *horizon.EL_RANGE, 'el_deg')
+            label = data.get('label')
+            if label is not None and (not isinstance(label, str) or len(label) > 120):
+                raise ValueError('Grid label must be at most 120 characters')
+            value = horizon.build('grid', series, qth, label='Imported grid horizon' + (': ' + label if label else ''))
+        else:
+            value = None
+        stored = horizon.store(self.sessions, value, floor)
+        return dict(state='saved', mask=horizon.public(stored))
+
+    def satellite_observer(self, data):
         if set(data) != {'lat_deg', 'lon_deg', 'alt_m', 'min_elevation_deg'}:
             raise ValueError('Expected WGS84 latitude, longitude, altitude and elevation mask')
         for key, low, high in [
@@ -441,28 +507,9 @@ class Control:
             ('min_elevation_deg', 0, 90),
         ]:
             number(data[key], low, high, key)
-        with file_lock(self.sessions / '.observer.lock'):
-            path = self.sessions / 'qth.json'
-            if path.is_symlink():
-                raise ValueError('Observer file must be local, not a symlink')
-            previous = json_file(path, {}) or {}
-            if path.exists():
-                history = self.sessions / '.observer-history'
-                if history.is_symlink():
-                    raise ValueError('Observer history cannot be a symlink')
-                history.mkdir(mode=0o700, exist_ok=True)
-                history.chmod(0o700)
-                publish(history / (uuid.uuid4().hex + '.json'), previous)
-            mode = (path.stat().st_mode & 0o777) if path.exists() else 0o600
-            temporary = path.with_name('.observer-' + uuid.uuid4().hex)
-            try:
-                with temporary.open('x', encoding='utf-8') as stream:
-                    temporary.chmod(mode)
-                    json.dump(dict(previous, **data), stream, allow_nan=False)
-                    stream.write('\n')
-                replace(temporary, path)
-            finally:
-                temporary.unlink(missing_ok=True)
+        from soapypower.horizon import update_qth
+
+        update_qth(self.sessions, lambda previous: dict(previous, **data))
         return dict(state='saved', scope='Local observer; coordinates are never sent in satellite API requests')
 
     def ready(self):
@@ -1308,10 +1355,53 @@ class Handler(BaseHTTPRequestHandler):
                 '/skyview.js',
                 '/clock.js',
                 '/worldmap.js',
+                '/horizon.js',
                 '/style.css',
             ):
                 p = ASSETS / url.path[1:]
                 self.send(200, p.read_bytes(), 'text/javascript' if p.suffix == '.js' else 'text/css')
+            elif url.path == '/geoqfh':
+                self.send(301, b'', 'text/plain', {'Location': '/geoqfh/'})
+            elif url.path == '/geoqfh/':
+                body = (
+                    (ASSETS / 'geoqfh' / 'index.html').read_text(encoding='utf-8').replace('__TOKEN__', control.token)
+                )
+                self.send(200, body, 'text/html; charset=utf-8', {'Content-Security-Policy': GEOQFH_CSP})
+            elif url.path.startswith('/geoqfh/') and url.path[len('/geoqfh/') :] in GEOQFH_FILES:
+                p = ASSETS / 'geoqfh' / url.path[len('/geoqfh/') :]
+                kind = {
+                    '.js': 'text/javascript; charset=utf-8',
+                    '.css': 'text/css; charset=utf-8',
+                    '.md': 'text/plain; charset=utf-8',
+                }[p.suffix]
+                self.send_file(p, kind, {})
+            elif url.path == '/api/horizon':
+                from soapypower.terrain import status
+
+                self.send(200, status(control.sessions))
+            elif url.path == '/api/geoqfh/catalog':
+                from soapypower.geoqfh import catalog
+
+                query = parse_qs(url.query)
+                scope = query.get('scope', ['downlinks'])[0]
+                low = high = None
+                if scope == 'band':
+                    low, high = float(query.get('lo_mhz', ['nan'])[0]), float(query.get('hi_mhz', ['nan'])[0])
+                self.send(200, catalog(control.sessions, scope, low, high))
+            elif url.path.startswith('/api/geoqfh/terrain/'):
+                from soapypower.terrain import raster_file
+
+                index = url.path.rsplit('/', 1)[-1]
+                if not index.isdigit() or len(index) > 2:
+                    raise ValueError('Unknown terrain raster')
+                self.send_file(raster_file(control.sessions, int(index)), 'image/tiff', {})
+            elif url.path == '/api/geoqfh/geocode':
+                from soapypower.geoqfh import geocode
+
+                try:
+                    self.send(200, geocode(parse_qs(url.query).get('q', [''])[0]))
+                except ValueError as error:  # bad query or the address service is unreachable: not a missing resource
+                    self.send(502 if 'unreachable' in str(error) else 400, {'error': str(error)})
             elif url.path == '/world-land.json':
                 self.send(200, (ASSETS / 'world-land.json').read_bytes(), 'application/json')
             elif url.path == '/api/satellites':
@@ -1425,6 +1515,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = c.satellites.refresh()
             elif self.path == '/api/satellites/observer':
                 result = c.satellite_observer(data)
+            elif self.path == '/api/horizon':
+                result = c.horizon_action(data)
             elif self.path == '/api/satellites/prepare':
                 result = c.satellites.prepare(data)
             elif self.path == '/api/plan':
