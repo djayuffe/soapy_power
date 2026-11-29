@@ -65,7 +65,7 @@ def valid_tle(l1, l2):
 def _read(path, limit=64 * 1024 * 1024):
     if path.stat().st_size > limit:
         raise ValueError('Satellite cache file exceeds size budget')
-    value = json.loads(path.read_text())
+    value = json.loads(path.read_bytes())
     if not isinstance(value, list):
         raise ValueError('Satellite cache file is not a list')
     return value
@@ -112,7 +112,7 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
     with _cache_lock:
         if key in _cache:
             return _cache[key]
-    meta = json.loads(meta_path.read_text())
+    meta = json.loads(meta_path.read_bytes())
     sats = {}
     if (cache / 'satellites.json').exists():
         for s in _read(cache / 'satellites.json'):

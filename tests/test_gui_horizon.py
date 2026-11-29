@@ -70,14 +70,15 @@ def test_page_has_its_own_policy_token_and_only_listed_assets(server):
 def test_integrated_page_contains_no_built_in_location_or_external_fetches():
     folder = ROOT / 'soapypower/web/geoqfh'
     text = '\n'.join(
-        p.read_text() for p in (folder / 'app.js', folder / 'bridge.js', folder / 'index.html', folder / 'style.css')
+        p.read_text(encoding='utf-8')
+        for p in (folder / 'app.js', folder / 'bridge.js', folder / 'index.html', folder / 'style.css')
     )
     # the observer comes from sessions/qth.json; the page carries no default address or position
     assert "obs: { address: '', lat: null, lon: null," in text
     assert not re.search(r'adressenavn=|kommunenummer=|nummer=\d', text)
     assert not re.search(r'https?://(celestrak|db\.satnogs|wcs\.geonorge|ws\.geonorge|api\.kartverket)', text)
     for path in (folder / 'app.js', folder / 'bridge.js'):
-        assert not re.search(r'\bfetch\(\s*[\'"`]https?:', path.read_text())
+        assert not re.search(r'\bfetch\(\s*[\'"`]https?:', path.read_text(encoding='utf-8'))
 
 
 def test_catalogue_scopes_from_the_local_cache(tmp_path):
@@ -94,7 +95,7 @@ def test_catalogue_scopes_from_the_local_cache(tmp_path):
     for bad in (('nope', None, None), ('band', None, None), ('band', 5.0, 1.0)):
         with pytest.raises(ValueError):
             geoqfh.catalog(tmp_path, *bad)
-    rows = json.loads((tmp_path / 'satdb/tle.json').read_text())
+    rows = json.loads((tmp_path / 'satdb/tle.json').read_bytes())
     l1, l2 = rows[0]['l1'], rows[0]['l2']
     rows.append(dict(norad=99001, name='bad checksum', l1=l1[:68] + str((int(l1[68]) + 1) % 10), l2=l2))
     rows.append(dict(norad=99002, name='catalogue number mismatch', l1=l1, l2=l2))
@@ -155,7 +156,7 @@ def test_mask_api_publishes_manual_grid_and_clear(server):
     grid = [5.0] * 360
     saved = json.load(post(control, url, '/api/horizon', dict(action='grid', el_deg=grid, label='lab')))
     assert saved['mask']['label'] == 'Imported grid horizon: lab'
-    qth = json.loads((control.sessions / 'qth.json').read_text())
+    qth = json.loads((control.sessions / 'qth.json').read_bytes())
     assert horizon.effective(qth) == [5.0] * 360
     for bad in (
         dict(action='grid', el_deg=['5'] * 360),
@@ -170,7 +171,7 @@ def test_mask_api_publishes_manual_grid_and_clear(server):
             post(control, url, '/api/horizon', bad)
         assert error.value.code == 400
     assert json.load(post(control, url, '/api/horizon', dict(action='clear')))['mask']['state'] == 'none'
-    assert 'horizon' not in json.loads((control.sessions / 'qth.json').read_text())
+    assert 'horizon' not in json.loads((control.sessions / 'qth.json').read_bytes())
 
 
 @POSIX_ONLY

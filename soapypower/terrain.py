@@ -488,7 +488,7 @@ def fetch(sessions, qth, progress=lambda text: None, getter=_get):
 
 def manifest(sessions):
     path = Path(sessions) / 'terrain' / 'manifest.json'
-    value = json.loads(path.read_text())
+    value = json.loads(path.read_bytes())
     if not isinstance(value, dict) or value.get('version') != 1 or not isinstance(value.get('rasters'), list):
         raise ValueError('Invalid terrain cache manifest')
     return value
@@ -509,7 +509,7 @@ def matches(value, qth):
 
 def observer_position(sessions):
     """lat/lon of sessions/qth.json without the numpy-backed satellite stack (GUI process)."""
-    qth = json.loads((Path(sessions) / 'qth.json').read_text())
+    qth = json.loads((Path(sessions) / 'qth.json').read_bytes())
     if not isinstance(qth, dict):
         raise ValueError('Observer must be an object')
     for key, limit in (('lat_deg', 90), ('lon_deg', 180)):
@@ -586,7 +586,7 @@ def write_state(sessions, value):
 def read_state(sessions):
     path = Path(sessions) / STATE
     try:
-        value = json.loads(path.read_text())
+        value = json.loads(path.read_bytes())
     except FileNotFoundError:
         return {}
     except (OSError, ValueError):
@@ -683,7 +683,7 @@ def status(sessions):
     sessions = Path(sessions)
     out = dict(job=read_state(sessions), attribution=ATTRIBUTION)
     try:
-        qth = json.loads((sessions / 'qth.json').read_text())
+        qth = json.loads((sessions / 'qth.json').read_bytes())
         if not isinstance(qth, dict):
             raise ValueError('observer is not an object')
     except (OSError, ValueError):

@@ -125,7 +125,7 @@ def test_store_keeps_fields_mode_history_and_rejects_other_positions(tmp_path):
     (tmp_path / 'qth.json').chmod(0o600)
     value = horizon.build('manual', horizon.sectors_profile([1] * 8), POSITION)
     stored = horizon.store(tmp_path, value, min_elevation_deg=4.0)
-    on_disk = json.loads((tmp_path / 'qth.json').read_text())
+    on_disk = json.loads((tmp_path / 'qth.json').read_bytes())
     assert on_disk == stored and on_disk['source'] == 'test' and on_disk['min_elevation_deg'] == 4.0
     assert on_disk['horizon']['source'] == 'manual'
     assert (tmp_path / 'qth.json').stat().st_mode & 0o777 == 0o600

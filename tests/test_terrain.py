@@ -198,19 +198,19 @@ def test_fetch_builds_a_private_cache_and_keeps_failures_visible(tmp_path):
 def test_jobs_publish_only_on_success_and_download_leaves_the_mask(tmp_path):
     cache(tmp_path)
     stored = terrain.run('apply', tmp_path, terrain.params(), min_elevation_deg=2.0)
-    qth = json.loads((tmp_path / 'qth.json').read_text())
+    qth = json.loads((tmp_path / 'qth.json').read_bytes())
     assert qth['horizon'] == stored and qth['min_elevation_deg'] == 2.0
     assert stored['params']['verified_azimuths'] == 360 and stored['params']['ground_m'] == 20.0
     assert terrain.read_state(tmp_path)['state'] == 'finished'
     getter, _ = fake_service()
     assert terrain.run('download', tmp_path, terrain.params(), getter=getter) is None
-    assert json.loads((tmp_path / 'qth.json').read_text())['horizon'] == stored
+    assert json.loads((tmp_path / 'qth.json').read_bytes())['horizon'] == stored
     (tmp_path / 'terrain' / 'manifest.json').unlink()
     with pytest.raises(ValueError, match='No terrain cache'):
         terrain.run('apply', tmp_path, terrain.params())
     state = terrain.read_state(tmp_path)
     assert state['state'] == 'failed' and 'No terrain cache' in state['error']
-    assert json.loads((tmp_path / 'qth.json').read_text())['horizon'] == stored
+    assert json.loads((tmp_path / 'qth.json').read_bytes())['horizon'] == stored
 
 
 @POSIX_ONLY
@@ -250,7 +250,8 @@ def test_cli_status_and_apply(tmp_path, capsys):
         assert terrain.main(['apply', '--sessions', str(tmp_path), '--agl', '10']) == 0
         out = json.loads(capsys.readouterr().out)
         assert (
-            out['state'] == 'finished' and horizon.state(json.loads((tmp_path / 'qth.json').read_text()))[0] == 'active'
+            out['state'] == 'finished'
+            and horizon.state(json.loads((tmp_path / 'qth.json').read_bytes()))[0] == 'active'
         )
         assert terrain.main(['apply', '--sessions', str(tmp_path), '--agl', '500']) == 2
         assert terrain.main(['apply', '--sessions', str(tmp_path), '--min-elevation', '95']) == 2

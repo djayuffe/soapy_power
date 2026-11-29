@@ -58,7 +58,7 @@ def generate(session, waterfall, output, reference=None):
         result['status']='ready' if any(v['status']=='ready' for v in result['variants'].values()) else 'unavailable'
         if result['status']!='ready':result['reason']='No qualified recording-time anchors in the waterfall cache'
     (output/'orbital-context.json').write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')
-    with (output/'orbital-az-el.csv').open('w',newline='') as stream:
+    with (output/'orbital-az-el.csv').open('w',newline='',encoding='utf-8') as stream:
         writer=csv.writer(stream);writer.writerow(['variant','norad','name','elapsed_s','az_deg','el_deg','range_rate_m_s','mask_deg','above_mask'])
         for variant,data in result['variants'].items():
             for track in data['tracks']:
