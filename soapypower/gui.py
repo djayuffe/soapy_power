@@ -678,13 +678,14 @@ class Control:
         """Readable request of a runner job, from the request file the runner took (cached by path)."""
         if not isinstance(ident, str) or not NAME.fullmatch(ident):
             return None
-        try:
+        try:  # taken by the runner, or cancelled before it started
             taken = sorted((self.sessions / 'queue/taken').glob(ident + '-*.json'))
         except OSError:
             return None
-        if not taken:
+        cancelled = self.sessions / 'queue/cancelled' / (ident + '.json')
+        if not taken and not cancelled.is_file():
             return None
-        path = taken[-1]
+        path = taken[-1] if taken else cancelled
         with self.cache_lock:
             if str(path) in self.kind_cache:
                 return self.kind_cache[str(path)]

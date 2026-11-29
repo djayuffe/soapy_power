@@ -161,6 +161,11 @@ def test_jobs_carry_kind_message_and_session(tmp_path):
     job = gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()[0]
     assert job['outcome'] == 'ok' and job['session'] == 'superscan-20261129-120000'
     assert job['kind'].startswith('Satellite scan · 30.0 min')
+    (tmp_path / 'queue/cancelled').mkdir()
+    write_request(tmp_path / 'queue/cancelled/scan-y.json', hopscan=1, superscan=0)
+    (tmp_path / 'status/scan-y.json').write_text(json.dumps(dict(id='scan-y', state='cancelled')))
+    jobs = {j['id']: j for j in gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()}
+    assert jobs['scan-y']['kind'].startswith('140–150 MHz hop scan') and jobs['scan-y']['outcome'] == 'cancelled'
 
 
 @pytest.mark.skipif(os.name == 'nt' or shutil.which('bash') is None, reason='queue.sh is a POSIX script')
