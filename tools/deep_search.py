@@ -411,20 +411,32 @@ def superscan(A, rate_bound):
                 )
             )
         tt = _row_times(S) - A['t_ref']
+        # what the per-sweep searches already report: moving tracks (a wide signal is tracked by its centroid, so
+        # its half-width counts) and time-frequency events
         moving = [
-            (np.asarray(t['points'][0]), np.asarray(t['points'][1])) for t in Bd['tracks'] if t['kind'] != 'stable'
+            (
+                np.asarray(t['points'][0]),
+                np.asarray(t['points'][1]),
+                max(5 * step, 0.5 * (t.get('bw_hz') or 0) + 2 * step),
+            )
+            for t in Bd['tracks']
+            if t['kind'] != 'stable'
+        ]
+        blobs = [
+            (e['t_start_s'], e['t_end_s'], e['f_mhz'] * 1e6, 0.5 * e['width_khz'] * 1e3 + 5 * step)
+            for e in Bd['events']
         ]
 
-        def explained(r, fx, tt=tt, moving=moving, steady=steady, step=step):
+        def explained(r, fx, tt=tt, moving=moving, blobs=blobs, steady=steady, step=step):
             if _near(fx, steady, 3 * step):
                 return True
             t = tt[r]
             if not np.isfinite(t):
                 return False
-            for ts, fs in moving:
-                if ts[0] - period <= t <= ts[-1] + period and abs(np.interp(t, ts, fs) - fx) <= 5 * step:
+            for ts, fs, half in moving:
+                if ts[0] - period <= t <= ts[-1] + period and abs(np.interp(t, ts, fs) - fx) <= half:
                     return True
-            return False
+            return any(a - period <= t <= b + period and abs(fx - fe) <= half for a, b, fe, half in blobs)
 
         fmid = float(np.nanmean(f))
         dr = drift_search(S['B'], f, step, period, rate_bound(fmid), exclude=explained)
