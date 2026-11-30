@@ -36,6 +36,7 @@ Z_CLIP = 5.0  # per-look contribution cap: one strong burst cannot make a drifti
 Z_LOOK = 5.0  # a single look shows a carrier from here on (the per-sweep searches' own threshold)
 DRIFT_CONTRAST = 0.6  # a non-drifting path through the same bins must stay below this share of the drift z
 BASE_BINS = 101  # running-median baseline of the mean spectrum
+LOCAL_BINS = 801  # running MAD of the integrated residual (local noise, ~200 kHz at 244 Hz bins)
 
 
 def snr_db(excess_db):
@@ -84,7 +85,7 @@ def _mean_residual(B, min_rows, trim=TRIM):
     if valid.sum() < 32:
         return None, n, valid
     fill = np.where(valid, mI, np.nanmedian(mI[valid]))
-    base = median_filter(fill, size=min(BASE_BINS, max(5, (valid.sum() // 4) * 2 + 1)), mode='nearest')
+    base = median_filter(fill, size=min(BASE_BINS, max(5, (valid.sum() // 4) * 2 + 1)), mode='reflect')
     R = np.where(valid, mI - base, np.nan)
     return R, n, valid
 
@@ -123,7 +124,14 @@ def integrated_lines(B, f, step, sig_row, exclude_hz=(), z=Z_LINE, min_rows=MIN_
         out['reason'] = 'no measurable integrated noise'
         return out
     nm = float(np.median(n[valid]))
-    s_j = s_I * np.sqrt(nm / np.maximum(n, 1))
+    # Local scatter (running MAD over LOCAL_BINS): band edges and busy stretches are noisier than the band as a
+    # whole; a single global sigma would turn their ripple into candidates.
+    A_ = np.where(valid, np.abs(R), np.nan)
+    fillA = np.where(valid, A_, np.nanmedian(A_[valid]))
+    # (reflect, not nearest: repeating the edge bin would make the edge scatter look like zero)
+    s_loc = 1.4826 * median_filter(fillA, size=min(LOCAL_BINS, max(5, (valid.sum() // 2) * 2 + 1)), mode='reflect')
+    s_loc = np.where(np.isfinite(s_loc) & (s_loc > 0), s_loc, s_I)
+    s_j = np.maximum(s_loc, 0.8 * s_I) * np.sqrt(nm / np.maximum(n, 1))
     Z = R / s_j
     # Self-calibrating threshold: noise is symmetric, so a carrier must stand higher than the deepest dip the same
     # spectrum shows below its baseline (real data have heavier tails than Gaussian; this keeps false alarms ~0).
@@ -520,6 +528,26 @@ def superscan(A, rate_bound):
                 gain_over_tracker_db=_f(float(snr_db(thr[band]) - snr) if band in thr and snr is not None else None, 2),
             )
         )
+    for b in out['bands']:  # one row per predicted downlink: chunks across TCA change drift too much to link
+        merged, by = [], {}
+        for c in b['drift'].get('candidates', []):
+            key = (c.get('match') or {}).get('name')
+            if key is None:
+                merged.append(c)
+            elif key in by:
+                m = by[key]
+                m['chunks'] += c['chunks']
+                m['first_look'], m['last_look'] = (
+                    min(m['first_look'], c['first_look']),
+                    max(m['last_look'], c['last_look']),
+                )
+                m['t_start_s'], m['t_end_s'] = min(m['t_start_s'], c['t_start_s']), max(m['t_end_s'], c['t_end_s'])
+                m.setdefault('drifts_hz_s', [m['drift_hz_s']]).append(c['drift_hz_s'])
+            else:
+                by[key] = c
+                merged.append(c)
+        b['drift']['candidates'] = merged
+        b['drift']['found'] = len(merged)
     out['stack'].sort(key=lambda x: (x['limit_db'] is None, x['limit_db'] or 0))
     return out
 
@@ -657,13 +685,13 @@ def page(A, res, pdf, out, tag, title_extra=''):
     for b in B:
         I, D = b['integrated'], b['drift']
         lim = (
-            f"{b['band']}: one look reaches {I.get('limit_look_snr_db')} dB SNR per bin, the integrated mean {I.get('limit_integrated_snr_db')} dB "
-            f"(+{I.get('processing_gain_db')} dB processing gain, no RF gain)"
+            f"{b['band'].split(' (')[0]}: one look {I.get('limit_look_snr_db')} dB SNR/bin → integrated {I.get('limit_integrated_snr_db')} dB "
+            f"(+{I.get('processing_gain_db')} dB, no RF gain)"
         )
         lim += (
-            f"; drift search {D.get('limit_snr_db')} dB over {D['chunk_looks']} looks ({D['drifts']} drifts)"
+            f" · drift {D.get('limit_snr_db')} dB ({D['chunk_looks']} looks, {D['drifts']} drifts)"
             if D.get('ran')
-            else f"; drift search not run: {D.get('reason')}"
+            else f" · drift search not run: {D.get('reason')}"
         )
         lines.append(lim)
     st = [x for x in res.get('stack', []) if x['limit_snr_db'] is not None]
@@ -671,7 +699,7 @@ def page(A, res, pdf, out, tag, title_extra=''):
         med = float(np.median([x['limit_snr_db'] for x in st]))
         best = st[0]
         lines.append(
-            f"Guided Doppler stack, {len(st)} downlinks of predicted passes: median limit {med:+.1f} dB SNR per bin (3-bin residual); "
+            f"Guided Doppler stack, {len(st)} downlinks of predicted passes: median limit {med:+.1f} dB SNR/bin (3-bin residual); "
             f"deepest {best['name']} {best['f_mhz']:.3f} MHz {best['limit_snr_db']:+.1f} dB over {best['looks']} looks; {T['stack_hits']} detected."
         )
     zl = [b['integrated']['threshold_z'] for b in B if b['integrated'].get('threshold_z')]
@@ -691,12 +719,12 @@ def page(A, res, pdf, out, tag, title_extra=''):
     )
     fig.text(
         0.06,
-        0.2,
-        '\n'.join(x for line in lines for x in textwrap.wrap(line, 175)),
-        fontsize=8.6,
+        0.215,
+        '\n'.join(x for line in lines for x in textwrap.wrap(line, 200)),
+        fontsize=8.2,
         va='top',
         color='#c9d4e6',
-        linespacing=1.4,
+        linespacing=1.35,
     )
     name = f'{tag}_p12_subnoise.png'
     fig.savefig(out / name, dpi=110)
