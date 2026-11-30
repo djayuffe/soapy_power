@@ -628,10 +628,32 @@ def page(A, res, pdf, out, tag, title_extra=''):
             'MHz (o integrated line: green RF-consistent, red spur/unverified · ▲ drift candidate, blue = matches a prediction)',
             fontsize=8,
         )
-    rows = []
+
+    def short(origin):
+        o = origin or ''
+        if o.startswith('RF-consistent'):
+            return 'RF, ' + o[o.find('all ') + 4 :].rstrip(')')
+        if o.startswith('LO spur candidate'):
+            return 'LO spur? ' + o[o.find('(') :][:20]
+        return {'single LO (unverified)': '1 LO, unverified', 'not resolved per LO': 'per-LO unresolved'}.get(o, o[:24])
+
+    drift_rows, line_rows = [], []
     for b in B:
+        for c in b['drift'].get('candidates', [])[:6]:
+            drift_rows.append(
+                [
+                    f"{c['f_mhz']:.5f}",
+                    f"drift {c['drift_hz_s']:+.1f} Hz/s" + ('' if c.get('sub_noise') else ' ·vis'),
+                    f"{c['snr_db']:+.1f}" if c.get('snr_db') is not None else '',
+                    f"{c['z']:.1f}",
+                    f"{c['z_per_look']:.1f}" if c.get('z_per_look') is not None else '',
+                    f"{c.get('t_start_s') or 0:.0f}–{c.get('t_end_s') or 0:.0f} s"
+                    + (f" ×{c['chunks']}" if c.get('chunks', 1) > 1 else ''),
+                    (c['match']['name'][:24] if c.get('match') else 'unmatched'),
+                ]
+            )
         for c in b['integrated']['candidates'][:6]:
-            rows.append(
+            line_rows.append(
                 [
                     f"{c['f_mhz']:.5f}",
                     'line',
@@ -640,21 +662,10 @@ def page(A, res, pdf, out, tag, title_extra=''):
                     f"{c['z_per_look']:.1f}" if c.get('z_per_look') is not None else '',
                     ('both halves' if c['persistent'] else 'one half')
                     + (' · skirt' if c.get('near_strong_line') else ''),
-                    c['origin'][:26],
+                    short(c.get('origin')),
                 ]
             )
-        for c in b['drift'].get('candidates', [])[:4]:
-            rows.append(
-                [
-                    f"{c['f_mhz']:.5f}",
-                    f"drift {c['drift_hz_s']:+.1f} Hz/s" + ('' if c.get('sub_noise') else ' ·vis'),
-                    f"{c['snr_db']:+.1f}" if c.get('snr_db') is not None else '',
-                    f"{c['z']:.1f}",
-                    f"{c['z_per_look']:.1f}" if c.get('z_per_look') is not None else '',
-                    f"{c.get('t_start_s') or 0:.0f}–{c.get('t_end_s') or 0:.0f} s",
-                    (c['match']['name'][:26] if c.get('match') else 'unmatched'),
-                ]
-            )
+    rows = drift_rows[:8] + line_rows[: 18 - min(len(drift_rows), 8)]  # drifting carriers first: the rarer find
     at = fig.add_axes([0.6, 0.38, 0.38, 0.48])
     at.axis('off')
     if rows:
@@ -714,8 +725,13 @@ def page(A, res, pdf, out, tag, title_extra=''):
     lines.append(
         ctl + f"{_n(T['integrated_lines'], 'integrated line')} ({T['integrated_lines_persistent']} in both halves, "
         f"{T['integrated_lines_rf']} seen from every LO), {_n(T['drift_candidates'], 'drift candidate')} "
-        f"({T['drift_sub_noise']} under the per-look threshold, the rest visible per look but missed by the tracker, ·vis; "
-        f"{T['drift_matched']} on a predicted Doppler curve). Candidates are PSD evidence only."
+        f"({T['drift_sub_noise']} under the per-look threshold"
+        + (
+            f", {T['drift_candidates'] - T['drift_sub_noise']} visible per look but missed by the tracker (·vis)"
+            if T['drift_candidates'] > T['drift_sub_noise']
+            else ''
+        )
+        + f"; {T['drift_matched']} on a predicted Doppler curve). Candidates are PSD evidence only."
     )
     fig.text(
         0.06,

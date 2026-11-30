@@ -301,6 +301,39 @@ Path(os.environ['REANALYSIS_SEEN']).write_text(json.dumps(sys.argv[1:]))
 
 
 @unittest.skipIf(os.name == 'nt' or shutil.which('bash') is None, 'POSIX bash scripts')
+def test_runner_signal_during_the_report_is_recorded_not_lost_to_sigpipe(tmp_path):
+    # The runner TERMs the whole process group. bash then reports the killed report process on stderr; the logger
+    # must still be alive for that, or bash dies of SIGPIPE (exit -13) before it records the result.
+    import signal, time
+    root=tmp_path/'repo';sessions=root/'sessions';venv=sessions/'.venv/bin';binpath=tmp_path/'bin'
+    for p in (venv,binpath,root/'tools'):p.mkdir(parents=True,exist_ok=True)
+    plutil=binpath/'plutil';plutil.write_text(FAKE_PLUTIL.format(python=sys.executable));plutil.chmod(0o755)
+    started=tmp_path/'started'
+    python=venv/'python';python.write_text('#!'+sys.executable+'\n'+'''import os,sys,time
+from pathlib import Path
+if sys.argv[1]=='-c':
+ sys.exit(0)
+Path(os.environ['REPORT_STARTED']).write_text('1')
+time.sleep(60)
+''');python.chmod(0o755)
+    (root/'tools/analyze_scan_set.py').write_text('# simulated long report\n')
+    name='superscan-20261130-151050';session=sessions/name;session.mkdir();(session/'captures.json').write_text('{"captures":[]}')
+    request=tmp_path/'request.plist';request.write_bytes(plistlib.dumps(dict(reanalyze=name)))
+    env=dict(os.environ,PATH=str(binpath)+':'+os.environ['PATH'],MODE='scan',INPUT='antenna',SPR_REPO=str(root),SPR_SESSIONS=str(sessions),
+             REQUEST_FILE=str(request),REPORT_STARTED=str(started))
+    proc=subprocess.Popen(['bash',str(RUNNER/'run_session.sh')],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
+    end=time.monotonic()+20
+    while not started.exists() and time.monotonic()<end:time.sleep(.05)
+    assert started.exists()
+    os.killpg(proc.pid,signal.SIGTERM)
+    out,_=proc.communicate(timeout=30)
+    assert proc.returncode==143,(proc.returncode,out)
+    result=(sessions/'last-run.env').read_text()
+    assert 'SESSION='+str(session) in result and 'RESULT=terminated;PHASE=report' in result
+    assert b'== stopped by a signal during report' in out              # the logger outlived the group signal
+
+
+@unittest.skipIf(os.name == 'nt' or shutil.which('bash') is None, 'POSIX bash scripts')
 def test_satdb_refresh_needs_no_receiver(tmp_path):
     import json
     root = tmp_path / 'repo'; sessions = tmp_path / 'sessions'; venv = sessions / '.venv/bin'; binpath = tmp_path / 'bin'

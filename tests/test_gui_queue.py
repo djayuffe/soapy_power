@@ -94,6 +94,21 @@ def test_schedule_arguments_are_typed_and_bounded():
             'failed',
             'Acquisition ended with exit 2',
         ),
+        (
+            {'state': 'finished', 'exit': -13, 'stop': 'cancelled', 'result': 'SESSION=/x/s;RESULT=terminated;PHASE=report;'},
+            'cancelled',
+            'accepted data kept, report incomplete (use Generate report)',
+        ),
+        (
+            {'state': 'finished', 'exit': 0, 'result': 'SESSION=/x/f;RESULT=done;GAIN_REQUESTED=60;GAIN_USED=48;'},
+            'ok',
+            'gain backed off from 60 to 48 dB after headroom rejections',
+        ),
+        (
+            {'state': 'finished', 'exit': 1, 'result': 'SESSION=/x/f;RESULT=partial: features-on;GAIN_REQUESTED=60;GAIN_USED=20;'},
+            'failed',
+            'Incomplete (features-on failed); gain backed off from 60 to 20 dB',
+        ),
         ({'state': 'expired', 'reason': 'started too late (90 s late, 60 s allowed)'}, 'expired', 'too late'),
         ({'state': 'interrupted', 'exit': None}, 'interrupted', 'Interrupted'),
         ({'state': 'rejected', 'reason': 'bad input'}, 'rejected', 'bad input'),

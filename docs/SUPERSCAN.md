@@ -266,6 +266,34 @@ elevation, range, range rate, mask, in scan, heard), `superscan_doppler_extremes
 elevation and range of known satellites over time locate the observer as well as the pass tables do:
 keep session reports private.
 
+## Below the noise floor
+
+One look detects a carrier only when it lifts a PSD bin by about five times the per-look scatter: about
+−4 dB SNR per bin for a 245-segment Welch estimate. Raising the RF gain does not move that limit, because the noise
+rises with the signal, and it costs headroom: the full-range survey's headroom rejections at 60 dB came from this.
+Integration does move it. Every superscan and hopscan report now runs three searches on the levelled residual
+(`tools/deep_search.py`, page `p12_subnoise.png`, `subnoise.csv`, `subnoise` in the summary JSON):
+
+| Search | What it finds | Guard against false alarms |
+|---|---|---|
+| Integrated lines | Steady carriers in the trimmed time-mean of every bin (top 10 % of looks dropped, so a burst cannot fake a carrier). The noise of the mean is measured locally: running MAD over ~200 kHz, scaled by the looks per bin. | Each half of the run must show the line (≥ 2 σ). The threshold is at least 5 σ and above the deepest dip the same spectrum shows below its baseline. Every line is checked from each LO that covers it: present from all LOs means RF-consistent, from some means LO spur candidate. |
+| Drift search | Carriers whose frequency moves linearly over 6–16 looks (≤ 240 s), drift within the LEO bound of the carrier. A blind de-Doppler search over every bin and trial drift. | Per-look contributions are capped at 5 σ, so one burst (APRS, ISM) cannot build a track. A hit must beat the largest drift-sum of the sign-flipped residual over the same trials. A non-drifting path through the same bins must stay below 60 % of it, which rejects FM voice and data on a fixed channel. Hits the tracker, a track's bandwidth or an event already explains are dropped. |
+| Guided-stack limits | For every predicted pass not heard, the weakest carrier the Doppler-corrected stack along its predicted curve would have detected. | z ≥ 7 over the other offsets, as in identification. |
+
+Each candidate gives its SNR per bin (negative means under the noise), z of the integration, and z per look. A
+z per look under 5 means no single sweep shows it. Drift candidates that a single look would show but the
+tracker missed are marked `·vis`; they are reported, not counted as below the floor. Drift candidates are
+matched to predicted Doppler curves.
+
+On the 2026-11-30 08:56 run (63 looks per hop), the integrated mean reached −9.7 to −13.6 dB SNR per bin
+against −3.4 to −4.2 dB for one look, a processing gain of 6–9 dB with no RF gain. The drift search reached
+−6.3 to −8.3 dB. It found KINEIS-2E's Doppler in looks at 3.3–3.8 σ, below the per-sweep threshold, with no orbit
+input. The guided stack reached −10.4 dB (median) to −14.8 dB.
+
+The drift search is skipped, with the reason recorded, when the revisit is too slow for a linear model: six looks
+must fit in 8 minutes, and the fastest LEO drift must stay under 48 bins per look. That excludes, for example,
+`sat-all` (≈ 6 min per look) and S-band at 2 MS/s. The integrated search always runs.
+
 ## Reports and publication
 
 All reports and references are published through `tools/report_bundle.py`:

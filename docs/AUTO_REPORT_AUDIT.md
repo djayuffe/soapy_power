@@ -105,6 +105,17 @@ levels rather than clipping to the first pass or a high percentile. Full-range
 reports also include bounded measured spur diagnostics, retaining both masked
 and estimated-bin exclusions without creating automatic notches.
 
+Full-range surveys back off the gain when the headroom check rejects features-on. Each step lowers the gain by
+6 dB, never below 20 dB, and the sweep is repeated; the rejected attempt's evidence and partial data are kept as
+`features-on-g<dB>.rejected.jsonl` and `rejected-iq-<stamp>-g<dB>`. features-off runs at the gain that passed,
+so the comparison stays at one gain. `fullrange-gain.json` and the job result (`GAIN_REQUESTED`, `GAIN_USED`)
+record the gain used. The GUI then shows *Completed; gain backed off from 60 to 48 dB after headroom rejections*.
+
+When the runner stops a job by signal, run_session.sh records `RESULT=terminated;PHASE=capture|report`. Its
+logger ignores the group signal, so bash's report of the killed child can no longer kill bash with SIGPIPE: the
+exit −13 with an empty result seen when a job was cancelled during report generation. The GUI shows *Cancelled
+while running; accepted data kept, report incomplete (use Generate report)* when the report was being built.
+
 Future full-range runner sessions snapshot cached SatNOGS/observer references before
 RX. A missing cache or observer records an explicit unavailable marker and does
 not prevent RF reception. Reports honor that marker without substituting another
