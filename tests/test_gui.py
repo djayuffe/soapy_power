@@ -44,6 +44,8 @@ def test_truthful_preview_and_stop(control):
     (folder/'captures.json').write_text(json.dumps(m));assert c.stop(folder.name)['state']=='stop_requested'
     assert c.stop(folder.name)['state']=='stop_requested'
     assert (folder/'stop-request.json').is_file()
+    stop=json.loads((folder/'stop-request.json').read_text())          # the supervisor records who asked
+    assert stop['action']=='stop' and stop['source']=='gui' and stop['requested_utc'].endswith('+00:00')
 
 @pytest.fixture
 def http(control):
@@ -79,6 +81,17 @@ def test_http_assets_actions_and_auth(http):
     assert c.queued[0][0]=='scan'
     with pytest.raises(urllib.error.HTTPError) as e:request(url+'/api/probe',{},headers)
     assert e.value.code==409 and len(c.queued)==1
+
+def test_abort_over_http_is_attributed_in_the_log(http,caplog):
+    import logging
+    c,folder,url=http
+    (folder/'captures.json').write_text(json.dumps({'status':'running','current_attempt':{'raw_file':'capture-001.jsonl'},'supports_stop_request':True}))
+    caplog.set_level(logging.INFO,logger='soapypower.gui')
+    headers={'Content-Type':'application/json','X-CSRF-Token':c.token,'User-Agent':'TestBrowser/1.0'}
+    assert json.load(request(url+'/api/abort',{'session':folder.name},headers))['state']=='stop_requested'
+    line=next(r.getMessage() for r in caplog.records if r.getMessage().startswith('action /api/abort'))
+    assert folder.name in line and 'stop_requested' in line and 'TestBrowser/1.0' in line
+    assert json.loads((folder/'stop-request.json').read_text())['source']=='gui'
 
 def test_report_containment(http,tmp_path):
     c,folder,url=http

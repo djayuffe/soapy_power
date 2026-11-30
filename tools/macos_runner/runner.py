@@ -286,7 +286,7 @@ def request_stop(sessions):
         return False
     try:
         with (folder / 'stop-request.json').open('x', encoding='utf-8') as stream:
-            json.dump(dict(version=1, action='stop', source='runner'), stream)
+            json.dump(dict(version=1, action='stop', source='runner', requested_utc=now()), stream)
     except FileExistsError:
         pass
     except OSError:

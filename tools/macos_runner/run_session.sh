@@ -603,8 +603,20 @@ RESULT=superscan_gain_unqualified"; exit 2
   echo "superscan supervisor exit=$RC seconds=$(( $(date +%s) - T0 )) requested=$SCAN_SECONDS manifest=$SESSION/captures.json" | tee -a "$SESSION/result.txt"
   # Each gain context has a separate capture/report. Never relabel mixed-gain raw data.
   report_set "$SESSION"
+  # Exit 130 after an honoured stop request (GUI Abort, queue cancel, runner limit) is a requested stop with the
+  # accepted data kept, not a failed acquisition: report it as stopped, with who asked and how much was kept.
+  STOPPED=""
+  [ "$RC" = 130 ] && STOPPED=$("$PY" "$REPO/tools/superscan_run.py" --stop-summary "$SESSION" 2>/dev/null)
+  if [ -n "$STOPPED" ]; then
+    echo "superscan stopped on request: $STOPPED" | tee -a "$SESSION/result.txt"
+    finish "SESSION=$SESSION
+RESULT=superscan_stopped;$STOPPED;REPORT=$ARC"
+    [ "$ARC" = 0 ] || exit 1
+    exit 0
+  fi
+  RNAME="superscan_exit_$RC"; [ "$RC" = 130 ] && RNAME=superscan_interrupted   # a signal, not a stop request
   finish "SESSION=$SESSION
-RESULT=superscan_exit_$RC;REPORT=$ARC"
+RESULT=$RNAME;REPORT=$ARC"
   [ "$RC" = 0 ] || exit "$RC"
   [ "$ARC" = 0 ] || exit 1
   exit 0

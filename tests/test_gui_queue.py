@@ -75,6 +75,25 @@ def test_schedule_arguments_are_typed_and_bounded():
             'cancelled',
             'data and report kept',
         ),
+        (
+            {
+                'state': 'finished',
+                'exit': 0,
+                'result': 'SESSION=/x/s;RESULT=superscan_stopped;BY=gui;AT=2026-11-30T13:49:31.912+00:00;KEPT_S=1365;REQ_S=1800;REPORT=0;',
+            },
+            'cancelled',
+            'Aborted from the GUI at 13:49:31 UTC after 22.8 of 30 min; accepted data kept; report ready',
+        ),
+        (  # runs recorded before the fix: exit 130 is the supervisor's honoured stop, not a failure
+            {'state': 'finished', 'exit': 130, 'result': 'SESSION=/x/s;RESULT=superscan_exit_130;REPORT=0;'},
+            'cancelled',
+            'Stopped on request; accepted data kept; report ready',
+        ),
+        (
+            {'state': 'finished', 'exit': 2, 'result': 'SESSION=/x/s;RESULT=superscan_exit_2;REPORT=0;'},
+            'failed',
+            'Acquisition ended with exit 2',
+        ),
         ({'state': 'expired', 'reason': 'started too late (90 s late, 60 s allowed)'}, 'expired', 'too late'),
         ({'state': 'interrupted', 'exit': None}, 'interrupted', 'Interrupted'),
         ({'state': 'rejected', 'reason': 'bad input'}, 'rejected', 'bad input'),
