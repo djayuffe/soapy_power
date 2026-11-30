@@ -106,6 +106,16 @@ class DriftSearchTests(unittest.TestCase):
         self.assertFalse(slow['ran'])
         self.assertIn('too slow', slow['reason'])
 
+    def test_a_strong_burst_does_not_become_a_drifting_carrier(self):
+        import deep_search as ds
+        rows, bins = 40, 2500
+        L = residual(rows, bins, seed=31)
+        carrier(L, [17], lambda r: 900.0, 10 ** (25 / 10), width=3.0)   # one APRS-like burst, +25 dB in a single look
+        B = 10 * np.log10(L)
+        f = 144.8e6 + np.arange(bins) * STEP
+        r = ds.drift_search(B, f, STEP, 28.6, 144.8e6 * 7.6e3 ** 2 / (299792458.0 * 300e3))
+        self.assertEqual(r['found'], 0, r['candidates'][:3])
+
     def test_stack_limit(self):
         import deep_search as ds
         ex, snr = ds.stack_limit(dict(base_lin=1.0, spread_lin=0.01), 7.0)

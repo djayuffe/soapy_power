@@ -32,6 +32,8 @@ CHUNK_S = 240.0  # time over which a drift is assumed linear
 MAX_ROWS = 16  # looks per drift chunk (more gains little against Doppler curvature)
 MIN_ROWS = 6
 MAX_DRIFT_BINS = 48  # bins per look; beyond this the revisit is too slow for a linear search
+Z_CLIP = 5.0  # per-look contribution cap: one strong burst cannot make a drifting carrier out of noise
+Z_LOOK = 5.0  # a single look shows a carrier from here on (the per-sweep searches' own threshold)
 BASE_BINS = 101  # running-median baseline of the mean spectrum
 
 
@@ -213,7 +215,8 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
     s_r = np.where(np.isfinite(s_r) & (s_r > 0), s_r, np.nan)
     W = (L / s_r[:, None]).astype(np.float32)
     F = np.isfinite(W)
-    W = np.where(F, W, 0).astype(np.float32)
+    Wraw = np.where(F, W, 0).astype(np.float32)
+    W = np.clip(Wraw, -Z_CLIP, Z_CLIP)  # symmetric, so the sign-flipped control stays a fair copy of the noise
     F = F.astype(np.float32)
     drifts = np.arange(-math.ceil(dmax * K) / K, math.ceil(dmax * K) / K + 1e-9, 1.0 / K)
     starts = list(range(0, rows - K + 1, max(1, K // 2)))
@@ -292,7 +295,7 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
         bins_ = np.array([p[1] for p in pts], float)
         slope, icpt = np.polyfit(rows_, bins_, 1) if np.ptp(rows_) > 0 else (g[0]['d'], bins_[0])
         best = max(g, key=lambda h: h['z'])
-        vals = np.array([W[r, k] for r, k in pts if F[r, k]])
+        vals = np.array([Wraw[r, k] for r, k in pts if F[r, k]])
         lin = np.array([L[r, k] for r, k in pts if np.isfinite(L[r, k])])
         mean_lin = float(np.mean(lin)) if lin.size else float('nan')
         first = int(rows_.min())
@@ -305,6 +308,7 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
                 drift_hz_s=float(slope * step / period_s),
                 z=float(best['z']),
                 z_per_look=float(np.mean(vals)) if vals.size else None,
+                sub_noise=bool(vals.size and np.mean(vals) < Z_LOOK),
                 snr_db=float(10 * math.log10(mean_lin)) if mean_lin > 0 else None,
                 chunks=len(g),
             )
@@ -460,7 +464,12 @@ def superscan(A, rate_bound):
         for c in out['bands'][-1]['integrated']['candidates']:
             c.pop('j', None)
     thr = {Bd['band']['name']: Bd['thr'] for Bd in A['bands']}
+    seen = set()
     for r in (A.get('id') or {}).get('stacked', []):
+        key = (r['norad'], round(r['f_mhz'], 4))
+        if key in seen:  # the same downlink listed twice in the transmitter database
+            continue
+        seen.add(key)
         ex, snr = stack_limit(r, sid.STACK_Z)
         band = next(
             (b['band']['name'] for b in A['bands'] if b['band']['lo_hz'] <= r['f_mhz'] * 1e6 <= b['band']['hi_hz']),
@@ -501,6 +510,7 @@ def totals(res):
         integrated_lines_persistent=sum(c['persistent'] for c in lines),
         integrated_lines_rf=sum(c.get('origin', '').startswith('RF') for c in lines),
         drift_candidates=len(drifts),
+        drift_sub_noise=sum(bool(c.get('sub_noise')) for c in drifts),
         drift_matched=sum(bool(c.get('match')) for c in drifts),
         control_dips=sum(b['integrated'].get('control_dips', 0) for b in B),
         control_drift_hits=sum(b['drift'].get('control_hits', 0) for b in B),
@@ -579,7 +589,7 @@ def page(A, res, pdf, out, tag, title_extra=''):
             rows.append(
                 [
                     f"{c['f_mhz']:.5f}",
-                    f"drift {c['drift_hz_s']:+.1f} Hz/s",
+                    f"drift {c['drift_hz_s']:+.1f} Hz/s" + ('' if c.get('sub_noise') else ' ·vis'),
                     f"{c['snr_db']:+.1f}" if c.get('snr_db') is not None else '',
                     f"{c['z']:.1f}",
                     f"{c['z_per_look']:.1f}" if c.get('z_per_look') is not None else '',
@@ -646,7 +656,8 @@ def page(A, res, pdf, out, tag, title_extra=''):
     lines.append(
         ctl + f"{_n(T['integrated_lines'], 'integrated line')} ({T['integrated_lines_persistent']} in both halves, "
         f"{T['integrated_lines_rf']} seen from every LO), {_n(T['drift_candidates'], 'drift candidate')} "
-        f"({T['drift_matched']} on a predicted Doppler curve). Candidates are PSD evidence only."
+        f"({T['drift_sub_noise']} under the per-look threshold, the rest visible per look but missed by the tracker, ·vis; "
+        f"{T['drift_matched']} on a predicted Doppler curve). Candidates are PSD evidence only."
     )
     fig.text(
         0.06,
