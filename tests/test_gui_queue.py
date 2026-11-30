@@ -109,6 +109,12 @@ def test_schedule_arguments_are_typed_and_bounded():
             'failed',
             'Incomplete (features-on failed); gain backed off from 60 to 20 dB',
         ),
+        (
+            {'state': 'finished', 'exit': 2, 'result': 'SESSION=/x/expert-1;RESULT=expert_failed;REASON=incomplete measurement: partial_deadline;'},
+            'failed',
+            'Workbench capture failed: incomplete measurement: partial_deadline (the time limit cut the last record; the records before it are kept',
+        ),
+        ({'state': 'finished', 'exit': 0, 'result': 'SESSION=/x/expert-1;RESULT=expert_finished;'}, 'ok', 'Workbench job finished'),
         ({'state': 'expired', 'reason': 'started too late (90 s late, 60 s allowed)'}, 'expired', 'too late'),
         ({'state': 'interrupted', 'exit': None}, 'interrupted', 'Interrupted'),
         ({'state': 'rejected', 'reason': 'bad input'}, 'rejected', 'bad input'),
@@ -220,3 +226,43 @@ def test_cancel_through_queue_script(tmp_path):
         timeout=20,
     )
     assert listing.returncode == 0 and 'scan-1 cancelled' in listing.stdout
+
+
+def test_an_older_workbench_failure_is_explained_from_its_own_log(tmp_path):
+    # expert-20261130-191152: the runner result said only 'expert failed'; the reason was in the job's log
+    folder = tmp_path / 'expert-20261130-191152-9880b0d7'
+    folder.mkdir()
+    (folder / 'job.log').write_text('usage: soapy_power ...\n   [--receiver-profile RECEIVER_PROFILE]\n'
+                                    'soapy_power: error: Measurement failed: incomplete measurement: partial_deadline\n')
+    (folder / 'job.json').write_text(json.dumps(dict(state='failed', exit=2)))
+    (tmp_path / 'status').mkdir()
+    (tmp_path / 'status' / (folder.name + '.json')).write_text(json.dumps(dict(
+        id=folder.name, state='finished', exit=2, result='SESSION={};RESULT=expert_failed;'.format(folder))))
+    job = gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()[0]
+    assert job['outcome'] == 'failed' and job['session'] == folder.name
+    assert job['message'].startswith('Workbench capture failed: incomplete measurement: partial_deadline (the time limit')
+    from soapypower import gui_jobs
+    assert gui_jobs.failure_reason(folder) == 'incomplete measurement: partial_deadline'
+    (folder / 'job.log').write_text('x=1; y\nsoapy_power: error: Measurement failed: a=b; c\n')
+    assert gui_jobs.failure_reason(folder) == 'a:b, c'                     # cannot break the runner's result fields
+    assert gui_jobs.failure_reason(tmp_path / 'missing') is None
+
+
+def test_dismissed_job_alerts_survive_a_reload():
+    node = shutil.which('node')
+    script = (ROOT / 'soapypower/web/app.js').read_text(encoding='utf-8')
+    assert 'dismissed: loadDismissed()' in script and "localStorage.setItem('soapyDismissedJobs'" in script
+    if node is None:
+        pytest.skip('node is not installed')
+    start = script.index('function loadDismissed()')
+    body = script[start:script.index('\n}\n', start) + 3]
+    probe = (
+        'let store = {soapyDismissedJobs: JSON.stringify(["expert-1", 7, "scan-2"])};'
+        'globalThis.localStorage = {getItem: k => store[k] ?? null};'
+        + body + 'console.log(JSON.stringify([...loadDismissed()]));'
+        'globalThis.localStorage = {getItem: () => { throw new Error("blocked"); }};'
+        'console.log(JSON.stringify([...loadDismissed()]));'
+    )
+    out = subprocess.run([node, '-e', probe], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ['["expert-1","scan-2"]', '[]']

@@ -2,12 +2,18 @@
 
 const $ = id => document.getElementById(id);
 let token = document.querySelector('meta[name="csrf-token"]').content;
+function loadDismissed() {
+  try {
+    const ids = JSON.parse(localStorage.getItem('soapyDismissedJobs') || '[]');
+    return new Set(Array.isArray(ids) ? ids.filter(x => typeof x === 'string').slice(-100) : []);
+  } catch { return new Set(); }  // private browsing or blocked storage: dismissals last for this page only
+}
 const model = {
   state: null, selected: null, detail: null, epoch: 0,
   connected: false, lastState: 0, lastDetail: 0, polling: false,
   timer: null, failures: 0, action: null, awaiting: null, awaitingJob: null, confirmation: null,
   detailController: null, toastTimer: null, drawPending: false, tableSignature: null, pendingLocal: null, chartSignature: null,
-  jobSignature: null, dismissed: new Set()
+  jobSignature: null, dismissed: loadDismissed()
 };
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const format = (value, digits = 1) => finite(value)
@@ -300,6 +306,8 @@ function confirmCancel(row) {
 $('job-alert-close').onclick = () => {
   const failed = (model.state?.jobs || []).find(j => FAILED.includes(j.outcome));
   if (failed) model.dismissed.add(failed.id);
+  // Kept across reloads: a dismissed failure must not come back every time the page loads.
+  try { localStorage.setItem('soapyDismissedJobs', JSON.stringify([...model.dismissed].slice(-100))); } catch { /* storage off */ }
   $('job-alert').hidden = true;
 };
 
