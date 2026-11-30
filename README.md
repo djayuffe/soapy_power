@@ -41,6 +41,8 @@ Open **http://127.0.0.1:8765**. The server binds only to loopback; `--port` sele
 
 The workspace provides scan configuration, receiver probing, latest spectrum and sampled IF waterfall, headroom/temperature/LO-lock/continuity evidence, session history, report links and queued reanalysis. Defaults are starting points, not universal optimum settings. Select the input that actually matches the connected antenna or termination.
 
+Superscan reports include a Doppler post-analysis per candidate (transmitter offset, oscillator drift and TLE timing fitted on SGP4 geometry, full az/el trace from AOS to LOS, observed vs predicted extremes) and an extreme-Doppler page that tells which passes a plan can follow; see [Doppler post-analysis](docs/SUPERSCAN.md#doppler-post-analysis).
+
 The scan dialog offers eight satellite band presets plus custom bands, range hop scans anywhere in 70–6000 MHz, 2/4/8 MS/s, LO dither, dwell per hop, gain 0–76 dB or automatic, and runs of 30 s to 4 h. A live plan preview shows hops, revisit time, LO coverage, raw data and free disk before anything is queued, and refuses scans the disk cannot hold. GeoQFH can hand a selected pass to the dialog. See [scan options](docs/GUI.md#scan-options-and-the-plan-preview) and [band presets](docs/SUPERSCAN.md#band-presets).
 
 ### Scan controls

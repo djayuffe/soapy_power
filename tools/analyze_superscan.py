@@ -15,8 +15,13 @@ falls with time, the shift and rate are inside LEO bounds for its carrier, and t
 a constant. That is a signature, not an identification: no orbit data is used.
 Plan and coverage: per band the planned LO views (exact intervals from bands.json), the hops recorded, the
 measured revisit, the share of the band with data, and the duty cycle above the detection threshold.
+Doppler post-analysis (tools/doppler_post.py): every Doppler-consistent candidate gets SGP4 geometry at each point,
+a fit of transmitter offset, oscillator drift and TLE timing, its full az/el trace (AOS to LOS), extra points along
+the fitted prediction near TCA, observed vs predicted extremes and level against slant range; every predicted pass
+gets its extreme Doppler (shift, rate, smear per dwell, step per look) and a verdict on whether the plan can follow it.
 Outputs (prefix <tag>_): analysis.pdf, summary.json, tracks.csv, lines.csv, events.csv, waterfall_<band>.png,
-doppler.png, p2_plan.png, plan.csv, waterfall_<band>.html (interactive, full resolution, tracks overlaid)."""
+doppler.png, p2_plan.png, plan.csv, p10_doppler_post.png, p10_doppler_<n>.png, p11_extreme_doppler.png,
+doppler_trace.csv, pass_azel.csv, doppler_extremes.csv, waterfall_<band>.html (interactive, tracks overlaid)."""
 import collections, csv, datetime, json, math, sys, textwrap, warnings
 from pathlib import Path
 import numpy as np
@@ -26,6 +31,7 @@ from waterfall_geometry import dwell_mesh, nan_gaps_expected
 import analyze_hopscan as ah                      # noqa: E402  style + Agg backend
 import hopscan_waterfall as hw                    # noqa: E402  viewer template, quantiser, colormaps
 import superscan_id as sid                       # noqa: E402  identification (SatNOGS + SGP4) and signal format
+import doppler_post as dp                         # noqa: E402  Doppler post-analysis, az/el traces, extreme Doppler
 from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
 import matplotlib.pyplot as plt                   # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages   # noqa: E402
@@ -442,6 +448,7 @@ def analyse(path, bands_cfg):
         trs = []
         for tr in refine_wide(track(S, thr, dsig), S, sig, step, t_ref):
             c = classify(tr, step, t_ref); c['hop'] = int(S['hop'][int(np.median(tr['i']))]); c['points'] = (np.array(tr['t']) - t_ref, np.array(tr['f']))
+            c['levels'] = np.array(tr['p'], float)
             c['band'] = bd['name']; c['centroid'] = bool(tr.get('centroid')); c['bw_hz'] = tr.get('bw_hz'); trs.append(c)
         trs = common_mode(trs)
         moving = [(min(t['points'][1]), max(t['points'][1])) for t in trs if t['kind'] != 'stable']
@@ -874,6 +881,12 @@ def _generate(output_override=None):
         qpath = qpath or (str(src.parent.parent/'qth.json') if (src.parent.parent/'qth.json').exists() else None)
         dbdir = dbdir or (str(src.parent.parent/'satdb') if (src.parent.parent/'satdb').exists() else None)
     sid.identify(A, dbdir, qpath)
+    try:
+        dpost = dp.run(A)
+    except Exception as error:                    # the post-analysis must never cost the report
+        import traceback
+        traceback.print_exc()
+        dpost = A['doppler_post'] = dict(available=False, reason=f'post-analysis failed: {type(error).__name__}: {error}', candidates=[], extremes=[], fast_tracks=[])
     gcp = src.parent / 'gaincal.json'
     if gcp.exists():
         A['gaincal'] = json.loads(gcp.read_text()); A['gaincal_png'] = str(src.parent / 'gaincal.png')
@@ -884,11 +897,12 @@ def _generate(output_override=None):
                             events=sum(len(Bd['events']) for Bd in A['bands']), wideband=sum(len(Bd['wideband']) for Bd in A['bands']),
                             bands=[dict(name=Bd['band']['name'], lo_hz=Bd['band']['lo_hz'], hi_hz=Bd['band']['hi_hz'], sigma_db=Bd['sig'], detect_threshold_db=Bd['thr'],
                                         hops=[float(A['centers'][h]) for h in Bd['S']['hops']], lines=Bd['lines'][:40], events=Bd['events'], wideband=Bd['wideband'],
-                                        tracks=[{k: v for k, v in t.items() if k != 'points'} for t in Bd['tracks'] if t['kind'] != 'stable' or 'id' in t]) for Bd in A['bands']],
+                                        tracks=[{k: v for k, v in t.items() if k not in ('points', 'levels')} for t in Bd['tracks'] if t['kind'] != 'stable' or 'id' in t]) for Bd in A['bands']],
                             identification=dict({k: v for k, v in A['id'].items() if k not in ('passes', 'not_heard')},
                                                 not_heard=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('not_heard', [])]),
                             gain_selection=dict(used=A['info'].get('gain'), calibration={k: v for k, v in (A.get('gaincal') or {}).items() if k != 'rows'} or None),
                             passes=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('passes', [])])
+    s['doppler_post'] = dp.public(dpost)
     A['plan'] = plan_coverage(A)
     s['plan'] = {k: v for k, v in A['plan'].items() if k != 'bands'}
     s['plan']['bands'] = [{k: v for k, v in r.items() if k not in ('duty', 'profile')} for r in A['plan']['bands']]
@@ -899,7 +913,11 @@ def _generate(output_override=None):
     for Bd in A['bands']:
         fig, _ = band_figure(A, Bd, out, tag); pdf.savefig(fig); plt.close(fig)
     fig = doppler_figure(A, out, tag); fig.savefig(out / f'{tag}_doppler.png', dpi=130); pdf.savefig(fig); plt.close(fig)
-    id_pages(A, pdf, out, tag); timing_page(A, pdf, out, tag); pdf.close()
+    id_pages(A, pdf, out, tag)
+    s['doppler_post']['pages'] = dp.pages(A, dpost, pdf, out, tag)
+    timing_page(A, pdf, out, tag); pdf.close()
+    if dpost.get('available'):
+        dp.write_csvs(A, dpost, out, tag)
     views = [viewer(A, Bd, out, tag) for Bd in A['bands']]
     (out / f'{tag}_summary.json').write_text(json.dumps(s, indent=1, default=float))
     with open(out / f'{tag}_tracks.csv', 'w', newline='') as fh:

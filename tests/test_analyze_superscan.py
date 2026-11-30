@@ -227,3 +227,121 @@ class IdentificationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_SGP4, 'needs sgp4')
+class DopplerPostUnitTests(unittest.TestCase):
+    """Fit and extreme-Doppler logic on SGP4 geometry, without a recording."""
+    QTH = IdentificationTests.QTH if 'IdentificationTests' in globals() else dict(lat_deg=63.3, lon_deg=10.3, alt_m=50)
+
+    def setUp(self):
+        import satdb as sd
+        self.sd = sd
+        self.epoch = datetime.datetime(2026, 11, 22, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+        self.l1, self.l2 = _tle(99001, self.epoch, 97.5, 40.0, 15.2)
+        t = np.arange(self.epoch, self.epoch + 86400, 10.0); el = sd.topo(self.l1, self.l2, t, self.QTH)[0]
+        self.tmax = float(t[int(np.nanargmax(np.where(el < 75, el, -90)))])
+
+    def test_full_pass_has_aos_tca_los_and_a_timing_error_is_recovered_jointly_with_offset_and_drift(self):
+        import doppler_post as dp
+        fp = dp.full_pass(dict(l1=self.l1, l2=self.l2), self.QTH, self.tmax)
+        self.assertIsNotNone(fp)
+        self.assertLess(fp['t'][0], fp['tca']['t']); self.assertLess(fp['tca']['t'], fp['t'][-1])
+        self.assertTrue(fp['tca_inside']); self.assertAlmostEqual(fp["tca"]["t"], self.tmax, delta=60)
+        self.assertGreater(fp['max_el'], 60); self.assertLessEqual(abs(fp['aos']['el']), 0.5); self.assertLessEqual(abs(fp['los']['el']), 0.5)
+        f_ref, tau, off, drift = 437.2e6, 7.5, 1200.0, 2.0
+        t = np.arange(fp['tca']['t'] - 200, fp['tca']['t'] + 200, 3.7)
+        t_mid = float(np.median(t))
+        rng = np.random.default_rng(1)
+        f = f_ref * (1 - np.interp(t + tau, fp['t'], fp['rr']) / self.sd.C) + off + drift * (t - t_mid) + rng.normal(0, 30, len(t))
+        fit = dp._fit_time_shift(t, f, fp, f_ref, 244.14, t_mid)
+        self.assertTrue(fit['constrained'], fit)
+        self.assertAlmostEqual(fit['dt_s'], tau, delta=0.5)
+        self.assertAlmostEqual(fit['offset_hz'], off, delta=40)
+        self.assertAlmostEqual(fit['drift_hz_s'], drift, delta=0.15)
+        self.assertLess(fit['rms_hz'], 45)
+        early = t < fp['tca']['t'] - 150                  # far from TCA the Doppler is almost linear: dt trades against the offset
+        flat = dp._fit_time_shift(t[early][:5], f[early][:5], fp, f_ref, 244.14, t_mid)
+        self.assertFalse(flat['constrained'], flat)
+
+    def test_extreme_doppler_flags_s_band_passes_a_slow_plan_cannot_follow(self):
+        import doppler_post as dp
+        sweep = 244.0                                        # sat-s at 2 MS/s with dither: one look every four minutes
+        A = dict(t_ref=self.tmax - 300, info=dict(step_hz=244.14), id=dict(passes=[]),
+                 timing=dict(sweep_period_s=sweep, dwell_s=0.5, span_s=600.0),
+                 _orbit=dict(qth=self.QTH, tles={99001: dict(l1=self.l1, l2=self.l2, norad=99001, name='T')},
+                             preds=[dict(norad=99001, name='T', sat_status='alive', t_max_el=self.tmax,
+                                         transmitters=[dict(f_hz=2245e6, alive=True, status='active', mode='BPSK'),
+                                                       dict(f_hz=137.5e6, alive=True, status='active', mode='APT')])]))
+        rows = {round(r['f_mhz']): r for r in dp.extremes(A)}
+        s = rows[2245]
+        self.assertIn('exceeds the tracker gate', s['verdict']); self.assertIn('steep part sampled', s['verdict']); self.assertIn('smeared', s['verdict'])
+        self.assertGreater(s['scanned_max_rate_hz_s'], 300); self.assertGreater(s['step_per_look_khz'], 50)
+        self.assertAlmostEqual(s['scanned_max_rate_hz_s'] / rows[138]['scanned_max_rate_hz_s'], 2245 / 137.5, delta=0.2)
+        A['timing']['sweep_period_s'] = 1.0                   # the same passes with a 1 s revisit (even 3 s is too slow at 2.2 GHz overhead)
+        rows = {round(r['f_mhz']): r for r in dp.extremes(A)}
+        self.assertEqual(rows[138]['verdict'], 'trackable')
+        self.assertNotIn('gate', rows[2245]['verdict'])
+        self.assertIn(99001, A['_orbit']['full_passes'])
+
+
+@unittest.skipUnless(HAVE and HAVE_SGP4, 'needs matplotlib, scipy, sgp4 and POSIX')
+class DopplerPostReportTests(unittest.TestCase):
+    run_tool = SuperscanTests.run_tool
+    QTH = IdentificationTests.QTH
+
+    def test_pass_gets_geometry_fit_azel_trace_and_extremes_in_the_report(self):
+        import csv
+        import satdb as sd
+        epoch = datetime.datetime(2026, 11, 22, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+        l1, l2 = _tle(99001, epoch, 97.5, 40.0, 15.2)
+        t = np.arange(epoch, epoch + 86400, 10.0); el = sd.topo(l1, l2, t, self.QTH)[0]
+        tmax = float(t[int(np.nanargmax(np.where(el < 75, el, -90)))]); t_start = tmax - 240
+        tt = np.arange(t_start - 300, t_start + 900, 0.5); rr = sd.topo(l1, l2, tt, self.QTH)[3]
+        tau, drift = 6.0, 1.5                                 # satellite 6 s ahead of its TLE, 1.5 Hz/s oscillator drift
+        # synth() evaluates f at the record start; the analysis times a record at its dwell midpoint (+0.25 s)
+        f_rx = lambda x: 437.2e6 * (1 - np.interp(x + t_start + tau, tt, rr) / sd.C) + 1500.0 + drift * (x - 200)
+        d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__('shutil').rmtree(d))
+        db = Path(d) / 'satdb'; db.mkdir()
+        (db / 'tle.json').write_text(json.dumps([dict(name='TESTSAT-1', norad=99001, l1=l1, l2=l2)]))
+        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99001, downlink_low=437.2e6, mode='CW', baud=None, alive=True, status='active', description='beacon')]))
+        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99001, name='TESTSAT-1', status='alive')]))
+        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)))
+        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH))
+        out, s = self.run_tool([(f_rx, 14, lambda x: True)], sweeps=120, t_start=t_start, extra=['--qth', str(Path(d) / 'qth.json'), '--satdb', str(db)])
+        P = s['doppler_post']
+        self.assertTrue(P['available'], P)
+        c = next(c for c in P['candidates'] if c['norad'] == 99001)
+        F = c['fit']
+        self.assertTrue(F['time_offset']['constrained'], F)
+        self.assertAlmostEqual(F['time_offset']['dt_s'], tau - 0.25, delta=0.5)
+        self.assertAlmostEqual(F['drift_hz_s'], drift, delta=0.1)
+        self.assertLess(F['rms_hz'], 60)
+        self.assertGreater(F['rms_without_timing_hz'], 3 * F['rms_hz'])
+        self.assertAlmostEqual(F['time_offset']['along_track_km'], F['time_offset']['dt_s'] * c['pass']['orbital_speed_kms'], delta=0.05)
+        self.assertTrue(c['pass']['tca_inside'] and c['pass']['max_el_deg'] > 60)
+        self.assertEqual(c['measured']['below_mask_points'], 0)
+        X = c['extremes']['detected']
+        self.assertAlmostEqual(X['max_rate_hz_s'], X['predicted_rate_there_hz_s'], delta=8)
+        self.assertGreater(c['extremes']['pass_max_doppler_hz'], 9e3)
+        self.assertLess(abs(c['level_vs_range']['slope']), 0.2)          # constant synthetic amplitude: no range dependence
+        self.assertTrue(any(r['norad'] == 99001 and r['verdict'] == 'trackable' for r in P['extremes']), P['extremes'])
+        for name in ('t_p10_doppler_post.png', 't_p10_doppler_1.png', 't_p11_extreme_doppler.png', 't_doppler_trace.csv', 't_pass_azel.csv', 't_doppler_extremes.csv'):
+            self.assertTrue((out / name).exists(), name)
+        trace = list(csv.DictReader((out / 't_doppler_trace.csv').open()))
+        self.assertEqual(len([r for r in trace if r['source'] == 'detected']), F['points'])
+        self.assertLess(np.median([abs(float(r['residual_hz'])) for r in trace]), 60)
+        azel = [r for r in csv.DictReader((out / 't_pass_azel.csv').open()) if r['norad'] == '99001']
+        self.assertEqual(azel[0]['step_s'], '1')
+        el_ = np.array([float(r['el_deg']) for r in azel])
+        self.assertLessEqual(abs(el_[0]), 0.5); self.assertLessEqual(abs(el_[-1]), 0.5); self.assertGreater(el_.max(), 60)   # AOS to LOS
+        self.assertTrue({'0', '1'} <= {r['in_scan'] for r in azel})
+        self.assertNotIn('lat', (out / 't_pass_azel.csv').read_text().splitlines()[0])            # observer position never written
+
+
+class DopplerPageOrderTests(unittest.TestCase):
+    def test_overview_then_candidates_in_number_order_then_extremes(self):
+        import analyze_scan_set as ss
+        names = ['s_p10_doppler_2.png', 's_p11_extreme_doppler.png', 's_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_10.png']
+        self.assertEqual([p.name for p in sorted(map(Path, names), key=ss.doppler_page_order)],
+                         ['s_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_2.png', 's_p10_doppler_10.png', 's_p11_extreme_doppler.png'])
