@@ -405,6 +405,25 @@ def control(sessions, ident, action):
     return dict(id=ident, requested=action)
 
 
+def failure_reason(folder, limit=65536):
+    """The measurement's own error line from the end of job.log ('incomplete measurement: partial_deadline'), or None.
+    Field separators of the runner result (';', '=') and control characters are replaced."""
+    try:
+        with (Path(folder) / 'job.log').open('rb') as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - limit))
+            text = stream.read().decode('utf-8', 'replace')
+    except OSError:
+        return None
+    for line in reversed(text.splitlines()):
+        m = re.search(r'Measurement failed: (.+)$', line) or re.search(
+            r'(?:soapy_power|Error): (?:error: )?(.+)$', line
+        )
+        if m:
+            return re.sub(r'[^\x20-\x7e]', '?', m.group(1)).replace(';', ',').replace('=', ':').strip()[:300] or None
+    return None
+
+
 def _signal_tree(child, sig):
     """Signal the child's process group (POSIX start_new_session); Windows has no groups: the child itself."""
     try:
@@ -627,11 +646,19 @@ def _worker(repo, sessions, request):
     finally:
         if child is not None:
             _stop(child)
+        if state.get('state') == 'failed' and not state.get('error'):
+            state['error'] = failure_reason(folder)  # say why, not just 'expert failed'
         state['finished_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         publish(folder / 'job.json', state)
         publish(Path(sessions) / 'expert-last.json', dict(id=ident, state=state['state']))
+        reason = re.sub(r'[^\x20-\x7e]', '?', str(state.get('error') or '')).replace(';', ',').replace('=', ':')[:300]
         (Path(sessions) / 'last-run.env').write_text(
-            'SESSION=' + str(folder) + '\nRESULT=expert_' + state['state'] + '\n'
+            'SESSION='
+            + str(folder)
+            + '\nRESULT=expert_'
+            + state['state']
+            + '\n'
+            + ('REASON=' + reason + '\n' if reason else '')
         )
         for sig, handler in previous.items():
             signal.signal(sig, handler)

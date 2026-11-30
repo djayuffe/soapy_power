@@ -411,6 +411,21 @@ def stop_text(fields):
     return who + at + span + '; accepted data kept' + tail
 
 
+FAILURE_HINTS = (
+    (
+        'partial_deadline',
+        ' (the time limit cut the last record; the records before it are kept and analysed — timed workbench '
+        'captures now finish the record in flight)',
+    ),
+    ('headroom rejected', ' (the signal came too close to full scale: lower the gain or use auto)'),
+    ('read failed or timed out', ' (USB read timeout: check the cable and hub, then retry)'),
+)
+
+
+def failure_hint(reason):
+    return next((hint for key, hint in FAILURE_HINTS if key in reason), '')
+
+
 def job_summary(job):
     """(outcome, message) for a runner status: ok | failed | running | cancelled | expired | interrupted | rejected."""
     state = job.get('state')
@@ -428,9 +443,8 @@ def job_summary(job):
         return (state if state in default else 'failed'), str(job.get('reason') or default.get(state, 'Unknown state'))
     code = job.get('exit')
     if job.get('stop') == 'cancelled':
-        if (
-            result == 'terminated'
-        ):  # the graceful stop did not apply (e.g. the report was being built): say what is left
+        # the graceful stop did not apply (e.g. the report was being built): say what is left
+        if result == 'terminated':
             return 'cancelled', 'Cancelled while running' + (
                 '; accepted data kept, report incomplete (use Generate report)'
                 if fields.get('PHASE') == 'report'
@@ -500,6 +514,17 @@ def job_summary(job):
             if fields['GAIN_USED'] != fields.get('GAIN_REQUESTED')
             else ''
         )
+    elif result.startswith('expert_'):
+        what = result[len('expert_') :]
+        text = {
+            'finished': 'Workbench job finished',
+            'failed': 'Workbench capture failed',
+            'aborted': 'Workbench job aborted',
+            'report_failed': 'Workbench capture finished; its report failed',
+        }.get(what, 'Workbench: ' + what.replace('_', ' '))
+        reason = fields.get('REASON') or job.get('expert_error')
+        if reason:
+            text += ': ' + reason + failure_hint(reason)
     elif result.startswith('reanalyze_'):
         text = 'Report regenerated' if result == 'reanalyze_0' else 'Report generation failed ({})'.format(result)
     elif result in ('probe_ok', 'setup_ok'):
@@ -840,12 +865,35 @@ class Control:
                 continue
         jobs = [x for _, p in sorted(files, reverse=True)[:30] if isinstance((x := json_file(p)), dict)]
         for job in jobs if enrich else ():
+            self.expert_reason(job)
             job['outcome'], job['message'] = job_summary(job)
             job['kind'] = self.request_kind_of(job.get('id'))
             session = result_fields(job.get('result')).get('SESSION', '')
             name = session.replace('\\', '/').rsplit('/', 1)[-1]
             job['session'] = name if NAME.fullmatch(name or '-') and (self.sessions / name).is_dir() else None
         return jobs
+
+    def expert_reason(self, job):
+        """Workbench failures recorded before REASON was written: take it from the job's own record or log."""
+        fields = result_fields(job.get('result'))
+        if fields.get('RESULT') != 'expert_failed' or fields.get('REASON'):
+            return
+        name = fields.get('SESSION', '').replace('\\', '/').rsplit('/', 1)[-1]
+        folder = self.sessions / name
+        if not NAME.fullmatch(name or '-') or not folder.is_dir():
+            return
+        try:
+            key = (name, (folder / 'job.log').stat().st_mtime)
+        except OSError:
+            key = (name, None)
+        cache = self.__dict__.setdefault('_expert_reasons', {})
+        if key not in cache:
+            from soapypower.gui_jobs import failure_reason
+
+            record = json_file(folder / 'job.json', {}) or {}
+            cache[key] = (record.get('error') if isinstance(record, dict) else None) or failure_reason(folder)
+        if cache[key]:
+            job['expert_error'] = str(cache[key])[:300]
 
     def request_kind_of(self, ident):
         """Readable request of a runner job, from the request file the runner took (cached by path)."""

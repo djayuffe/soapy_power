@@ -173,7 +173,7 @@ async function pollExpert() {
       const result = await request('/api/expert?id=' + encodeURIComponent(id));
       if (id !== workbench.job||!wb('workbench-dialog').open) return;
       workbench.lastJob=result;
-      wb('expert-job-state').textContent = `${result.id} · ${result.state} · active process time ${format(result.active_seconds)} s · ${result.attempts?.length || 0} attempts${result.abort_requested ? ' · abort requested' : result.pending_control ? ' · ' + result.pending_control + ' awaiting acknowledgement' : ''}`;
+      wb('expert-job-state').textContent = `${result.id} · ${result.state} · active process time ${format(result.active_seconds)} s · ${result.attempts?.length || 0} attempts${result.abort_requested ? ' · abort requested' : result.pending_control ? ' · ' + result.pending_control + ' awaiting acknowledgement' : ''}${result.state === 'failed' && result.error ? ' · ' + result.error : ''}`;
       wb('expert-log').textContent = result.log || result.error || 'Waiting for worker output…';
       const files = wb('expert-files'); files.replaceChildren();
       for (const path of result.files || []) {

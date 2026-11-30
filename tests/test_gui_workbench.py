@@ -332,3 +332,26 @@ def test_timed_acquisition_finishes_the_record_in_flight(tmp_path):
     assert argv[argv.index('--elapsed') + 1] == '300' and argv[argv.index('--deadline-policy') + 1] == 'finish-hop'
     chosen = jobs.plan(dict(command='acquisition', values={'device': 'driver=uhd,type=b200', 'deadline_policy': 'interrupt'}, seconds=30), tmp_path)['argv']
     assert chosen.count('--deadline-policy') == 1 and chosen[chosen.index('--deadline-policy') + 1] == 'interrupt'
+
+
+def test_a_failed_workbench_capture_records_why(tmp_path):
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    (repo / 'fake_fail.py').write_text(
+        "import sys\nprint('soapy_power: error: Measurement failed: incomplete measurement: partial_deadline', file=sys.stderr)\nsys.exit(2)\n"
+    )
+    sessions = tmp_path / 'sessions'
+    sessions.mkdir()
+    ident = jobs.queue(dict(command='acquisition', values={'device': 'driver=uhd,type=b200', 'format': 'soapy_power_bin_v3'}, seconds=5), sessions)['job_id']
+    original = jobs.plan
+
+    def fake_plan(*args, **kwargs):
+        spec = original(*args, **kwargs)
+        spec['module'] = 'fake_fail'
+        return spec
+
+    with mock.patch.object(jobs, 'plan', fake_plan):
+        assert jobs.worker(repo, sessions, sessions / 'queue' / (ident + '.json')) == 2
+    detail = jobs.job_detail(sessions, ident)
+    assert detail['state'] == 'failed' and detail['error'] == 'incomplete measurement: partial_deadline'
+    assert 'RESULT=expert_failed\nREASON=incomplete measurement: partial_deadline\n' in (sessions / 'last-run.env').read_text()
