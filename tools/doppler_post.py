@@ -63,7 +63,7 @@ def evidence(c):
 
 
 def _plural(n, word):
-    return f"{n} {word}{'' if n == 1 else 's'}"
+    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith(('s', 'x', 'ch', 'sh')) else 's'}"
 
 
 def orbital_speed_kms(l2):
@@ -970,7 +970,9 @@ def overview_page(A, res, pdf, out, tag):
             rows.append(
                 [
                     f"{c['name'][:22]} ({c['norad']})",
-                    evidence(c)[:30],
+                    (evidence(c).split(' ambiguous:')[0] + (' · ambiguous' if ' ambiguous:' in evidence(c) else ''))[
+                        :34
+                    ],
                     f"{c.get('f_ref_hz', 0) / 1e6:.4f}",
                     f"{F.get('points', 0)}+{c.get('along_prediction', {}).get('points', 0)}",
                     f"{F['offset_hz']:+.0f}" if 'offset_hz' in F else '',
@@ -1028,6 +1030,7 @@ def overview_page(A, res, pdf, out, tag):
     O = A.get('_orbit') or {}
     if res['available'] and O.get('full_passes'):
         import matplotlib.pyplot as plt_
+        import matplotlib.patheffects as pe
 
         sky_h = max(0.3, below - 0.12)
         sky = fig.add_axes([0.03, 0.05, 0.36, sky_h], projection='polar')
@@ -1049,25 +1052,36 @@ def overview_page(A, res, pdf, out, tag):
             if norad in cand:
                 continue
             scan = (fp['t'] >= t0) & (fp['t'] <= t1)
-            sky.plot(np.radians(fp['az']), 90 - fp['el'], color='#5b6b86', lw=0.5, alpha=0.6)
+            sky.plot(np.radians(fp['az']), 90 - fp['el'], color='#3a4660', lw=0.4, alpha=0.7, zorder=1)
             sky.plot(
                 np.where(scan, np.radians(fp['az']), np.nan),
                 np.where(scan, 90 - fp['el'], np.nan),
-                color='#8fa0bd',
-                lw=0.9,
-                alpha=0.8,
+                color='#6b7a96',
+                lw=0.6,
+                alpha=0.55,
+                zorder=2,
             )
         palette = plt_.get_cmap('tab10')
         for k, (norad, c) in enumerate(cand.items()):
             fp = c['_fp']
-            sky.plot(np.radians(fp['az']), 90 - fp['el'], color=palette(k % 10), lw=2.0)
+            sky.plot(np.radians(fp['az']), 90 - fp['el'], color=palette(k % 10), lw=2.4, zorder=4)
             if c.get('_points'):
-                sky.scatter(np.radians(c['_points']['az']), 90 - c['_points']['el'], s=7, color='w', zorder=5)
+                sky.scatter(
+                    np.radians(c['_points']['az']),
+                    90 - c['_points']['el'],
+                    s=12,
+                    color='w',
+                    edgecolors=palette(k % 10),
+                    lw=0.6,
+                    zorder=5,
+                )
             sky.annotate(
                 c['name'][:16],
                 (np.radians(fp['tca']['az'] or 0), 90 - (fp['tca']['el'] or 0)),
                 fontsize=8.5,
                 fontweight='bold',
+                zorder=6,
+                path_effects=[pe.withStroke(linewidth=2.5, foreground=ah.BG)],
                 color=palette(k % 10),
                 xytext=(3, 3),
                 textcoords='offset points',

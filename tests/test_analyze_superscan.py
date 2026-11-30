@@ -264,6 +264,13 @@ class DopplerPostUnitTests(unittest.TestCase):
         flat = dp._fit_time_shift(t[early][:5], f[early][:5], fp, f_ref, 244.14, t_mid)
         self.assertFalse(flat['constrained'], flat)
 
+    def test_report_wording(self):
+        import doppler_post as dp
+        self.assertEqual(dp._plural(1, 'point'), '1 point'); self.assertEqual(dp._plural(3, 'point'), '3 points')
+        self.assertEqual(dp._plural(196, 'predicted in-band pass'), '196 predicted in-band passes')
+        self.assertEqual(dp.evidence(dict(kind='guided', confidence='guided (4 sweeps)')), 'guided (4 sweeps)')
+        self.assertEqual(dp.evidence(dict(kind='track', confidence='strong')), 'track strong')
+
     def test_extreme_doppler_flags_s_band_passes_a_slow_plan_cannot_follow(self):
         import doppler_post as dp
         sweep = 244.0                                        # sat-s at 2 MS/s with dither: one look every four minutes
