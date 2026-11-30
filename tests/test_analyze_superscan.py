@@ -296,6 +296,36 @@ class DopplerPostUnitTests(unittest.TestCase):
         self.assertIn(99001, A['_orbit']['full_passes'])
 
 
+@unittest.skipUnless(HAVE, 'needs matplotlib, scipy and POSIX')
+class SubNoiseReportTests(unittest.TestCase):
+    run_tool = SuperscanTests.run_tool
+
+    def test_carriers_under_the_per_sweep_floor_are_found_by_integration_and_drift_search(self):
+        always = lambda t: True
+        out, s = self.run_tool([(lambda t: 436.85e6, -11, always),                    # steady, -11 dB under the noise per bin
+                                (lambda t: 437.10e6 + 20.0 * t, -8, always),           # drifting 20 Hz/s, -8 dB
+                                (lambda t: 436.2e6, 6, always)], sweeps=120)           # ordinary visible line
+        D = s['subnoise']
+        self.assertTrue(D['available'], D)
+        self.assertTrue((out / 't_p12_subnoise.png').exists() and (out / 't_subnoise.csv').exists())
+        uhf = next(b for b in D['bands'] if b['lo_hz'] <= 436.85e6 <= b['hi_hz'])
+        I = uhf['integrated']
+        c = next(c for c in I['candidates'] if abs(c['f_mhz'] - 436.85) < 1e-3)
+        self.assertTrue(c['persistent'] and c['z'] > 6 and c['z_per_look'] < 2, c)
+        self.assertLess(c['snr_db'], -6)
+        self.assertNotIn(436.2, [round(x['f_mhz'], 1) for x in I['candidates']])   # the visible line stays with the per-sweep search
+        self.assertGreater(I['processing_gain_db'], 6)
+        self.assertEqual(sum(b['integrated']['control_dips'] for b in D['bands']), 0)
+        lines = [l for b in s['bands'] for l in b['lines']]
+        self.assertFalse(any(abs(l['f_mhz'] - 436.85) < 1e-3 for l in lines))      # invisible to the per-sweep line search
+        drift_band = next(b for b in D['bands'] if b['lo_hz'] <= 437.1e6 <= b['hi_hz'])
+        self.assertTrue(drift_band['drift']['ran'], drift_band['drift'])
+        d = [c for c in drift_band['drift']['candidates'] if abs(c['drift_hz_s'] - 20) < 5]
+        self.assertTrue(d, drift_band['drift'])
+        self.assertLess(d[0]['z_per_look'], 4)
+        self.assertEqual(D['totals']['control_drift_hits'], 0)
+
+
 @unittest.skipUnless(HAVE and HAVE_SGP4, 'needs matplotlib, scipy, sgp4 and POSIX')
 class DopplerPostReportTests(unittest.TestCase):
     run_tool = SuperscanTests.run_tool
@@ -353,6 +383,7 @@ class DopplerPostReportTests(unittest.TestCase):
 class DopplerPageOrderTests(unittest.TestCase):
     def test_overview_then_candidates_in_number_order_then_extremes(self):
         import analyze_scan_set as ss
-        names = ['s_p10_doppler_2.png', 's_p11_extreme_doppler.png', 's_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_10.png']
+        names = ['s_p12_subnoise.png', 's_p10_doppler_2.png', 's_p11_extreme_doppler.png', 's_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_10.png']
         self.assertEqual([p.name for p in sorted(map(Path, names), key=ss.doppler_page_order)],
-                         ['s_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_2.png', 's_p10_doppler_10.png', 's_p11_extreme_doppler.png'])
+                         ['s_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_2.png', 's_p10_doppler_10.png', 's_p11_extreme_doppler.png',
+                          's_p12_subnoise.png'])

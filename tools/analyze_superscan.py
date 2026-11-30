@@ -19,9 +19,14 @@ Doppler post-analysis (tools/doppler_post.py): every Doppler-consistent candidat
 a fit of transmitter offset, oscillator drift and TLE timing, its full az/el trace (AOS to LOS), extra points along
 the fitted prediction near TCA, observed vs predicted extremes and level against slant range; every predicted pass
 gets its extreme Doppler (shift, rate, smear per dwell, step per look) and a verdict on whether the plan can follow it.
+Below the noise floor (tools/deep_search.py): processing gain instead of RF gain. Steady carriers in the trimmed
+time-mean of every bin (measured integrated noise, both halves, LO views, negative-dip control), a blind linear-drift
+(de-Doppler) search for drifting carriers no single sweep shows (sign-flipped control), and the weakest carrier the
+guided Doppler stack of each predicted pass would have detected.
 Outputs (prefix <tag>_): analysis.pdf, summary.json, tracks.csv, lines.csv, events.csv, waterfall_<band>.png,
 doppler.png, p2_plan.png, plan.csv, p10_doppler_post.png, p10_doppler_<n>.png, p11_extreme_doppler.png,
-doppler_trace.csv, pass_azel.csv, doppler_extremes.csv, waterfall_<band>.html (interactive, tracks overlaid)."""
+p12_subnoise.png, subnoise.csv, doppler_trace.csv, pass_azel.csv, doppler_extremes.csv, waterfall_<band>.html
+(interactive, tracks overlaid)."""
 import collections, csv, datetime, json, math, sys, textwrap, warnings
 from pathlib import Path
 import numpy as np
@@ -32,6 +37,7 @@ import analyze_hopscan as ah                      # noqa: E402  style + Agg back
 import hopscan_waterfall as hw                    # noqa: E402  viewer template, quantiser, colormaps
 import superscan_id as sid                       # noqa: E402  identification (SatNOGS + SGP4) and signal format
 import doppler_post as dp                         # noqa: E402  Doppler post-analysis, az/el traces, extreme Doppler
+import deep_search as ds                          # noqa: E402  below the noise floor: integration, drift search, limits
 from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
 import matplotlib.pyplot as plt                   # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages   # noqa: E402
@@ -463,7 +469,7 @@ def analyse(path, bands_cfg):
                   max_read_latency_ms=float(max([x.get('read_latency_max_ms', 0) or 0 for _, _, x in io] + [0])))
     if len(wrap):
         timing['retune_gap_s'][f"{centers[-1] / 1e6:.2f}->{centers[0] / 1e6:.2f}"] = float(np.nanmedian(wrap))
-    return dict(P=P, T0=T0, T1=T1, centers=centers, info=info, F=F, bands=out, t_ref=t_ref, timing=timing, io=io,
+    return dict(P=P, T0=T0, T1=T1, centers=centers, info=info, F=F, bands=out, t_ref=t_ref, timing=timing, io=io, dc_hz=dc, usable_hz=usable,
                 start=datetime.datetime.fromtimestamp(t_ref, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'))
 
 
@@ -887,6 +893,12 @@ def _generate(output_override=None):
         import traceback
         traceback.print_exc()
         dpost = A['doppler_post'] = dict(available=False, reason=f'post-analysis failed: {type(error).__name__}: {error}', candidates=[], extremes=[], fast_tracks=[])
+    try:
+        deep = ds.superscan(A, lambda f: f * V_LEO ** 2 / (C_LIGHT * R_MIN))
+    except Exception as error:                    # never cost the report
+        import traceback
+        traceback.print_exc()
+        deep = dict(available=False, reason=f'sub-noise search failed: {type(error).__name__}: {error}', bands=[], stack=[])
     gcp = src.parent / 'gaincal.json'
     if gcp.exists():
         A['gaincal'] = json.loads(gcp.read_text()); A['gaincal_png'] = str(src.parent / 'gaincal.png')
@@ -903,6 +915,7 @@ def _generate(output_override=None):
                             gain_selection=dict(used=A['info'].get('gain'), calibration={k: v for k, v in (A.get('gaincal') or {}).items() if k != 'rows'} or None),
                             passes=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('passes', [])])
     s['doppler_post'] = dp.public(dpost)
+    s['subnoise'] = dict(ds.public(deep), totals=ds.totals(deep))
     A['plan'] = plan_coverage(A)
     s['plan'] = {k: v for k, v in A['plan'].items() if k != 'bands'}
     s['plan']['bands'] = [{k: v for k, v in r.items() if k not in ('duty', 'profile')} for r in A['plan']['bands']]
@@ -915,6 +928,9 @@ def _generate(output_override=None):
     fig = doppler_figure(A, out, tag); fig.savefig(out / f'{tag}_doppler.png', dpi=130); pdf.savefig(fig); plt.close(fig)
     id_pages(A, pdf, out, tag)
     s['doppler_post']['pages'] = dp.pages(A, dpost, pdf, out, tag)
+    if deep.get('available'):
+        s['subnoise']['page'] = ds.page(A, deep, pdf, out, tag)
+        ds.write_csv(deep, out, tag)
     timing_page(A, pdf, out, tag); pdf.close()
     if dpost.get('available'):
         dp.write_csvs(A, dpost, out, tag)
