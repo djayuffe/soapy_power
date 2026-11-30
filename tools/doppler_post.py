@@ -39,6 +39,7 @@ SEARCH_S = 1500.0  # AOS/LOS search half-window around a pass (LEO passes last <
 DT_SPAN_S, DT_STEP_S = 90.0, 0.25
 EXT_SIGMA = 4.5
 MAX_EXTREME_PASSES = 400
+STEEP_SWING_BINS = 4  # undersampling of the steep part matters once it spans this many bins
 GM = 3.986004418e14
 
 
@@ -53,6 +54,16 @@ def _f(x, digits=3):
     except (TypeError, ValueError):
         return None
     return round(x, digits) if math.isfinite(x) else None
+
+
+def evidence(c):
+    """Kind and confidence without repeating the kind ('guided (4 sweeps)', 'track strong')."""
+    conf = str(c.get('confidence') or '')
+    return conf if conf.startswith(c['kind']) else f"{c['kind']} {conf}".strip()
+
+
+def _plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
 
 
 def orbital_speed_kms(l2):
@@ -558,7 +569,9 @@ def extremes(A):
                 rs = np.abs(rate[scan])
                 q = int(np.argmax(rs))
                 mx = float(rs[q])
-                steep = float(np.sum(rs >= 0.5 * mx))
+                steep_mask = rs >= 0.5 * mx
+                steep = float(np.sum(steep_mask))
+                swing = float(np.sum(rs[steep_mask]))  # Doppler change across the steep part (1 s grid)
                 row.update(
                     scanned_max_doppler_khz=float(np.max(np.abs(dop[scan])) / 1e3),
                     scanned_max_rate_hz_s=mx,
@@ -567,20 +580,27 @@ def extremes(A):
                     smear_loss_db=10 * math.log10(max(1.0, mx * dwell / step)),
                     step_per_look_khz=mx * period / 1e3,
                     looks_in_steep_part=steep / period,
+                    steep_swing_khz=swing / 1e3,
                     tca_scanned=bool(np.any(scan & (np.abs(fp['t'] - fp['tca']['t']) <= period))),
                 )
-                v = []
+                v, short = [], []
                 if mx * period > gate:
                     v.append(f'exceeds the tracker gate ({mx * period / 1e3:.1f} kHz per look > {gate / 1e3:.1f} kHz)')
+                    short.append(f'gate {mx * period / 1e3:.1f}>{gate / 1e3:.1f} kHz')
                 if mx * dwell > step:
                     v.append(
                         f'smeared over {mx * dwell / step:.1f} bins in one dwell (-{10 * math.log10(mx * dwell / step):.1f} dB on a carrier)'
                     )
-                if steep / period < 3:
+                    short.append(f'smear {mx * dwell / step:.1f} bins')
+                # the S-curve shape is only at risk when the steep part moves the carrier by several bins
+                if steep / period < 3 and swing >= STEEP_SWING_BINS * step:
                     v.append(f'steep part sampled {steep / period:.1f} times')
+                    short.append(f'steep {steep / period:.1f} looks')
                 row['verdict'] = '; '.join(v) if v else 'trackable'
+                row['verdict_short'] = ' · '.join(short) if short else 'trackable'
             else:
                 row['verdict'] = 'not above the mask during the scan'
+                row['verdict_short'] = 'below mask'
             rows.append(row)
     rows.sort(key=lambda r: -r.get('scanned_max_rate_hz_s', -1))
     return rows
@@ -709,11 +729,21 @@ def candidate_page(A, c, pdf, out, tag, index):
     model, rate = c['_model']
     t_ref, span = A['t_ref'], A['timing']['span_s']
     P = c['pass']
+    tx = ' '.join(x for x in (c.get('transmitter'), c.get('mode')) if x and x != 'UNKNOWN')
     fig = ah.page(
         pdf,
         f"Doppler post-analysis · {c['name']} ({c['norad']})",
-        f"{c['kind']}: {c['confidence']} · {c.get('transmitter') or ''} {c.get('mode') or ''} · reference {c['f_ref_hz'] / 1e6:.6f} MHz ({c['f_ref_basis']}) · "
-        f"AOS {P['aos']['utc'][11:]} az {P['aos']['az']}° · TCA {P['tca']['utc'][11:]} · LOS {P['los']['utc'][11:]} az {P['los']['az']}° · max el {P['max_el_deg']}° UTC",
+        f"{evidence(c)} · {tx + ' · ' if tx else ''}reference {c['f_ref_hz'] / 1e6:.6f} MHz ({c['f_ref_basis']})",
+    )
+    fig.text(
+        0.04,
+        0.885,
+        f"AOS {P['aos']['utc'][11:]} UTC az {P['aos']['az']}° · TCA {P['tca']['utc'][11:]} UTC az {P['tca']['az']}° el {P['tca']['el']}° · "
+        f"LOS {P['los']['utc'][11:]} UTC az {P['los']['az']}° · max el {P['max_el_deg']}° · {P['duration_s']:.0f} s"
+        + (' · pass truncated by the search window' if P.get('truncated') else ''),
+        fontsize=10,
+        color='#8fa0bd',
+        va='top',
     )
     cmap = plt.get_cmap('plasma')
     lv = pts['level'] if pts is not None else np.array([])
@@ -764,7 +794,8 @@ def candidate_page(A, c, pdf, out, tag, index):
     ax.set_ylabel('received − reference (kHz)')
     ax.tick_params(labelbottom=False)
     ax.legend(fontsize=7.5, loc='upper right', framealpha=0.3)
-    ax.set_xlim(min(ts[0], 0) - 10, max(ts[-1], span) + 10)
+    pad = max(20.0, 0.04 * (ts[-1] - ts[0]))
+    ax.set_xlim(ts[0] - pad, ts[-1] + pad)  # the pass itself; the scan window is shaded
     ar = fig.add_axes([0.06, 0.32, 0.5, 0.2], sharex=ax)
     step = A['info']['step_hz']
     ar.axhspan(-step, step, color='#ffffff10', lw=0)
@@ -783,13 +814,14 @@ def candidate_page(A, c, pdf, out, tag, index):
         )
     ar.set_ylabel('residual (Hz)')
     ar.tick_params(labelbottom=False)
-    ar.legend(fontsize=7, loc='upper right', ncol=3, framealpha=0.3)
+    if ar.get_legend_handles_labels()[0]:
+        ar.legend(fontsize=7, loc='upper right', ncol=3, framealpha=0.3)
     ag = fig.add_axes([0.06, 0.08, 0.5, 0.21], sharex=ax)
     ag.plot(ts, fp['el'], color=ah.C2, lw=1.3, label='elevation')
     ag.plot(ts, fp['mask'], color=ah.C2, lw=0.8, ls=':', label='mask')
     ag.set_ylim(0, 90)
     ag.set_ylabel('elevation (°)')
-    ag.set_xlabel('seconds since scan start (shaded: scanned)')
+    ag.set_xlabel('seconds since scan start (shaded: scan window)')
     az2 = ag.twinx()
     az2.plot(ts, fp['az'], '.', ms=1.2, color=ah.C5)
     az2.set_ylim(0, 360)
@@ -803,7 +835,7 @@ def candidate_page(A, c, pdf, out, tag, index):
     T = F.get('time_offset') or {}
     X = c['extremes']
     lines = [
-        f"points {F.get('points', 0)} detected · {c['along_prediction']['points']} along the prediction (≥{EXT_SIGMA}σ)"
+        f"{_plural(F.get('points', 0), 'point')} detected · {c['along_prediction']['points']} along the prediction (≥{EXT_SIGMA}σ)"
     ]
     if 'offset_hz' in F:
         lines.append(
@@ -850,7 +882,7 @@ def candidate_page(A, c, pdf, out, tag, index):
     if m:
         lines.append(
             f"measured el {m['el_min_deg']}–{m['el_max_deg']}° · az {m['az_first_deg']}→{m['az_last_deg']}° · range {m['range_min_km']}–{m['range_max_km']} km"
-            + (f" · {m['below_mask_points']} points below the mask" if m.get('below_mask_points') else '')
+            + (f" · {_plural(m['below_mask_points'], 'point')} below the mask" if m.get('below_mask_points') else '')
         )
     import textwrap
 
@@ -901,6 +933,7 @@ def overview_page(A, res, pdf, out, tag):
         'full az/el traces in pass_azel.csv, per-point values in doppler_trace.csv',
     )
     C_ = res['candidates']
+    y_top, below = 0.875, 0.875
     if not res['available']:
         fig.text(0.5, 0.5, res['reason'], ha='center', fontsize=16, color='#8fa0bd')
     elif not C_:
@@ -921,23 +954,23 @@ def overview_page(A, res, pdf, out, tag):
             'offset Hz',
             'drift Hz/s',
             'rms Hz',
-            'dt s (km)',
-            'TCA obs−pred',
-            'max Doppler kHz obs/pred',
-            'max rate Hz/s obs/pred',
-            'el °',
-            'level slope',
+            'dt s\n(km)',
+            'TCA\nobs − pred',
+            'max Doppler kHz\nobs / pass',
+            'max rate Hz/s\nobs / pred',
+            'el °\nmeasured',
+            'level\nslope',
         ]
         rows = []
-        for c in C_[:14]:
+        for c in C_[:12]:
             F, X = c.get('fit', {}), c.get('extremes', {})
             T = F.get('time_offset') or {}
             e = X.get('with_along_prediction') or X.get('detected') or {}
             m = c.get('measured') or {}
             rows.append(
                 [
-                    f"{c['name'][:20]} ({c['norad']})",
-                    f"{c['kind']} {c['confidence'][:18]}",
+                    f"{c['name'][:22]} ({c['norad']})",
+                    evidence(c)[:30],
                     f"{c.get('f_ref_hz', 0) / 1e6:.4f}",
                     f"{F.get('points', 0)}+{c.get('along_prediction', {}).get('points', 0)}",
                     f"{F['offset_hz']:+.0f}" if 'offset_hz' in F else '',
@@ -969,9 +1002,12 @@ def overview_page(A, res, pdf, out, tag):
                     else '',
                 ]
             )
-        ax = fig.add_axes([0.03, 0.56, 0.94, 0.32])
+        head_h, row_h = 0.05, 0.032
+        h = head_h + row_h * len(rows)
+        below = y_top - h
+        ax = fig.add_axes([0.03, below, 0.94, h])
         ax.axis('off')
-        widths = np.array([0.15, 0.13, 0.07, 0.05, 0.06, 0.06, 0.05, 0.07, 0.07, 0.1, 0.1, 0.05, 0.06])
+        widths = np.array([0.16, 0.15, 0.065, 0.045, 0.055, 0.055, 0.045, 0.07, 0.07, 0.09, 0.09, 0.06, 0.055])
         tb = ax.table(cellText=rows, colLabels=head, loc='upper left', cellLoc='left', colWidths=widths / widths.sum())
         tb.auto_set_font_size(False)
         tb.set_fontsize(8.3)
@@ -979,12 +1015,22 @@ def overview_page(A, res, pdf, out, tag):
             cell.set_facecolor(ah.PANEL if r else '#14203a')
             cell.set_edgecolor('#2b3a55')
             cell.set_text_props(color=ah.FG)
-            cell.set_height(0.05 * 0.58 / 0.32)
+            cell.set_height((row_h if r else head_h) / h)
+        if len(C_) > len(rows):
+            fig.text(
+                0.03,
+                below - 0.012,
+                f'{len(C_) - len(rows)} more in doppler_trace.csv and the summary JSON',
+                fontsize=8,
+                color='#8fa0bd',
+                va='top',
+            )
     O = A.get('_orbit') or {}
     if res['available'] and O.get('full_passes'):
         import matplotlib.pyplot as plt_
 
-        sky = fig.add_axes([0.05, 0.06, 0.24, 0.43], projection='polar')
+        sky_h = max(0.3, below - 0.12)
+        sky = fig.add_axes([0.03, 0.05, 0.36, sky_h], projection='polar')
         sky.set_theta_zero_location('N')
         sky.set_theta_direction(-1)
         sky.set_ylim(0, 90)
@@ -1020,20 +1066,26 @@ def overview_page(A, res, pdf, out, tag):
             sky.annotate(
                 c['name'][:16],
                 (np.radians(fp['tca']['az'] or 0), 90 - (fp['tca']['el'] or 0)),
-                fontsize=7,
+                fontsize=8.5,
+                fontweight='bold',
                 color=palette(k % 10),
                 xytext=(3, 3),
                 textcoords='offset points',
             )
         fig.text(
-            0.31,
-            0.47,
-            'Sky: every in-band pass of the run from AOS to LOS (grey; brighter while scanned), candidates in colour with their measured points, '
-            'the elevation mask shaded. North up, east right, zenith at the centre.',
-            fontsize=9,
+            0.42,
+            below - 0.06,
+            '\n'.join(
+                textwrap.wrap(
+                    f"Sky: {_plural(len(O['full_passes']), 'predicted in-band pass')} of the run from AOS to LOS (grey; brighter while "
+                    'scanned), candidates in colour with their measured points (white), the elevation mask shaded. '
+                    'North up, east right, zenith at the centre.',
+                    120,
+                )
+            ),
+            fontsize=9.5,
             color='#c9d4e6',
             va='top',
-            wrap=True,
         )
     note = (
         'Model: f_obs = f_ref·(1 − rr(t + dt)/c) + offset + drift·(t − t_mid). dt > 0: the satellite runs ahead of its TLE (observed TCA earlier); '
@@ -1041,7 +1093,7 @@ def overview_page(A, res, pdf, out, tag):
         'plus 1 s of timing around the fitted model; fits use detected points only. Level slope against −20·log10(range): 1 = free-space spreading. '
         'Candidates remain PSD-based; no decoded identity.'
     )
-    fig.text(0.31, 0.38, '\n'.join(textwrap.wrap(note, 150)), fontsize=9.5, va='top', color='#8fa0bd')
+    fig.text(0.42, below - 0.14, '\n'.join(textwrap.wrap(note, 120)), fontsize=9.5, va='top', color='#8fa0bd')
     fig.savefig(out / f'{tag}_p10_doppler_post.png', dpi=110)
     pdf.savefig(fig)
     plt.close(fig)
@@ -1151,7 +1203,7 @@ def extreme_page(A, res, pdf, out, tag):
     if top:
         cells = [
             [
-                f"{r['name'][:18]}",
+                f"{r['name'][:24]}",
                 f"{r['f_mhz']:.3f}",
                 f"{r['max_el_deg']:.0f}",
                 f"{r['scanned_max_doppler_khz']:.1f}",
@@ -1159,7 +1211,7 @@ def extreme_page(A, res, pdf, out, tag):
                 f"{r['smear_bins']:.1f}",
                 f"{r['step_per_look_khz']:.1f}",
                 f"{r['looks_in_steep_part']:.1f}",
-                ('✓ ' if r['heard'] else '') + r['verdict'][:38],
+                ('✓ ' if r['heard'] else '') + r.get('verdict_short', r['verdict'])[:40],
             ]
             for r in top
         ]
@@ -1178,7 +1230,7 @@ def extreme_page(A, res, pdf, out, tag):
             ],
             loc='upper left',
             cellLoc='left',
-            colWidths=[0.17, 0.08, 0.06, 0.07, 0.07, 0.07, 0.07, 0.07, 0.34],
+            colWidths=[0.21, 0.08, 0.05, 0.06, 0.06, 0.06, 0.06, 0.06, 0.30],
         )
         tb.auto_set_font_size(False)
         tb.set_fontsize(7.6)
@@ -1196,7 +1248,8 @@ def extreme_page(A, res, pdf, out, tag):
     beyond = [t for t in res['fast_tracks'] if t['beyond_leo']]
     lines = [
         f"{len(scanned)} downlink{'' if len(scanned) == 1 else 's'} above the mask while scanned: {len(scanned) - len([r for r in scanned if r['verdict'] != 'trackable'])} trackable, {n_gate} beyond the tracker gate, "
-        f"{n_smear} smeared by more than one bin in one dwell, {n_steep} with the steep part (|rate| ≥ half its maximum) seen fewer than 3 times."
+        f"{n_smear} smeared by more than one bin in one dwell, {n_steep} with the steep part (|rate| ≥ half its maximum, spanning ≥ {STEEP_SWING_BINS} bins) "
+        'seen fewer than 3 times. ✓ = heard in this run.'
     ]
     if scanned:
         r = scanned[0]
@@ -1364,9 +1417,11 @@ def write_csvs(A, res, out, tag):
         'step_per_look_khz',
         'tracker_gate_hz',
         'looks_in_steep_part',
+        'steep_swing_khz',
         'tca_scanned',
         'rate_bound_hz_s',
         'verdict',
+        'verdict_short',
     ]
     with open(out / f'{tag}_doppler_extremes.csv', 'w', newline='') as fh:
         w = csv.writer(fh)

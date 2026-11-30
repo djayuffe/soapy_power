@@ -272,10 +272,14 @@ class DopplerPostUnitTests(unittest.TestCase):
                  _orbit=dict(qth=self.QTH, tles={99001: dict(l1=self.l1, l2=self.l2, norad=99001, name='T')},
                              preds=[dict(norad=99001, name='T', sat_status='alive', t_max_el=self.tmax,
                                          transmitters=[dict(f_hz=2245e6, alive=True, status='active', mode='BPSK'),
-                                                       dict(f_hz=137.5e6, alive=True, status='active', mode='APT')])]))
+                                                       dict(f_hz=137.5e6, alive=True, status='active', mode='APT'),
+                                                       dict(f_hz=1.5e6, alive=True, status='active', mode='CW')])]))
         rows = {round(r['f_mhz']): r for r in dp.extremes(A)}
         s = rows[2245]
         self.assertIn('exceeds the tracker gate', s['verdict']); self.assertIn('steep part sampled', s['verdict']); self.assertIn('smeared', s['verdict'])
+        self.assertEqual(s['verdict_short'].count('·'), 2, s['verdict_short'])
+        self.assertLess(rows[2]['steep_swing_khz'] * 1e3, 4 * 244.14)    # a steep part within a few bins is not undersampled
+        self.assertEqual(rows[2]['verdict'], 'trackable')
         self.assertGreater(s['scanned_max_rate_hz_s'], 300); self.assertGreater(s['step_per_look_khz'], 50)
         self.assertAlmostEqual(s['scanned_max_rate_hz_s'] / rows[138]['scanned_max_rate_hz_s'], 2245 / 137.5, delta=0.2)
         A['timing']['sweep_period_s'] = 1.0                   # the same passes with a 1 s revisit (even 3 s is too slow at 2.2 GHz overhead)

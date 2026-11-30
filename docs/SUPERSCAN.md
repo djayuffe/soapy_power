@@ -248,7 +248,10 @@ reported for both sets.
 shift and rate over the pass and over its scanned part above the mask, the Doppler smear inside one
 dwell (bins, and the loss on a carrier), the frequency step between two looks, the tracker gate, the
 looks during the steep part (|rate| ≥ half its maximum) and a verdict: *trackable*, *exceeds the
-tracker gate*, *smeared*, or *steep part sampled n times*. A zenith pass at 2.2 GHz reaches about
+tracker gate*, *smeared*, or *steep part sampled n times*. Sparse sampling of the steep part is flagged
+only when it moves the carrier by at least four bins; below that the S-curve shape is not at risk
+(a slow VHF pass on a long revisit stays *trackable*). The CSV adds the Doppler swing across the steep
+part (`steep_swing_khz`) and the short verdict shown in the table (`verdict_short`). A zenith pass at 2.2 GHz reaches about
 800 Hz/s, so `sat-s` at 2 MS/s (one look every four minutes) cannot follow it and even a 3 s revisit
 exceeds the gate; the guided and stacked searches follow the prediction and do not need it. Observed
 drifting tracks faster or wider than any LEO pass at their carrier are listed as not satellites
