@@ -150,6 +150,7 @@ def stacked(A, p, tx, shift=0.0, min_el=5.0):
         fixed_db = float(10*np.log10(np.nanmax(fixed)/base)) if np.isfinite(fixed).any() else float('inf')
         excess = float(10*np.log10(prof[k]/base))
         return dict(z=z, offset_hz=float(offs[k]), excess_db=excess, rows=int(len(np.unique(row_ids[support]))), n=int(support.sum()),
+                    base_lin=float(base), spread_lin=float(spread),
                     doppler_span_hz=exc, fixed_excess_db=fixed_db, doppler_gain_db=excess-fixed_db,
                     timing_basis='source-hop midpoint', t_first_s=float(times[support].min()-A['t_ref']), t_last_s=float(times[support].max()-A['t_ref']))
     return None

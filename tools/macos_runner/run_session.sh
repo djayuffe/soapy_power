@@ -70,12 +70,15 @@ for v in DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH; do s="SPR_$v"; if [ -n "$
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG="$OUTDIR/run-$STAMP.log"
 LAST="$OUTDIR/last-run.env"
-exec > >(tee "$LOG") 2>&1
+# The logger ignores the runner's TERM/INT/HUP: it must outlive this shell, or the shell's next write after a group
+# signal kills it with SIGPIPE before on_signal records the result (seen as exit -13 with an empty result).
+exec > >(trap '' TERM INT HUP; exec tee "$LOG") 2>&1
 finish() { { echo "STAMP=$STAMP"; echo "LOG=$LOG"; echo "INPUT=$INPUT"; echo "PROCEDURE=$PROCEDURE"; echo "$1"; } > "$LAST"; }
 # The runner stops a request by signalling its process group (cancel, time limit, logout). Record that and exit; the
-# supervisor finalizes its own manifest. tee may already be gone, so nothing is printed here.
+# supervisor finalizes its own manifest. PHASE says whether acquisition or the report was interrupted.
+PHASE=setup
 on_signal() { trap '' TERM INT HUP PIPE; finish "${SESSION:+SESSION=$SESSION
-}RESULT=terminated"; exit 143; }
+}RESULT=terminated;PHASE=$PHASE"; echo "== stopped by a signal during $PHASE${SESSION:+ ($SESSION)}"; exit 143; }
 SESSION=""
 trap on_signal TERM INT HUP
 # Acquisitions refuse to start without room for raw data (SPR_MIN_FREE_MB, default 2048).
@@ -100,7 +103,7 @@ fi
 
 # ---- report helper: analysis of a hop-scan / superscan session (never changes a scan result; needs numpy+scipy+matplotlib)
 report() {  # report <analyzer.py> <scan.jsonl> <session dir> <tag> [extra args...]
-  local an="$1" src="$2" ses="$3" tag="$4"; shift 4
+  local an="$1" src="$2" ses="$3" tag="$4"; shift 4; PHASE=report
   RPY=""; for cand in "$PY" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
     MPLBACKEND=Agg "$cand" -c 'import numpy, scipy.ndimage, matplotlib.pyplot' >/dev/null 2>&1 && { RPY="$cand"; break; }; done
   ARC=skipped; local t1; t1=$(date +%s)
@@ -111,7 +114,7 @@ report() {  # report <analyzer.py> <scan.jsonl> <session dir> <tag> [extra args.
 }
 
 report_set() {
-  local ses="$1"
+  local ses="$1"; PHASE=report
   MPLBACKEND=Agg "$PY" "$REPO/tools/analyze_scan_set.py" "$ses/analysis" "$ses" > "$ses/analysis.log" 2>&1; ARC=$?
   echo "superscan_report exit=$ARC" | tee -a "$ses/result.txt"
 }
@@ -597,7 +600,7 @@ RESULT=superscan_gain_unqualified"; exit 2
   else
     GAIN_DB="$SGAIN"; echo "superscan gain fixed $GAIN_DB dB" | tee -a "$LOG" "$SESSION/result.txt"
   fi
-  T0=$(date +%s); ss_args
+  T0=$(date +%s); ss_args; PHASE=capture
   "$PY" "$REPO/tools/superscan_run.py" "$SESSION" --seconds "$SCAN_SECONDS" --gain "$GAIN_DB" --min-gain 20 --gain-step 6 -- \
     "${SS_ARGS[@]}" --headroom --headroom-max 0.5 --headroom-p999 0.2 --headroom-workspace "$WS" > "$ERR" 2>&1; RC=$?
   echo "superscan supervisor exit=$RC seconds=$(( $(date +%s) - T0 )) requested=$SCAN_SECONDS manifest=$SESSION/captures.json" | tee -a "$SESSION/result.txt"
@@ -642,7 +645,7 @@ RESULT=hopscan_plan_failed"; exit 2; }
   HDEV="driver=uhd,type=b200,serial=$SERIAL,num_recv_frames=512"; HBW=()
   if [ "$HRATE" -gt 2 ]; then HDEV="driver=uhd,type=b200,serial=$SERIAL,num_recv_frames=1024"; HBW=(-w $(( 1250000 * HRATE ))); fi
   [ "$HRATE" -lt 8 ] || HDEV="$HDEV,recv_frame_size=16360"
-  T0=$(date +%s)
+  T0=$(date +%s); PHASE=capture
   "$WRAP" -d "$HDEV" -A "$ANTENNA" -C 0 -f "${HLO}M:${HHI}M" -r "${HRATE}M" ${HBW[@]+"${HBW[@]}"} -b "$HBINS" -g "$GAIN_DB" -o 25 -t "$DWELL" \
     -e "$SCAN_SECONDS" --deadline-policy finish-hop --fft-window blackman --dc-mask-width 5000 --tune-delay 0.05 \
     --fft-threads 1 --max-threads 1 --partial-policy reject -F json -O "$OUT" > "$ERR" 2>&1
@@ -690,16 +693,38 @@ if [ "$PROCEDURE" = fullrange ]; then
   printf '%s\n' '{"version":1,"temperature_interval_s":1.0,"temperature_max_age_s":3.0}' > "$SESSION/telemetry-policy.json"
   FAILED=""
   VARIANTS="features-on features-off"; case " $PLAN_ARGS " in *" --only-on "*) VARIANTS=features-on;; *" --only-off "*) VARIANTS=features-off;; esac
+  # Headroom backoff: the survey covers 70 MHz-6 GHz, where FM/TV/GSM can overload a gain that suits the quiet bands.
+  # features-on carries the headroom check; when it rejects, the gain steps down 6 dB (not below 20 dB) and the
+  # sweep is repeated (evidence of every rejected attempt is kept). features-off then runs at the gain that passed,
+  # so the comparison stays at one gain.
+  GUSED="$GAIN_DB"; GTRIES=""; PHASE=capture
   for VARIANT in $VARIANTS; do
     OUT="$SESSION/$VARIANT.jsonl"
-    EXTRA=""; [ "$VARIANT" = features-on ] && EXTRA="--rf-state --headroom --headroom-retries 2 --rejection-evidence $SESSION/rejected-iq-$STAMP --ensure-coverage --telemetry-policy $SESSION/telemetry-policy.json"
-    # shellcheck disable=SC2046
-    "$PY" -c 'import sys;from soapypower.experiments import scan_argv;print("\0".join(scan_argv(sys.argv[1],70e6,6e9,float(sys.argv[2]),sys.argv[3],antenna=sys.argv[4],gain_db=float(sys.argv[5]),executable=sys.argv[6])))' \
-      "$DEV" "$SCAN_SECONDS" "$OUT" "$ANTENNA" "$GAIN_DB" "$WRAP" > "$SESSION/$VARIANT.argv0" || { FAILED="$FAILED $VARIANT"; continue; }
-    ARGS=(); while IFS= read -r -d '' a; do ARGS+=("$a"); done < "$SESSION/$VARIANT.argv0"
-    "${ARGS[@]}" $EXTRA; RC=$?
-    echo "== $VARIANT exit $RC"; [ $RC -eq 0 ] || FAILED="$FAILED $VARIANT"
+    while :; do
+      EXTRA=""; [ "$VARIANT" = features-on ] && EXTRA="--rf-state --headroom --headroom-retries 2 --rejection-evidence $SESSION/rejected-iq-$STAMP-g$GUSED --ensure-coverage --telemetry-policy $SESSION/telemetry-policy.json"
+      # shellcheck disable=SC2046
+      "$PY" -c 'import sys;from soapypower.experiments import scan_argv;print("\0".join(scan_argv(sys.argv[1],70e6,6e9,float(sys.argv[2]),sys.argv[3],antenna=sys.argv[4],gain_db=float(sys.argv[5]),executable=sys.argv[6])))' \
+        "$DEV" "$SCAN_SECONDS" "$OUT" "$ANTENNA" "$GUSED" "$WRAP" > "$SESSION/$VARIANT.argv0" || { RC=99; break; }
+      ARGS=(); while IFS= read -r -d '' a; do ARGS+=("$a"); done < "$SESSION/$VARIANT.argv0"
+      VLOG="$SESSION/$VARIANT-g$GUSED.log"
+      "${ARGS[@]}" $EXTRA > >(tee "$VLOG") 2>&1; RC=$?
+      echo "== $VARIANT gain $GUSED dB exit $RC"
+      if [ "$VARIANT" = features-on ] && [ "$RC" -ne 0 ] && grep -q 'headroom rejected' "$VLOG" 2>/dev/null; then
+        GTRIES="$GTRIES $GUSED"
+        NEXT=$(awk -v g="$GUSED" 'BEGIN{n=g-6; if(n<20)n=20; print (g<=20)?"":n}')
+        if [ -n "$NEXT" ]; then
+          echo "== headroom rejected at $GUSED dB: repeating features-on at $NEXT dB"
+          mv "$OUT" "$SESSION/$VARIANT-g$GUSED.rejected.jsonl" 2>/dev/null || true
+          GUSED="$NEXT"; continue
+        fi
+      fi
+      break
+    done
+    [ $RC -eq 0 ] || FAILED="$FAILED $VARIANT"
   done
+  printf '{"version":1,"requested_gain_db":%s,"used_gain_db":%s,"headroom_rejected_at_db":[%s]}\n' "$GAIN_DB" "$GUSED" \
+    "$(echo $GTRIES | tr ' ' ',')" > "$SESSION/fullrange-gain.json"
+  PHASE=report
   "$PY" "$REPO/tools/fullrange_compare.py" "$SESSION" --input "$INPUT" > "$SESSION/compare.json" 2> "$SESSION/compare.err"; echo "== compare exit $?"
   # autogenerate the 3D waterfalls / intermittency / merged PDF into $SESSION/report (never fails the run; needs matplotlib)
   # (uses the first python that can import numpy + matplotlib: the SDR python often lacks them)
@@ -712,7 +737,7 @@ if [ "$PROCEDURE" = fullrange ]; then
   fi
   RESULT="done"; [ -n "$FAILED" ] && RESULT="partial:$FAILED"
   finish "SESSION=$SESSION
-RESULT=$RESULT"
+RESULT=$RESULT;GAIN_REQUESTED=$GAIN_DB;GAIN_USED=$GUSED"
   [ -z "$FAILED" ]; exit $?
 fi
 SUITE="$OUTDIR/suite-$STAMP.json"

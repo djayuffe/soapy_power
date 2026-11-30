@@ -320,12 +320,16 @@ def make_pdf(A, out, tag):
     ax.text(0.99, 0.5, f"reads reach {max(v for _, v in series.get('read_latency_max_ms', [(0, 0)])):.0f} ms — more than twice the default ring — with no overflow: the enlarged ring absorbed them", transform=ax.transAxes, ha='right', fontsize=10, color=C4)
     ax.set_xlabel('record'); ax.set_ylabel('ms (cumulative maxima)'); ax.legend(frameon=False, loc='upper left'); ax.set_title('Driver read latency and RX scheduling gaps')
     done(fig, 'p9_timing')
+    if A.get('deep'):
+        import deep_search as ds
+        ds.page(A, A['deep'], pdf, out, tag)
     # ---- 10 method
     fig = page(pdf, 'Method and limits')
     txt = ("Data: soapy_power -F json records; one sweep = all hops in ascending order; the central 1.5 MHz of each 2 MHz hop is stitched (hop spacing).\n"
            "Averages are power-domain means; 'residual' = level − artifact template − slow floor (30th percentile over 200 kHz).\n"
            "Artifact template = median over hops of (hop median − baseline at 0.49–0.73 of the half-span); valid because it is the same in every hop.\n"
            "Candidates = ≥ 0.5 dB above floor in the 10-min mean, excluding ±12 kHz around each hop centre; 'detected' = single sweep > 3 σ_sweep.\n"
+           "Below the noise floor: lines ≥ 5 σ of the measured integrated (trimmed time-mean) noise in both halves, and a blind drift search (≥ 6.5 σ).\n"
            "Welch theory: σ(dB) = 4.343·√((1+2ρ²)/K), ρ = 0.1661 for Blackman at 50 % overlap (Harris, 1978).\n\n"
            "Limits: levels are relative (not dBm); a line surviving this analysis may still be a receiver spur — retune the LO by a few hundred kHz\n"
            "(real carriers keep their RF frequency) or terminate the input (spurs stay). Features inside ±100 kHz of a hop centre are only\n"
@@ -346,7 +350,17 @@ def _generate(output_override=None):
     import hopscan_waterfall as hw
     A['W'] = hw.prepare(A)
     A['summary']['events'] = [{k: v for k, v in e.items() if k not in ('r0', 'r1', 'c0', 'c1')} for e in A['W']['events']]
+    import deep_search as ds
+    try:                                       # below the noise floor: integration and drift search, never costs the report
+        A['deep'] = ds.hopscan(A)
+        A['summary']['subnoise'] = dict(ds.public(A['deep']), totals=ds.totals(A['deep']))
+    except Exception as error:
+        import traceback
+        traceback.print_exc()
+        A['summary']['subnoise'] = dict(available=False, reason=f'{type(error).__name__}: {error}')
     make_pdf(A, out, tag)
+    if A.get('deep'):
+        ds.write_csv(A['deep'], out, tag)
     (out / f'{tag}_summary.json').write_text(json.dumps(A['summary'], indent=1))
     with open(out / f'{tag}_candidates.csv', 'w', newline='') as fh:
         w = csv.writer(fh); w.writerow(['f_mhz', 'width_khz', 'peak_excess_db', 'maxhold_excess_db', 'sweeps_detected_pct', 'level_sd_db', 'z_mean', 'hop_center_mhz', 'offset_khz'])

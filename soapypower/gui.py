@@ -428,6 +428,16 @@ def job_summary(job):
         return (state if state in default else 'failed'), str(job.get('reason') or default.get(state, 'Unknown state'))
     code = job.get('exit')
     if job.get('stop') == 'cancelled':
+        if (
+            result == 'terminated'
+        ):  # the graceful stop did not apply (e.g. the report was being built): say what is left
+            return 'cancelled', 'Cancelled while running' + (
+                '; accepted data kept, report incomplete (use Generate report)'
+                if fields.get('PHASE') == 'report'
+                else '; accepted data kept'
+                if 'SESSION' in fields
+                else ''
+            )
         return 'cancelled', 'Cancelled while running' + (
             '; accepted data and report kept' if 'SESSION' in fields else ''
         )
@@ -455,7 +465,13 @@ def job_summary(job):
     elif result == 'superscan_plan_failed':
         text = 'The satellite band plan could not be built.'
     elif result == 'terminated':
-        text = 'Stopped by the runner'
+        text = 'Stopped by the runner' + (
+            ' during report generation; accepted data kept, report incomplete (use Generate report)'
+            if fields.get('PHASE') == 'report'
+            else ' during acquisition'
+            if fields.get('PHASE') == 'capture'
+            else ''
+        )
     elif result == 'superscan_stopped' or result == 'superscan_exit_130':
         # The supervisor honoured a stop request (GUI Abort, queue cancel, runner limit): accepted data is kept.
         stopped = True
@@ -472,6 +488,17 @@ def job_summary(job):
             else 'Completed; report generation failed'
             if rc == '0'
             else 'Acquisition ended with exit {}'.format(rc)
+        )
+    elif fields.get('GAIN_USED') and (result == 'done' or result.startswith('partial')):
+        # full-range survey: features-on backs its gain off after headroom rejections
+        text = (
+            'Completed' if result == 'done' else 'Incomplete ({} failed)'.format(result.split(':', 1)[-1].strip())
+        ) + (
+            '; gain backed off from {} to {} dB after headroom rejections'.format(
+                fields.get('GAIN_REQUESTED'), fields['GAIN_USED']
+            )
+            if fields['GAIN_USED'] != fields.get('GAIN_REQUESTED')
+            else ''
         )
     elif result.startswith('reanalyze_'):
         text = 'Report regenerated' if result == 'reanalyze_0' else 'Report generation failed ({})'.format(result)

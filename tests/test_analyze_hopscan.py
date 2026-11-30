@@ -10,9 +10,14 @@ except Exception:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 
 
+def iso(t):
+    import datetime
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat()
+
+
 @unittest.skipUnless(HAVE, 'needs matplotlib, scipy and POSIX')
 class AnalyzeHopscanTests(unittest.TestCase):
-    def synthetic(self, path, sweeps=8, line_offset_bins=410):
+    def synthetic(self, path, sweeps=8, line_offset_bins=410, weak_db=0.0):
         rng = np.random.default_rng(1); n = 8192; step = 244.140625; k = np.arange(n) - n // 2
         skirt = 8.5 * np.exp(-np.log(np.maximum(abs(k), 12) / 12) / 3.5)          # same artifact in every hop
         with open(path, 'w') as fh:
@@ -21,10 +26,11 @@ class AnalyzeHopscanTests(unittest.TestCase):
                 for h, c in enumerate((140.75e6, 142.25e6, 143.75e6)):
                     p = -134.9 + skirt + rng.normal(0, 0.28, n)
                     if h == 1: p[n // 2 + line_offset_bins] += 2.0                   # a real line in one hop only
+                    if h == 0 and weak_db: p[n // 2 - 700] += weak_db                # a steady carrier under the noise
                     p[n // 2 - 10:n // 2 + 11] = np.nan
                     rec = dict(version=2, bin_width_hz=step, first_bin_center_hz=c - n // 2 * step, step_hz=step,
                                start_hz=c - n // 2 * step, stop_hz=c + n // 2 * step, samples=1007616, unit='dB(input power/Hz)',
-                               time_start=f'2026-01-01T00:00:{(t % 60):06.3f}+00:00'.replace('00:00:', '00:00:'), time_stop=f'2026-01-01T00:00:{((t + .5) % 60):06.3f}+00:00',
+                               time_start=iso(t), time_stop=iso(t + .5),
                                power=[None if np.isnan(v) else float(v) for v in p],
                                metadata=dict(tuned_center_hz=c, measurement_status='complete', continuity='verified', sample_rate_hz=2e6,
                                              window='blackman', window_enbw_hz=421.57, overlap_samples=4096, segment_count=245,
@@ -53,6 +59,28 @@ class AnalyzeHopscanTests(unittest.TestCase):
             # the skirt next to every hop centre must not be reported as a line
             self.assertFalse([c for c in summary['candidates'] if abs(c['offset_khz']) < 100 and c['hop'] != 1 or (abs(c['offset_khz']) < 12)])
             self.assertAlmostEqual(summary['sweep_to_sweep_sd_db'], 0.28, delta=0.05)
+
+    def test_integration_finds_a_carrier_no_sweep_shows(self):
+        import analyze_hopscan as ah
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'scan.jsonl'; out = Path(d) / 'out'; self.synthetic(src, sweeps=60, weak_db=0.25)   # SNR -12.5 dB per bin
+            sys_argv = sys.argv; sys.argv = ['x', str(src), str(out), '--tag', 't']
+            try:
+                self.assertEqual(ah.main(), 0)
+            finally:
+                sys.argv = sys_argv
+            summary = json.loads((out / 't_summary.json').read_text())
+            weak = 140.75 - 700 * 244.140625 / 1e6
+            self.assertFalse([c for c in summary['candidates'] if abs(c['f_mhz'] - weak) < 0.003])   # under the 0.5 dB line search
+            I = summary['subnoise']['bands'][0]['integrated']
+            hit = [c for c in I['candidates'] if abs(c['f_mhz'] - weak) < 0.001]
+            self.assertTrue(hit, I)
+            self.assertLess(hit[0]['z_per_look'], 1.5); self.assertTrue(hit[0]['persistent'])
+            self.assertAlmostEqual(hit[0]['snr_db'], -12.5, delta=2.0)
+            self.assertFalse([c for c in I['candidates'] if abs(c['f_mhz'] - (142.25 + 410 * 244.140625 / 1e6)) < 0.002])   # already a candidate
+            self.assertGreaterEqual(I['threshold_z'], max(5.0, I['deepest_dip_z']))       # no candidate weaker than the worst dip
+            self.assertTrue(all(c['z'] >= I['threshold_z'] for c in I['candidates']))
+            self.assertTrue((out / 't_p12_subnoise.png').exists() and (out / 't_subnoise.csv').exists())
 
     def test_waterfall_levels_records_blanks_centres_and_quantises_losslessly_enough(self):
         import analyze_hopscan as ah, hopscan_waterfall as hw
