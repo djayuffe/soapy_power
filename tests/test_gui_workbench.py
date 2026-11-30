@@ -323,3 +323,12 @@ def test_direct_worker_cannot_bypass_receiver_lock(tmp_path):
         with pytest.raises(ValueError, match='already leased'):
             jobs.worker(ROOT, tmp_path, request)
     assert not (tmp_path / ident).exists()
+
+
+def test_timed_acquisition_finishes_the_record_in_flight(tmp_path):
+    # 'partial_deadline' (exit 2) after a complete 300 s capture: the default deadline policy cut the last record
+    spec = jobs.plan(dict(command='acquisition', values={'device': 'driver=uhd,type=b200', 'partial_policy': 'reject'}, seconds=300), tmp_path)
+    argv = spec['argv']
+    assert argv[argv.index('--elapsed') + 1] == '300' and argv[argv.index('--deadline-policy') + 1] == 'finish-hop'
+    chosen = jobs.plan(dict(command='acquisition', values={'device': 'driver=uhd,type=b200', 'deadline_policy': 'interrupt'}, seconds=30), tmp_path)['argv']
+    assert chosen.count('--deadline-policy') == 1 and chosen[chosen.index('--deadline-policy') + 1] == 'interrupt'

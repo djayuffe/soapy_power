@@ -199,6 +199,11 @@ def plan(payload, sessions, folder=None):
             if 'format' not in values:
                 argv += ['--format', 'json']
             argv += ['--elapsed', str(seconds)]
+            if 'deadline_policy' not in values:
+                # A timed capture ends in the middle of a record; the default 'interrupt' turns that record into a
+                # partial one, which --partial-policy reject reports as a failed measurement (seen as
+                # 'partial_deadline', exit 2, after a full 300 s capture). Finish the record in flight instead.
+                argv += ['--deadline-policy', 'finish-hop']
             if values.get('headroom') or values.get('receiver_profile'):
                 argv += ['--rejection-evidence', str(target / 'rejected')]
     return dict(
