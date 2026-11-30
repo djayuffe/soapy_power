@@ -116,6 +116,17 @@ class DriftSearchTests(unittest.TestCase):
         r = ds.drift_search(B, f, STEP, 28.6, 144.8e6 * 7.6e3 ** 2 / (299792458.0 * 300e3))
         self.assertEqual(r['found'], 0, r['candidates'][:3])
 
+    def test_a_modulated_signal_on_a_fixed_channel_is_not_a_drifting_carrier(self):
+        import deep_search as ds
+        rows, bins = 40, 2500
+        L = residual(rows, bins, seed=41)
+        rng = np.random.default_rng(4)
+        for r in range(rows):                                            # FM voice: 12 kHz wide, level wandering per look
+            carrier(L, [r], lambda _: 1200 + rng.uniform(-10, 10), 10 ** (rng.uniform(-9, -5) / 10), width=12.0)
+        B = 10 * np.log10(L)
+        r = ds.drift_search(B, 144.5e6 + np.arange(bins) * STEP, STEP, 28.6, 144.5e6 * 7.6e3 ** 2 / (299792458.0 * 300e3))
+        self.assertEqual(r['found'], 0, r['candidates'][:3])
+
     def test_stack_limit(self):
         import deep_search as ds
         ex, snr = ds.stack_limit(dict(base_lin=1.0, spread_lin=0.01), 7.0)

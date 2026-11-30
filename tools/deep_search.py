@@ -34,6 +34,7 @@ MIN_ROWS = 6
 MAX_DRIFT_BINS = 48  # bins per look; beyond this the revisit is too slow for a linear search
 Z_CLIP = 5.0  # per-look contribution cap: one strong burst cannot make a drifting carrier out of noise
 Z_LOOK = 5.0  # a single look shows a carrier from here on (the per-sweep searches' own threshold)
+DRIFT_CONTRAST = 0.6  # a non-drifting path through the same bins must stay below this share of the drift z
 BASE_BINS = 101  # running-median baseline of the mean spectrum
 
 
@@ -258,10 +259,26 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
     zt = max(z, ctrl_max + 0.25) if np.isfinite(ctrl_max) else z
     found, _ = search(1.0, zt)
     hits = []
+
+    def straight(c0, k):
+        """z of a non-drifting path through bin k over the same looks."""
+        if not 0 <= k < nb:
+            return -np.inf
+        n = float(F[c0 : c0 + K, k].sum())
+        return float(W[c0 : c0 + K, k].sum() / math.sqrt(n)) if n else -np.inf
+
+    rejected_static = 0
     for zz, c0, j, d in found:
         path = [(c0 + r, j + int(round(d * r))) for r in range(K) if 0 <= j + int(round(d * r)) < nb]
-        if path and not (exclude is not None and any(exclude(r, f[k]) for r, k in path)):
-            hits.append(dict(z=zz, d=d, path=path))
+        if not path or (exclude is not None and any(exclude(r, f[k]) for r, k in path)):
+            continue
+        # a drifting carrier is selective in drift; a wide or modulated signal that sits still sums just as well
+        # along a non-drifting path through the same bins (FM voice, data bursts on a fixed channel)
+        z0 = max(straight(c0, path[0][1]), straight(c0, path[len(path) // 2][1]), straight(c0, path[-1][1]))
+        if z0 >= DRIFT_CONTRAST * zz:
+            rejected_static += 1
+            continue
+        hits.append(dict(z=zz, d=d, path=path, z_static=z0))
     # one carrier crosses several chunks (some below threshold): link hits whose paths continue each other
     parent = list(range(len(hits)))
 
@@ -324,6 +341,7 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
         candidates=cands[:60],
         found=len(cands),
         control_hits=len(ctrl),
+        rejected_static=int(rejected_static),
         limit_snr_db=_f(
             10 * math.log10(zt / math.sqrt(K) * float(np.nanmedian(s_r))) if np.isfinite(np.nanmedian(s_r)) else None, 2
         ),
