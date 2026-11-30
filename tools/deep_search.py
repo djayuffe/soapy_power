@@ -616,8 +616,26 @@ def page(A, res, pdf, out, tag, title_extra=''):
             ax.set_ylim(-8, 25)
             ax.set_xlim(np.nanmin(fm), np.nanmax(fm))
         I = b['integrated']
+        if Z is None:
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.text(
+                0.5,
+                0.5,
+                f"{I.get('looks', 0)} look{'' if I.get('looks') == 1 else 's'} per bin: no integration ({I.get('reason', '')})",
+                transform=ax.transAxes,
+                ha='center',
+                va='center',
+                color='#8fa0bd',
+                fontsize=9,
+            )
         ax.set_title(
-            f"{b['band']} · {I.get('looks_median', 0)} looks · σ {I.get('sigma_look_db') or 0:.3f} → {I.get('sigma_integrated_db') or 0:.4f} dB",
+            f"{b['band']} · {I.get('looks_median', I.get('looks', 0))} looks"
+            + (
+                f" · σ {I['sigma_look_db']:.3f} → {I['sigma_integrated_db']:.4f} dB"
+                if I.get('sigma_integrated_db')
+                else ''
+            ),
             fontsize=8.5,
             loc='left',
         )
@@ -635,7 +653,11 @@ def page(A, res, pdf, out, tag, title_extra=''):
             return 'RF, ' + o[o.find('all ') + 4 :].rstrip(')')
         if o.startswith('LO spur candidate'):
             return 'LO spur? ' + o[o.find('(') :][:20]
-        return {'single LO (unverified)': '1 LO, unverified', 'not resolved per LO': 'per-LO unresolved'}.get(o, o[:24])
+        return {
+            'single LO (unverified)': '1 LO, unverified',
+            'not resolved per LO': 'per-LO unresolved',
+            'one LO per bin (retune to verify)': '1 LO, retune to verify',
+        }.get(o, o[:24])
 
     drift_rows, line_rows = [], []
     for b in B:
@@ -687,14 +709,26 @@ def page(A, res, pdf, out, tag, title_extra=''):
         at.text(
             0.5,
             0.6,
-            'no carrier below the per-sweep floor passed the searches',
+            'no carrier below the per-sweep floor passed the searches'
+            if any(not b['integrated'].get('reason') for b in B)
+            else 'too few looks per bin for integration in this run',
             ha='center',
             color='#8fa0bd',
             fontsize=12,
         )
     lines = []
+    short_looks = [b['band'].split(' (')[0] for b in B if b['integrated'].get('reason')]
+    if short_looks:  # e.g. sat-all: one look per hop in a 10-minute run
+        looks = max((b['integrated'].get('looks') or 0) for b in B)
+        lines.append(
+            f"No integration in {len(short_looks)} of {len(B)} bands ({', '.join(short_looks[:4])}{' …' if len(short_looks) > 4 else ''}): "
+            f"{looks} look{'' if looks == 1 else 's'} per bin, at least {MIN_ROWS} are needed. A longer run or a narrower plan "
+            'revisits each hop often enough; the per-sweep searches still ran.'
+        )
     for b in B:
         I, D = b['integrated'], b['drift']
+        if I.get('reason'):
+            continue
         lim = (
             f"{b['band'].split(' (')[0]}: one look {I.get('limit_look_snr_db')} dB SNR/bin → integrated {I.get('limit_integrated_snr_db')} dB "
             f"(+{I.get('processing_gain_db')} dB, no RF gain)"
