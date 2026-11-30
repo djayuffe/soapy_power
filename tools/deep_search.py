@@ -653,7 +653,11 @@ def page(A, res, pdf, out, tag, title_extra=''):
             return 'RF, ' + o[o.find('all ') + 4 :].rstrip(')')
         if o.startswith('LO spur candidate'):
             return 'LO spur? ' + o[o.find('(') :][:20]
-        return {'single LO (unverified)': '1 LO, unverified', 'not resolved per LO': 'per-LO unresolved'}.get(o, o[:24])
+        return {
+            'single LO (unverified)': '1 LO, unverified',
+            'not resolved per LO': 'per-LO unresolved',
+            'one LO per bin (retune to verify)': '1 LO, retune to verify',
+        }.get(o, o[:24])
 
     drift_rows, line_rows = [], []
     for b in B:
