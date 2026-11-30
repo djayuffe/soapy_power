@@ -211,6 +211,58 @@ transmitter's mode and baud, down to the resolution limit (7 bins).
 Satellites that passed above 10° with an active in-band downlink and were not heard are listed. Their
 absence is evidence about this receiver and antenna, not about the satellite.
 
+## Doppler post-analysis
+
+`tools/doppler_post.py` runs after identification on every Doppler-consistent candidate (track, orbit,
+guided, stacked). Frequency-only coincidences are not analysed.
+
+**Geometry at every point.** SGP4 gives azimuth, elevation, slant range, range rate, the predicted
+Doppler and its rate at the exact time of each measured point (the dwell midpoint of its hop), and the
+elevation mask at that azimuth.
+
+**Model.** f_obs(t) = f_ref·(1 − ṙ(t + dt)/c) + offset + drift·(t − t_mid), with f_ref the listed
+downlink (or, for an orbit-only match, the observed centre). For every trial dt in ±90 s (0.25 s steps)
+the offset and drift are solved by least squares. A timing error changes the Doppler shape in proportion
+to the Doppler rate, which is largest at TCA, so it separates from a linear drift.
+
+| Result | Meaning |
+| --- | --- |
+| offset | transmitter frequency offset at t_mid (Hz) |
+| drift | oscillator drift during the pass (Hz/s, and Hz over the measured span) |
+| dt, along-track km | the satellite runs dt seconds ahead of its TLE (observed TCA = predicted TCA − dt); × mean orbital speed from the TLE mean motion. Reported only when the data constrain it: the rms must rise ≥ 25 % 10 s away and the predicted Doppler must move ≥ 4 bins across the points. Otherwise timing trades against the offset ("not constrained"). |
+| TCA | predicted (range rate through zero), observed (from dt) and from the S-curve fit of a track |
+| extremes | largest observed Doppler and Doppler rate (local straight-line fit over ±1.6 sweeps) with the azimuth/elevation where they occur, next to the predicted values there and over the whole pass |
+| level vs range | slope k of the level against −20·log10(range); 1 is free-space spreading. Antenna pattern, polarisation and fading move it. Needs ≥ 8 points over ≥ 3 dB of range. |
+
+**Full az/el trace.** Every candidate's pass is computed from AOS to LOS above the geometric horizon at
+1 s, with TCA, the highest point and the azimuth/elevation at AOS, TCA and LOS. The candidate page
+draws it on a sky plot (north up, east right, zenith at the centre, the mask shaded), with the scanned
+part and every measured point coloured by level. The overview page draws every in-band pass of the run.
+
+**Points along the prediction.** With the fitted model, each sweep is searched within the Doppler smear
+of one dwell plus 1 s of timing error (≥ 4.5 σ, persistent lines masked). This follows the steep part
+near TCA that the rate-gated tracker can lose. The fits use the detected points only; the extremes are
+reported for both sets.
+
+**Extreme Doppler.** For every predicted in-band pass and every eligible downlink: the largest Doppler
+shift and rate over the pass and over its scanned part above the mask, the Doppler smear inside one
+dwell (bins, and the loss on a carrier), the frequency step between two looks, the tracker gate, the
+looks during the steep part (|rate| ≥ half its maximum) and a verdict: *trackable*, *exceeds the
+tracker gate*, *smeared*, or *steep part sampled n times*. A zenith pass at 2.2 GHz reaches about
+800 Hz/s, so `sat-s` at 2 MS/s (one look every four minutes) cannot follow it and even a 3 s revisit
+exceeds the gate; the guided and stacked searches follow the prediction and do not need it. Observed
+drifting tracks faster or wider than any LEO pass at their carrier are listed as not satellites
+(aircraft scatter, LO or interference).
+
+Outputs per partition: `superscan_p10_doppler_post.png` (overview and all-pass sky plot),
+`superscan_p10_doppler_<n>.png` (one page per candidate), `superscan_p11_extreme_doppler.png`,
+`superscan_doppler_trace.csv` (every point: geometry, model, residual, level),
+`superscan_pass_azel.csv` (every pass AOS to LOS: 1 s for candidates, 5 s otherwise; azimuth,
+elevation, range, range rate, mask, in scan, heard), `superscan_doppler_extremes.csv`, and
+`doppler_post` in `superscan_summary.json`. The observer coordinates are not written, but azimuth,
+elevation and range of known satellites over time locate the observer as well as the pass tables do:
+keep session reports private.
+
 ## Reports and publication
 
 All reports and references are published through `tools/report_bundle.py`:
@@ -260,6 +312,7 @@ structured file's digest would let someone confirm a guessed location. Do not co
 | `tools/superscan_run.py` | Supervise attempts, credit time, recover, and answer operator controls. |
 | `tools/analyze_superscan.py` | Analyse one capture partition (waterfalls, tracks, lines, identification). |
 | `tools/superscan_id.py` | Identification module used by the analysis. |
+| `tools/doppler_post.py` | Doppler post-analysis, full az/el traces and extreme Doppler, used by the analysis. |
 | `tools/analyze_scan_set.py` | Combined report over sessions and partitions, telemetry and retained IQ. |
 | `tools/report_bundle.py` | Atomic publication, `verify` and `prune` of report/reference bundles. |
 

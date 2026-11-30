@@ -285,6 +285,7 @@ def identify(A, satdb_dir=None, qth_path=None):
     res['excluded_elements'] = [dict(norad=x['norad'], **e) for x, e in eligibility if not e['eligible']]
     tles = [x for x, e in eligibility if e['eligible']]
     preds = sd.predict(db, qth, t0, t1, bands, max_tle_age_days=max_age)
+    A['_orbit'] = dict(qth=qth, preds=preds, tles={int(x['norad']): x for x in tles})   # private: Doppler post-analysis
     res['available'] = True; res['qth_source'] = qth.get('source', '')
     res['mask'] = sd.horizon_module().public(qth)          # profile and summary only; never the position
     used = set()
@@ -371,7 +372,7 @@ def identify(A, satdb_dir=None, qth_path=None):
                                        mode=tx['mode'], baud=tx['baud'], f_tx_hz=tx['f_hz'], offset_hz=off, rms_hz=float(np.std([h[3] for h in g])),
                                        confidence=(f"guided ({len(g)} sweeps)" + (' ambiguous: ' + ', '.join(same[:3]) if same else '')) if disc else 'frequency-only',
                                        note='' if disc else f'{len(g)} guided hits, but the predicted Doppler is too flat across them to exclude a fixed transmitter',
-                                       hits=[(round(h[1], 1), round(h[2]), round(h[3])) for h in g], alternatives=len(same),
+                                       hits=[(round(h[1], 1), round(h[2]), round(h[3])) for h in g], hit_levels_db=[round(float(h[4]), 3) for h in g], alternatives=len(same),
                                        format_check=sd.format_consistency(tx, fmt['bw_hz'], step), peak_db=lv))
                 res['guided'].append(dict(norad=p['norad'], name=p['name'], f_mhz=tx['f_hz'] / 1e6, sweeps=len(g), offset_hz=off, peak_db=lv, discriminating=disc))
                 break
@@ -438,6 +439,7 @@ def identify(A, satdb_dir=None, qth_path=None):
                    t_rise_s=p['t_rise'] - t_ref, t_set_s=p['t_set'] - t_ref, heard=p['norad'] in used, candidate=p['norad'] in cand,
                    transmitters=[dict(f_mhz=x['f_hz'] / 1e6, mode=x['mode'], baud=x['baud'], alive=x['alive'], status=x['status'], description=x['description']) for x in p['transmitters']],
                    curve_t_s=(p['t'] - t_ref).tolist(), curve_el=np.nan_to_num(p['el'], nan=-90).tolist(), curve_rr=np.nan_to_num(p['rr']).tolist(),
+                   curve_az=np.nan_to_num(p['az']).round(3).tolist(), curve_range_km=np.nan_to_num(p['rng'] / 1e3).round(3).tolist(),
                    curve_mask=np.nan_to_num(p.get('mask', np.full(len(p['t']), float(qth.get('min_elevation_deg', 0)))), nan=90).round(3).tolist())
         res['passes'].append(row)
         if not row['heard'] and not row['candidate'] and alive and p['max_el'] >= 10:
