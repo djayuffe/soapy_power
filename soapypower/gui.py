@@ -59,6 +59,10 @@ GEOQFH_FILES = frozenset(
     ]
 )
 LOG = logging.getLogger('soapypower.gui')
+AUDITED = frozenset(
+    '/api/' + x
+    for x in ('stop', 'abort', 'pause', 'resume', 'retry', 'cancel', 'scan', 'report', 'expert-control', 'probe')
+)
 
 
 def mapping(value):
@@ -386,6 +390,27 @@ def request_kind(r):
     )
 
 
+def stop_text(fields):
+    """'Aborted from the GUI at 13:49:31 UTC after 22.8 of 30 min; accepted data kept; report ready'."""
+    who = {'gui': 'Aborted from the GUI', 'runner': 'Stopped by the runner'}.get(fields.get('BY'), 'Stopped on request')
+    at = fields.get('AT', '')
+    at = ' at {} UTC'.format(at[11:19]) if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d.*', at) else ''
+    try:
+        kept, wanted = float(fields['KEPT_S']), float(fields['REQ_S'])
+        span = ' after {:.1f} of {:.0f} min'.format(kept / 60, wanted / 60)
+    except (KeyError, ValueError):
+        span = ''
+    report = fields.get('REPORT')
+    tail = (
+        '; report ready'
+        if report == '0'
+        else '; report generation failed'
+        if report not in (None, '', 'skipped')
+        else ''
+    )
+    return who + at + span + '; accepted data kept' + tail
+
+
 def job_summary(job):
     """(outcome, message) for a runner status: ok | failed | running | cancelled | expired | interrupted | rejected."""
     state = job.get('state')
@@ -409,6 +434,7 @@ def job_summary(job):
     usb = fields.get('USB', '')
     holders = fields.get('HOLDERS', 'none')
     text = None
+    stopped = False
     if result == 'no_b200_stack':
         if usb in ('', 'absent'):
             text = 'B200 not found on USB. Check the USB cable, hub and power, then use Probe receiver.'
@@ -430,6 +456,14 @@ def job_summary(job):
         text = 'The satellite band plan could not be built.'
     elif result == 'terminated':
         text = 'Stopped by the runner'
+    elif result == 'superscan_stopped' or result == 'superscan_exit_130':
+        # The supervisor honoured a stop request (GUI Abort, queue cancel, runner limit): accepted data is kept.
+        stopped = True
+        text = stop_text(fields)
+    elif result == 'superscan_interrupted':
+        text = 'Acquisition interrupted by a signal (no stop request); accepted data kept' + (
+            '; report ready' if fields.get('REPORT') == '0' else ''
+        )
     elif re.fullmatch(r'(superscan|hopscan)_exit_\d+', result):
         rc, report = result.rsplit('_', 1)[1], fields.get('REPORT')
         text = (
@@ -454,6 +488,8 @@ def job_summary(job):
         return 'failed', 'Stopped at the {} time limit'.format('{} s'.format(limit) if limit else 'run') + (
             '; ' + text if text else ''
         )
+    if stopped:
+        return 'cancelled', text
     ok = code == 0
     return ('ok' if ok else 'failed'), text or ('Finished' if ok else 'Exit {}'.format(code))
 
@@ -1196,7 +1232,15 @@ class Control:
                 path = folder / 'stop-request.json'
                 try:
                     with path.open('x') as f:
-                        json.dump({'version': 1, 'action': 'stop'}, f)
+                        json.dump(
+                            {
+                                'version': 1,
+                                'action': 'stop',
+                                'source': 'gui',
+                                'requested_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                            },
+                            f,
+                        )
                 except FileExistsError:
                     pass
                 return {'state': 'stop_requested'}
@@ -1752,6 +1796,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send(404, {'error': 'Unknown action'})
                 return
+            if self.path in AUDITED:  # who changed acquisition state, for later attribution (no coordinates logged)
+                LOG.info(
+                    'action %s %s -> %s · client %s',
+                    self.path,
+                    json.dumps({k: data[k] for k in ('session', 'job', 'id', 'action', 'mode') if k in data}),
+                    json.dumps(result.get('state') if isinstance(result, dict) else None),
+                    re.sub(r'[^\x20-\x7e]', '?', self.headers.get('User-Agent') or '?')[:120],
+                )
             if request_id:
                 c.responses[request_id] = (fingerprint, result, time.monotonic())
                 while len(c.responses) > 128:

@@ -83,6 +83,15 @@ def test_run_findings_do_not_invent_headroom_or_sleep_causes():
     assert 'does not establish host sleep' in r[0]
 
 
+def test_requested_stop_is_reported_with_its_origin_not_as_a_failure():
+    abort=dict(action='abort',source='stop_request',requested_by='gui',requested_utc='2026-11-30T13:49:31.9+00:00')
+    r=evidence_findings([dict(status='cancelled',credited_seconds=1365.2,requested_seconds=1800,remaining_seconds=434.8,
+                              attempts=[dict(failure_class='transport'),dict(failure_class='cancelled')],controls=[abort])],[])
+    assert r[0].startswith('Acquisition stopped from the GUI (Abort) at 13:49:31 UTC after 1365 of 1800 s')
+    assert 'not a receiver failure' in r[0] and '1 transport-failure attempts' in r[1]
+    assert len(evidence_findings([dict(status='completed',attempts=[],controls=[])],[]))==3
+
+
 def test_complete_pdf_report_accepts_transport_evidence_without_metrics(tmp_path):
     needs('matplotlib', 'scipy', 'reportlab', 'pypdf')
     from test_analyze_superscan import synth,BANDS

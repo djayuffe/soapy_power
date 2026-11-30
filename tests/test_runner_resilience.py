@@ -245,7 +245,8 @@ printf 'SESSION=%s\\nRESULT=superscan_exit_0\\nREPORT=0\\n' "$S" > "$SPR_SESSION
     result = status(sessions / 'status/capture.json')
     assert (result['state'], result['exit'], result['stop']) == ('finished', 0, 'cancelled')
     assert 'RESULT=superscan_exit_0' in result['result']
-    assert json.loads((sessions / 'superscan-1/stop-request.json').read_text())['source'] == 'runner'
+    stop = json.loads((sessions / 'superscan-1/stop-request.json').read_text())
+    assert stop['source'] == 'runner' and stop['requested_utc']
 
 
 def test_waiting_runner_still_runs_immediate_requests_and_publishes_heartbeat(setup_runner):

@@ -534,15 +534,17 @@ def _supervise(
         raise
     finally:
         if state['status'] == 'cancelled':
-            state['controls'].append(
-                dict(
-                    id=None,
-                    action='abort',
-                    acknowledged_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    credited_seconds=state['credited_seconds'],
-                    source='stop_request' if (session / 'stop-request.json').exists() else 'interrupt',
-                )
+            requested = (session / 'stop-request.json').exists()
+            entry = dict(
+                id=None,
+                action='abort',
+                acknowledged_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                credited_seconds=state['credited_seconds'],
+                source='stop_request' if requested else 'interrupt',
             )
+            if requested:
+                entry['requested_by'], entry['requested_utc'] = stop_origin(session / 'stop-request.json')
+            state['controls'].append(entry)
         if state['status'] == 'running':
             state['status'] = 'completed' if result == 0 else 'incomplete'
         state['current_attempt'] = None
@@ -550,6 +552,23 @@ def _supervise(
         state['last_failure_class'] = last_class
         publish(manifest, state)
     return result
+
+
+def stop_origin(path):
+    """(requested_by, requested_utc) from a stop-request.json; tolerant of old or empty files."""
+    try:
+        if path.stat().st_size > 4096:
+            return 'unknown', None
+        value = json.loads(path.read_text(encoding='utf-8') or '{}')
+    except (OSError, ValueError):
+        return 'unknown', None
+    if not isinstance(value, dict):
+        return 'unknown', None
+    by = value.get('source')
+    at = value.get('requested_utc')
+    by = by if isinstance(by, str) and re.fullmatch(r'[a-z][a-z_-]{0,31}', by) else 'unknown'
+    at = at if isinstance(at, str) and re.fullmatch(r'[0-9T:.+\-Z ]{10,40}', at) else None
+    return by, at
 
 
 def supervise(session, command, seconds, gain, **policy):
@@ -583,7 +602,33 @@ def supervise(session, command, seconds, gain, **policy):
         return _supervise(folder, command, seconds, gain, lease_fd=stream.fileno(), **policy)
 
 
+def stop_summary(session):
+    """'BY=gui;AT=…;KEPT_S=1365;REQ_S=1800' when the manifest ended on an honoured stop request, else None."""
+    try:
+        m = json.loads((Path(session) / 'captures.json').read_text(encoding='utf-8'))
+        last = (m.get('controls') or [{}])[-1]
+        if m.get('status') != 'cancelled' or last.get('action') != 'abort' or last.get('source') != 'stop_request':
+            return None
+        by = (
+            last.get('requested_by')
+            if re.fullmatch(r'[a-z][a-z_-]{0,31}', str(last.get('requested_by')))
+            else 'unknown'
+        )
+        at = str(last.get('requested_utc') or last.get('acknowledged_utc') or '')
+        at = at if re.fullmatch(r'[0-9T:.+\-Z ]{10,40}', at) else ''
+        return 'BY={};AT={};KEPT_S={:.0f};REQ_S={:.0f}'.format(
+            by, at, float(m.get('credited_seconds') or 0), float(m.get('requested_seconds') or 0)
+        )
+    except (OSError, ValueError, TypeError, AttributeError, IndexError):
+        return None
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--stop-summary':
+        text = stop_summary(sys.argv[2])
+        if text:
+            print(text)
+        return 0 if text else 1
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('session')
     p.add_argument('--seconds', type=float, required=True)

@@ -378,7 +378,26 @@ def evidence_findings(supervision, rejected):
     transport = sum(a.get('failure_class') == 'transport' for a in attempts)
     headroom = sum(r['evidence_class'] == 'headroom_rejection' for r in rejected)
     retained_transport = sum(r['evidence_class'] == 'transport_failure' for r in rejected)
-    return [
+    stops = []
+    for session in supervision:
+        last = (session.get('controls') or [{}])[-1]
+        if session.get('status') != 'cancelled' or last.get('action') != 'abort':
+            continue
+        who = {'gui': 'from the GUI (Abort)', 'runner': 'by the runner (queue cancel or time limit)'}.get(
+            last.get('requested_by'), 'on request' if last.get('source') == 'stop_request' else 'by a signal'
+        )
+        at = str(last.get('requested_utc') or last.get('acknowledged_utc') or '')
+        stops.append(
+            'Acquisition stopped {}{} after {:.0f} of {:.0f} s; accepted data up to the stop is analysed, the remaining {:.0f} s were not recorded. '
+            'A requested stop is not a receiver failure.'.format(
+                who,
+                ' at {} UTC'.format(at[11:19]) if len(at) >= 19 else '',
+                session.get('credited_seconds') or 0,
+                session.get('requested_seconds') or 0,
+                session.get('remaining_seconds') or 0,
+            )
+        )
+    return stops + [
         f'Observed source evidence: {len(supervision)} supervisor manifests, {len(attempts)} attempts, {transport} transport-failure attempts in those manifests; {len(rejected)} retained evidence acquisitions ({retained_transport} transport, {headroom} headroom). Original reasons and sample qualification are retained in the evidence appendix. A timeout alone does not establish host sleep, physical disconnect or bandwidth overload.',
         'Recovery policy: scan-scoped sleep prevention, bounded retries for recognized transport failures, a file-growth watchdog and bounded gain backoff only after hash-verified headroom evidence. Automatic gain selection supports a 12 dB pilot reserve; a manually selected gain does not imply this calibration was performed.',
         'Duration accounting: setup, inter-attempt downtime and within-attempt gaps above five seconds do not consume the scan budget. Qualified sequential scan span includes normal retune gaps; summed RF dwell is reported separately.',
@@ -503,6 +522,7 @@ def generate(output, sessions, *, render_pdf=True):
                     credited_seconds=m.get('credited_seconds'),
                     remaining_seconds=m.get('remaining_seconds'),
                     attempts=m.get('attempts', []),
+                    controls=m.get('controls', []),
                 )
             )
         for name in (
