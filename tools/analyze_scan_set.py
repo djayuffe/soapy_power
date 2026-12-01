@@ -25,12 +25,41 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 
+def page_caption(path):
+    """What a post-analysis page shows, for the index."""
+    parts = path.stem.split('_')
+    stem = parts[-1]
+    if 'subnoise' in path.stem:
+        return (
+            'De-Doppler planes (best z per drift and frequency) and the depth ladder of every search'
+            if stem == 'planes'
+            else 'Below the noise floor: integrated lines, blind drift search and guided-stack limits'
+        )
+    if 'extreme' in path.stem:
+        return 'Extreme Doppler: rate against carrier, tracker gate, smear in one dwell and sampling of every pass'
+    if stem == 'post':
+        return "Doppler overview: every candidate's fit and the sky of all passes"
+    if stem == 'math' and len(parts) > 1:
+        return (
+            f'Candidate {parts[-2]}, mathematics: de-Dopplered waterfall and its stack, χ² landscape with joint confidence '
+            'regions, line-of-sight velocity, Doppler rate, residual statistics and parameter correlations'
+        )
+    return f'Candidate {stem}: Doppler curve and model, residuals, timing fit and sky track'
+
+
 def doppler_page_order(path):
     """Post-analysis pages: Doppler overview, candidates in order, the extreme-Doppler page, then below the noise floor."""
-    stem = path.stem.split('_')[-1]
+    parts = path.stem.split('_')
+    stem = parts[-1]
     if 'subnoise' in path.stem:
-        return (3, 0)
-    return (2, 0) if 'extreme' in path.stem else (0, 0) if stem == 'post' else (1, int(stem) if stem.isdigit() else 0)
+        return (3, 1 if stem == 'planes' else 0, 0)
+    if 'extreme' in path.stem:
+        return (2, 0, 0)
+    if stem == 'post':
+        return (0, 0, 0)
+    if stem == 'math' and len(parts) > 1 and parts[-2].isdigit():  # each candidate's mathematics follows its page
+        return (1, int(parts[-2]), 1)
+    return (1, int(stem) if stem.isdigit() else 0, 0)
 
 
 def sources(session):
@@ -625,14 +654,24 @@ def generate(output, sessions, *, render_pdf=True):
             links = ''.join(
                 f'<li><a href="{folder}/{x.name}">{esc(x.name)}</a></li>'
                 for x in sorted((stage / folder).glob('*.html'))
+                if 'explorer' not in x.name
             )
-            post_imgs = ''.join(
-                '<img loading="lazy" src="{}/{}" alt="Doppler post-analysis">'.format(folder, x.name)
+            explorer = (
+                '<p><a class="btn" href="{}/superscan_doppler_explorer.html">Open the interactive Doppler explorer</a> '
+                '<span class="hint">move timing, offset and drift; the model, the de-Dopplered waterfall and the '
+                'residuals follow live</span></p>'.format(folder)
+                if (stage / folder / 'superscan_doppler_explorer.html').exists()
+                else ''
+            )
+            post_imgs = explorer + ''.join(
+                '<figure><a href="{0}/{1}"><img loading="lazy" src="{0}/{1}" alt="{2}"></a><figcaption>{2}</figcaption></figure>'.format(
+                    folder, x.name, esc(page_caption(x))
+                )
                 for x in sorted((stage / folder).glob('superscan_p1[012]_*.png'), key=doppler_page_order)
             )
             sections += f'<section><h2>Part {n + 1}: {p["sample_rate_hz"] / 1e6:g} MS/s / {esc(str(p["gain"]))}</h2><p>{p["records"]:,} records; {p["credited_scan_s"]:.2f} s credited scan time; {p["rf_dwell_s"]:.2f} s summed dwell. SHA-256 <code>{p["sha256"]}</code></p><p><a href="{folder}/superscan_analysis.pdf">Full partition PDF</a> · <a href="{folder}/superscan_summary.json">Complete signal/pass inventory</a> · <a href="{folder}/superscan_tracks.csv">Tracks CSV</a> · <a href="{folder}/superscan_lines.csv">Lines CSV</a> · <a href="{folder}/superscan_events.csv">Events CSV</a> · <a href="{folder}/superscan_plan.csv">Plan and coverage CSV</a> · <a href="{folder}/superscan_doppler_trace.csv">Doppler trace CSV</a> · <a href="{folder}/superscan_pass_azel.csv">Pass az/el CSV</a> · <a href="{folder}/superscan_doppler_extremes.csv">Doppler extremes CSV</a> · <a href="{folder}/superscan_subnoise.csv">Below-noise-floor CSV</a></p><img loading="lazy" src="{folder}/superscan_p1_summary.png"><img loading="lazy" src="{folder}/superscan_p2_plan.png" alt="Plan and coverage">{post_imgs}<details><summary>Native-resolution interactive waterfalls</summary><ul>{links}</ul></details></section>'
         (stage / 'index.html').write_text(
-            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Full partitioned SDR analysis</title><style>body{max-width:1280px;margin:auto;padding:32px;background:#0b1422;color:#e4eefc;font:16px/1.6 system-ui}h1{font-size:42px}h2{color:#70ddce}a{color:#7bd8ff}section{margin:25px 0;padding:22px;background:#14243a}img{width:100%}code{overflow-wrap:anywhere;font-size:12px}p,li{color:#c0d0e4}summary{cursor:pointer}</style>'
+            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Full partitioned SDR analysis</title><style>body{max-width:1280px;margin:auto;padding:32px;background:#0b1422;color:#e4eefc;font:16px/1.6 system-ui}h1{font-size:42px}h2{color:#70ddce}a{color:#7bd8ff}section{margin:25px 0;padding:22px;background:#14243a}img{width:100%;border-radius:6px}figure{margin:22px 0}figcaption{color:#8fa0bd;font-size:14px;margin-top:6px}.btn{display:inline-block;padding:9px 16px;margin:6px 0;border:1px solid #2e6f8e;border-radius:8px;background:#0f2a3d;font-weight:600;text-decoration:none}.btn:hover{background:#163a54}.hint{color:#8fa0bd;font-size:14px}code{overflow-wrap:anywhere;font-size:12px}p,li{color:#c0d0e4}summary{cursor:pointer}</style>'
             + f'<h1>Complete partitioned SDR scan analysis</h1><p>{report["records"]:,} accepted records · {report["spectral_bins"]:,} recorded spectral bins processed · {report["credited_scan_s"] / 60:.3f} minutes credited sequential scan time · {report["rf_dwell_s"] / 60:.3f} minutes summed RF dwell.</p><p>Gain/rate contexts and interruptions are preserved. Levels remain relative. All accepted records are processed; graphical pixel grids and thumbnails are display representations.</p><p><a href="full-analysis.pdf">Multipage full analysis</a> · <a href="summary.json">Complete analysis JSON</a> · <a href="telemetry.csv">Every-record telemetry CSV</a> · <a href="feature-telemetry/index.html">All telemetry and feature evidence</a> · <a href="bundle-manifest.json">Input/output hashes</a></p><img src="telemetry.png"><section><h2>Failure findings and fixes</h2><ul>'
             + ''.join('<li>' + esc(x) + '</li>' for x in report['findings'])
             + '</ul></section>'

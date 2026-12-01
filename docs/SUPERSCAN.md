@@ -257,8 +257,28 @@ exceeds the gate; the guided and stacked searches follow the prediction and do n
 drifting tracks faster or wider than any LEO pass at their carrier are listed as not satellites
 (aircraft scatter, LO or interference).
 
+**Doppler mathematics** (`tools/doppler_viz.py`, page `p10_doppler_<n>_math.png` after each candidate page):
+
+| Panel | What it shows |
+| --- | --- |
+| Waterfall around the curve | Residual dB over the floor of every sweep in a window of ± (maximum Doppler + offset + 4 kHz), with the fitted model, the measured points and the points found along the prediction. |
+| De-Dopplered waterfall and stack | Each sweep shifted by the model frequency at its own time: a correct model turns the satellite into a vertical line at 0 Hz. The linear mean over the sweeps is the Doppler-corrected matched filter. Its z is measured against the spread off the centre, so a carrier under the noise in every sweep shows up as a peak. A 40 s timing error smears it flat. |
+| χ²(Δt, Δf) | Chi-square over timing and offset with the drift solved exactly at every cell, and the joint 68.3 / 95.4 / 99.7 % regions (Δχ² 2.30 / 6.18 / 11.83). The window scales with the uncertainties. A closed ellipse is a constrained Δt. A long valley is the offset-timing trade-off of a low pass. |
+| Uncertainties and correlations | Covariance σ²(JᵀJ)⁻¹ at the solution, with σ² = RSS/(n − p) and the Jacobian ∂f/∂Δf = 1, ∂f/∂ḟ = t − t_m, ∂f/∂Δt = −f_ref·r̈(t + Δt)/c. Δt is also converted to km along track. |
+| Line-of-sight velocity | v_r = −c·(f − Δf − ḟ·(t − t_m) − f_ref)/f_ref from every point, against SGP4 ṙ(t + Δt). |
+| Doppler rate | Model rate against local straight-line fits of the points, with the jerk at TCA. |
+| Residuals | Histogram against the Gaussian of the fit σ. Skewness, excess kurtosis and the Durbin–Watson statistic: about 2 for white residuals, well below 2 when the model leaves structure (a wrong orbit, a missed drift). |
+
+**Interactive explorer** (`superscan_doppler_explorer.html`, self-contained, linked from the top of the
+report index). It holds every candidate's waterfall crop (16-bit levels), the SGP4 range-rate and sky
+grids, and the points. Moving Δt, Δf and ḟ redraws the model, the de-Dopplered view and its stack, the
+residuals (rms, Δχ²), the line-of-sight velocity and the √Δχ² profile over Δt (offset and drift
+re-solved at every Δt) live. *Fitted values* and *Δt = 0* reset the sliders. Hover the waterfall for time, frequency, level,
+model and the satellite's azimuth and elevation, marked on the sky track.
+
 Outputs per partition: `superscan_p10_doppler_post.png` (overview and all-pass sky plot),
-`superscan_p10_doppler_<n>.png` (one page per candidate), `superscan_p11_extreme_doppler.png`,
+`superscan_p10_doppler_<n>.png` (one page per candidate), `superscan_p10_doppler_<n>_math.png`,
+`superscan_doppler_explorer.html`, `superscan_p11_extreme_doppler.png`,
 `superscan_doppler_trace.csv` (every point: geometry, model, residual, level),
 `superscan_pass_azel.csv` (every pass AOS to LOS: 1 s for candidates, 5 s otherwise; azimuth,
 elevation, range, range rate, mask, in scan, heard), `superscan_doppler_extremes.csv`, and
@@ -289,6 +309,18 @@ On the 2026-11-30 08:56 run (63 looks per hop), the integrated mean reached −9
 against −3.4 to −4.2 dB for one look, a processing gain of 6–9 dB with no RF gain. The drift search reached
 −6.3 to −8.3 dB. It found KINEIS-2E's Doppler in looks at 3.3–3.8 σ, below the per-sweep threshold, with no orbit
 input. The guided stack reached −10.4 dB (median) to −14.8 dB.
+
+A second page, `p12_subnoise_planes.png`, shows the search itself.
+
+- **De-Doppler plane per band.** The best z over all chunks for every trial drift (y) and frequency cell (x),
+  max-pooled to 700 cells. A carrier drifting at r Hz/s is a compact bright spot at y = r. A steady
+  carrier sits near 0 Hz/s, the band left blank here because the integrated search covers it. Noise and
+  bursts spread thin. The red contour is the threshold set by the sign-flipped control. Circles mark
+  candidates, amber when one matches a predicted pass.
+- **Depth ladder.** One bar per band and search: one look, integrated, drift search and the median
+  guided stack. Each bar is the weakest SNR per bin that search reaches, on one dB axis, with no RF gain.
+
+The planes are kept for the page only; the summary JSON does not carry them.
 
 The drift search is skipped, with the reason recorded, when the revisit is too slow for a linear model: six looks
 must fit in 8 minutes, and the fastest LEO drift must stay under 48 bins per look. That excludes, for example,
@@ -344,6 +376,7 @@ structured file's digest would let someone confirm a guessed location. Do not co
 | `tools/analyze_superscan.py` | Analyse one capture partition (waterfalls, tracks, lines, identification). |
 | `tools/superscan_id.py` | Identification module used by the analysis. |
 | `tools/doppler_post.py` | Doppler post-analysis, full az/el traces and extreme Doppler, used by the analysis. |
+| `tools/doppler_viz.py` | Doppler mathematics pages (de-Dopplered stack, χ² landscape, uncertainties, residual tests) and the interactive explorer. |
 | `tools/analyze_scan_set.py` | Combined report over sessions and partitions, telemetry and retained IQ. |
 | `tools/report_bundle.py` | Atomic publication, `verify` and `prune` of report/reference bundles. |
 

@@ -23,10 +23,14 @@ Below the noise floor (tools/deep_search.py): processing gain instead of RF gain
 time-mean of every bin (measured integrated noise, both halves, LO views, negative-dip control), a blind linear-drift
 (de-Doppler) search for drifting carriers no single sweep shows (sign-flipped control), and the weakest carrier the
 guided Doppler stack of each predicted pass would have detected.
+Doppler mathematics (tools/doppler_viz.py): per candidate the de-Dopplered waterfall and its matched-filter stack,
+the chi-square landscape over timing and offset with joint confidence regions, parameter uncertainties and
+correlations, line-of-sight velocity, Doppler rate and residual tests; an interactive explorer for the run.
 Outputs (prefix <tag>_): analysis.pdf, summary.json, tracks.csv, lines.csv, events.csv, waterfall_<band>.png,
-doppler.png, p2_plan.png, plan.csv, p10_doppler_post.png, p10_doppler_<n>.png, p11_extreme_doppler.png,
-p12_subnoise.png, subnoise.csv, doppler_trace.csv, pass_azel.csv, doppler_extremes.csv, waterfall_<band>.html
-(interactive, tracks overlaid)."""
+doppler.png, p2_plan.png, plan.csv, p10_doppler_post.png, p10_doppler_<n>.png, p10_doppler_<n>_math.png,
+p11_extreme_doppler.png, p12_subnoise.png, p12_subnoise_planes.png, subnoise.csv, doppler_trace.csv, pass_azel.csv,
+doppler_extremes.csv, doppler_explorer.html (interactive Doppler fit), waterfall_<band>.html (interactive, tracks
+overlaid)."""
 import collections, csv, datetime, json, math, sys, textwrap, warnings
 from pathlib import Path
 import numpy as np
@@ -928,8 +932,10 @@ def _generate(output_override=None):
     fig = doppler_figure(A, out, tag); fig.savefig(out / f'{tag}_doppler.png', dpi=130); pdf.savefig(fig); plt.close(fig)
     id_pages(A, pdf, out, tag)
     s['doppler_post']['pages'] = dp.pages(A, dpost, pdf, out, tag)
+    s['doppler_post']['explorer'] = dpost.get('explorer')
     if deep.get('available'):
         s['subnoise']['page'] = ds.page(A, deep, pdf, out, tag)
+        s['subnoise']['planes_page'] = ds.planes_page(A, deep, pdf, out, tag)
         ds.write_csv(deep, out, tag)
     timing_page(A, pdf, out, tag); pdf.close()
     if dpost.get('available'):

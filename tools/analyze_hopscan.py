@@ -323,6 +323,7 @@ def make_pdf(A, out, tag):
     if A.get('deep'):
         import deep_search as ds
         ds.page(A, A['deep'], pdf, out, tag)
+        ds.planes_page(A, A['deep'], pdf, out, tag)
     # ---- 10 method
     fig = page(pdf, 'Method and limits')
     txt = ("Data: soapy_power -F json records; one sweep = all hops in ascending order; the central 1.5 MHz of each 2 MHz hop is stitched (hop spacing).\n"
