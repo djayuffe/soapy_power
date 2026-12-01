@@ -324,6 +324,9 @@ class SubNoiseReportTests(unittest.TestCase):
         self.assertTrue(d, drift_band['drift'])
         self.assertLess(d[0]['z_per_look'], 4)
         self.assertEqual(D['totals']['control_drift_hits'], 0)
+        self.assertEqual(D['planes_page'], 't_p12_subnoise_planes.png')          # de-Doppler planes and depth ladder
+        self.assertTrue((out / 't_p12_subnoise_planes.png').exists())
+        self.assertNotIn('"_plane', json.dumps(s))                                # the planes stay out of the summary
 
 
 @unittest.skipUnless(HAVE and HAVE_SGP4, 'needs matplotlib, scipy, sgp4 and POSIX')
@@ -367,8 +370,17 @@ class DopplerPostReportTests(unittest.TestCase):
         self.assertGreater(c['extremes']['pass_max_doppler_hz'], 9e3)
         self.assertLess(abs(c['level_vs_range']['slope']), 0.2)          # constant synthetic amplitude: no range dependence
         self.assertTrue(any(r['norad'] == 99001 and r['verdict'] == 'trackable' for r in P['extremes']), P['extremes'])
-        for name in ('t_p10_doppler_post.png', 't_p10_doppler_1.png', 't_p11_extreme_doppler.png', 't_doppler_trace.csv', 't_pass_azel.csv', 't_doppler_extremes.csv'):
+        for name in ('t_p10_doppler_post.png', 't_p10_doppler_1.png', 't_p10_doppler_1_math.png', 't_p11_extreme_doppler.png', 't_doppler_trace.csv',
+                     't_pass_azel.csv', 't_doppler_extremes.csv', 't_doppler_explorer.html'):
             self.assertTrue((out / name).exists(), name)
+        self.assertEqual(P['explorer'], 't_doppler_explorer.html')
+        html = (out / 't_doppler_explorer.html').read_text()
+        import re
+        X = json.loads(re.search(r'const DATA = (\{.*?\});\n', html, re.S).group(1))
+        k = next(k for k in X['candidates'] if k['norad'] == 99001)
+        self.assertAlmostEqual(k['dt_best'], F['time_offset']['dt_s'], delta=0.05)
+        self.assertAlmostEqual(k['drift'], F['drift_hz_s'], delta=0.01)
+        self.assertNotIn('qth', html.lower()); self.assertNotIn('"lat', html)       # sky track only, no observer position
         trace = list(csv.DictReader((out / 't_doppler_trace.csv').open()))
         self.assertEqual(len([r for r in trace if r['source'] == 'detected']), F['points'])
         self.assertLess(np.median([abs(float(r['residual_hz'])) for r in trace]), 60)
@@ -383,7 +395,17 @@ class DopplerPostReportTests(unittest.TestCase):
 class DopplerPageOrderTests(unittest.TestCase):
     def test_overview_then_candidates_in_number_order_then_extremes(self):
         import analyze_scan_set as ss
-        names = ['s_p12_subnoise.png', 's_p10_doppler_2.png', 's_p11_extreme_doppler.png', 's_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_10.png']
+        names = ['s_p12_subnoise_planes.png', 's_p12_subnoise.png', 's_p10_doppler_2.png', 's_p10_doppler_2_math.png', 's_p11_extreme_doppler.png',
+                 's_p10_doppler_post.png', 's_p10_doppler_1_math.png', 's_p10_doppler_1.png', 's_p10_doppler_10.png']
         self.assertEqual([p.name for p in sorted(map(Path, names), key=ss.doppler_page_order)],
-                         ['s_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_2.png', 's_p10_doppler_10.png', 's_p11_extreme_doppler.png',
-                          's_p12_subnoise.png'])
+                         ['s_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_1_math.png', 's_p10_doppler_2.png', 's_p10_doppler_2_math.png',
+                          's_p10_doppler_10.png', 's_p11_extreme_doppler.png', 's_p12_subnoise.png', 's_p12_subnoise_planes.png'])
+
+    def test_every_page_gets_a_caption(self):
+        import analyze_scan_set as ss
+        cap = {n: ss.page_caption(Path(n)) for n in ('s_p10_doppler_post.png', 's_p10_doppler_3.png', 's_p10_doppler_3_math.png',
+                                                     's_p11_extreme_doppler.png', 's_p12_subnoise.png', 's_p12_subnoise_planes.png')}
+        self.assertEqual(len(set(cap.values())), len(cap))
+        self.assertTrue(cap['s_p10_doppler_3.png'].startswith('Candidate 3'))
+        self.assertIn('χ²', cap['s_p10_doppler_3_math.png'])
+        self.assertIn('planes', cap['s_p12_subnoise_planes.png'])

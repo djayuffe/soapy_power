@@ -30,6 +30,7 @@ Z_HALF = 2.0  # each half of the run must show the line at this level
 TRIM = 0.1  # fraction of the largest looks dropped per bin
 CHUNK_S = 240.0  # time over which a drift is assumed linear
 MAX_ROWS = 16  # looks per drift chunk (more gains little against Doppler curvature)
+PLANE_COLS = 700  # frequency cells of the de-Doppler plane kept for the report
 MIN_ROWS = 6
 MAX_DRIFT_BINS = 48  # bins per look; beyond this the revisit is too slow for a linear search
 Z_CLIP = 5.0  # per-look contribution cap: one strong burst cannot make a drifting carrier out of noise
@@ -233,7 +234,18 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
         starts.append(rows - K)
     pad = int(math.ceil(dmax * (K - 1))) + 1
 
-    def search(sign, thr):
+    # The de-Doppler plane for the report: best z per (trial drift, frequency cell) over all chunks, max-pooled to
+    # at most PLANE_COLS cells so it stays small.
+    pool = max(1, int(math.ceil(nb / PLANE_COLS)))
+    ncell = int(math.ceil(nb / pool))
+    plane = np.full((len(drifts), ncell), np.nan, np.float32)
+
+    def pooled(v):
+        x = np.full(ncell * pool, -np.inf, np.float32)
+        x[:nb] = v
+        return x.reshape(ncell, pool).max(1)
+
+    def search(sign, thr, record=False):
         hits, zmax = [], -np.inf
         for c0 in starts:
             Wc = np.pad(sign * W[c0 : c0 + K], ((0, 0), (pad, pad)))
@@ -250,6 +262,12 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
                     acc += Wc[r, s : s + nb]
                     cnt += Fc[r, s : s + nb]
                 zz = np.where(cnt >= max(MIN_ROWS - 1, 0.75 * K), acc / np.sqrt(np.maximum(cnt, 1)), -np.inf)
+                if record:
+                    di = int(round((d - drifts[0]) * K))
+                    pc = pooled(zz)
+                    plane[di] = np.where(
+                        np.isfinite(plane[di]), np.maximum(plane[di], pc), np.where(np.isfinite(pc), pc, np.nan)
+                    )
                 better = zz > best
                 best[better] = zz[better]
                 bestd[better] = d
@@ -265,7 +283,7 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
     # candidate must beat everything noise produced over the same trials (heavier-than-Gaussian tails included).
     ctrl, ctrl_max = search(-1.0, z) if control else ([], -np.inf)
     zt = max(z, ctrl_max + 0.25) if np.isfinite(ctrl_max) else z
-    found, _ = search(1.0, zt)
+    found, _ = search(1.0, zt, record=True)
     hits = []
 
     def straight(c0, k):
@@ -350,6 +368,9 @@ def drift_search(B, f, step, period_s, rate_max_hz_s, exclude=None, z=Z_DRIFT, c
         found=len(cands),
         control_hits=len(ctrl),
         rejected_static=int(rejected_static),
+        _plane=plane,
+        _plane_drift_hz_s=(drifts * step / period_s).astype(np.float32),
+        _plane_f_hz=np.array([f[min(nb - 1, k * pool + pool // 2)] for k in range(ncell)]),
         limit_snr_db=_f(
             10 * math.log10(zt / math.sqrt(K) * float(np.nanmedian(s_r))) if np.isfinite(np.nanmedian(s_r)) else None, 2
         ),
@@ -553,10 +574,167 @@ def superscan(A, rate_bound):
 
 
 def public(res):
-    return {
-        **{k: v for k, v in res.items() if k != 'bands'},
-        'bands': [{k: v for k, v in b.items() if not k.startswith('_')} for b in res.get('bands', [])],
+    def clean(b):
+        b = {k: v for k, v in b.items() if not k.startswith('_')}
+        if isinstance(b.get('drift'), dict):
+            b['drift'] = {k: v for k, v in b['drift'].items() if not k.startswith('_')}
+        return b
+
+    return {**{k: v for k, v in res.items() if k != 'bands'}, 'bands': [clean(b) for b in res.get('bands', [])]}
+
+
+def planes_page(A, res, pdf, out, tag, rate_bound=None):
+    """The de-Doppler planes (best z per trial drift and frequency cell) and the sensitivity ladder per band."""
+    import analyze_hopscan as ah
+    import matplotlib.pyplot as plt
+    import textwrap
+
+    B = [b for b in res.get('bands', []) if b['drift'].get('ran') and b['drift'].get('_plane') is not None]
+    allb = res.get('bands', [])
+    if not allb:
+        return None
+    fig = ah.page(
+        pdf,
+        'Below the noise floor · de-Doppler planes and depth',
+        'each cell summed along each trial drift over a chunk of looks, z = Σ w / √n · a bright streak = a carrier drifting '
+        'at that rate · ladder: weakest SNR per bin each search reaches',
+    )
+    n = len(B[:4])
+    cols = 2 if n > 1 else 1
+    rows = int(math.ceil(n / cols)) if n else 1
+    W, H = 0.6 / cols, 0.74 / rows
+    for k, b in enumerate(B[:4]):
+        D = b['drift']
+        P, dr, fz = D['_plane'], D['_plane_drift_hz_s'], D['_plane_f_hz'] / 1e6
+        x0 = 0.05 + (k % cols) * W
+        y0 = 0.86 - (k // cols + 1) * H
+        ax = fig.add_axes([x0 + 0.02, y0 + 0.06, W - 0.05, H - 0.1])
+        hi = max(
+            float(D.get('threshold_z') or Z_DRIFT) + 3, float(np.nanpercentile(P, 99.9)) if np.isfinite(P).any() else 10
+        )
+        im = ax.imshow(
+            np.clip(P, 0, hi),
+            origin='lower',
+            aspect='auto',
+            extent=[fz[0], fz[-1], dr[0], dr[-1]],
+            cmap='cividis',
+            vmin=0,
+            vmax=hi,
+            interpolation='nearest',
+        )
+        try:
+            ax.contour(
+                fz, dr, np.nan_to_num(P, nan=0), levels=[float(D['threshold_z'])], colors=['#ff6b6b'], linewidths=0.8
+            )
+        except (ValueError, TypeError):
+            pass
+        for c in D.get('candidates', []):
+            ax.plot(
+                c['f_mhz'],
+                c['drift_hz_s'],
+                'o',
+                ms=9,
+                mfc='none',
+                mec='#ffd166' if c.get('match') else '#ff6b6b',
+                mew=1.4,
+            )
+            if c.get('match'):
+                ax.annotate(
+                    c['match']['name'][:18],
+                    (c['f_mhz'], c['drift_hz_s']),
+                    xytext=(6, 6),
+                    textcoords='offset points',
+                    color='#ffd166',
+                    fontsize=7.5,
+                )
+        ax.set_title(
+            f"{b['band'].split(' (')[0]} · {D['chunk_looks']} looks/chunk · threshold z {D.get('threshold_z')} (red contour)",
+            fontsize=8.8,
+            loc='left',
+        )
+        ax.set_xlabel('MHz', fontsize=8)
+        ax.set_ylabel('drift (Hz/s)', fontsize=8)
+        ax.tick_params(labelsize=7)
+        cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.01)
+        cb.ax.tick_params(labelsize=6.5)
+        cb.set_label('z', fontsize=7.5)
+    if B and n % 2 == 1 and n > 1:  # the free slot explains how to read the planes
+        k = n
+        x0 = 0.05 + (k % cols) * W
+        y0 = 0.86 - (k // cols + 1) * H
+        fig.text(
+            x0 + 0.03,
+            y0 + H - 0.08,
+            '\n'.join(
+                textwrap.wrap(
+                    'How to read a plane: x is the frequency at the chunk start, y the trial drift. A carrier whose '
+                    'frequency changes linearly by r Hz/s over a chunk lands at y = r as a compact bright spot; a steady '
+                    'carrier lands near 0 Hz/s, the band the integrated search covers instead (blank here). Bursts and '
+                    'noise spread thin along x. The red contour is the threshold set by the sign-flipped control: '
+                    'everything noise produced over the same trials stayed below it. Circles mark candidates, amber '
+                    'when matched to a satellite pass.',
+                    58,
+                )
+            ),
+            va='top',
+            ha='left',
+            fontsize=8.6,
+            color='#8fa0bd',
+            linespacing=1.45,
+        )
+    if not B:
+        fig.text(
+            0.3,
+            0.5,
+            'drift search not run in any band (see the reasons on the previous page)',
+            ha='center',
+            color='#8fa0bd',
+            fontsize=12,
+        )
+    # depth ladder: one axis (SNR per bin, dB), one row per band and search
+    ax = fig.add_axes([0.72, 0.12, 0.25, 0.72])
+    labels, vals, colors = [], [], []
+    palette = {
+        'one look': '#8fa0bd',
+        'integrated': '#4e79a7',
+        'drift search': '#f28e2b',
+        'guided stack (median)': '#59a14f',
     }
+    st = {}
+    for x in res.get('stack', []):
+        bn = next((b['band'] for b in allb if b['lo_hz'] <= x['f_mhz'] * 1e6 <= b['hi_hz']), None)
+        if bn and x.get('limit_snr_db') is not None:
+            st.setdefault(bn, []).append(x['limit_snr_db'])
+    for b in allb[:6]:
+        I, D = b['integrated'], b['drift']
+        name = b['band'].split(' (')[0]
+        for lab, v in (
+            ('one look', I.get('limit_look_snr_db')),
+            ('integrated', I.get('limit_integrated_snr_db')),
+            ('drift search', D.get('limit_snr_db') if D.get('ran') else None),
+            ('guided stack (median)', float(np.median(st[b['band']])) if st.get(b['band']) else None),
+        ):
+            if v is None or not np.isfinite(v):
+                continue
+            labels.append(f'{name} · {lab}')
+            vals.append(v)
+            colors.append(palette[lab])
+    if vals:
+        y = np.arange(len(vals))[::-1]
+        ax.barh(y, vals, color=colors, height=0.72)
+        for yy, v in zip(y, vals):
+            ax.text(v - 0.2, yy, f'{v:+.1f} dB', va='center', ha='right', fontsize=7.5, color='#c9d4e6')
+        ax.set_yticks(y, labels, fontsize=7.2)
+        ax.axvline(0, color='#ffffff66', lw=0.8)
+        ax.set_xlabel('weakest detectable SNR per bin (dB) — further left is deeper', fontsize=8)
+        ax.set_title('Depth ladder (no RF gain added)', fontsize=10, loc='left')
+        ax.tick_params(axis='x', labelsize=7.5)
+        ax.set_xlim(min(vals) - 3.2, max(1.0, max(vals) + 1))
+    name = f'{tag}_p12_subnoise_planes.png'
+    fig.savefig(out / name, dpi=110)
+    pdf.savefig(fig)
+    plt.close(fig)
+    return name
 
 
 def totals(res):

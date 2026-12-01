@@ -465,6 +465,15 @@ def analyse_candidate(A, item):
     out['_fp'] = fp
     out['_dt_curve'] = dt_fit['curve'] if dt_fit else None
     out['_model'] = (model, rate)
+    out['_fitctx'] = dict(
+        t_mid=t_mid,
+        f_ref=f_ref,
+        offset=offset,
+        drift=drift,
+        dt=dt_used,
+        dt_best=dt_fit['dt_s'] if dt_fit else 0.0,
+        free=3 if dt_fit else (2 if len(t) >= 4 and np.ptp(t) > 0 else 1),
+    )
     return out, fp
 
 
@@ -1298,11 +1307,27 @@ def extreme_page(A, res, pdf, out, tag):
 
 
 def pages(A, res, pdf, out, tag, limit=8):
+    import doppler_viz as dv
+
     overview_page(A, res, pdf, out, tag)
     names = []
     for k, c in enumerate([c for c in res['candidates'] if '_fp' in c][:limit]):
         names.append(candidate_page(A, c, pdf, out, tag, k))
+        try:  # the mathematics page never costs the report
+            m = dv.math_page(A, c, pdf, out, tag, k + 1)
+            if m:
+                names.append(m)
+        except Exception:
+            import traceback
+
+            traceback.print_exc()
     extreme_page(A, res, pdf, out, tag)
+    try:
+        res['explorer'] = dv.explorer(A, res, out, tag)
+    except Exception:
+        import traceback
+
+        traceback.print_exc()
     return names
 
 
