@@ -161,7 +161,7 @@ def fit_stats(c, dt_span=90.0, n_dt=181, n_off=121):
         resid=r,
         chi2_dof=rss / sigma**2 / max(n - p, 1) if sigma > 0 else float('nan'),
     )
-    if n >= 5:
+    if n >= 4:
         # chi-square over (dt, offset); drift profiled out exactly (linear least squares in one unknown). The window
         # follows the uncertainties, so a tight fit is a visible ellipse and a degenerate one a long valley.
         e_dt = float(err[2]) if p >= 3 and np.isfinite(err[2]) else dt_span
@@ -188,6 +188,14 @@ def fit_stats(c, dt_span=90.0, n_dt=181, n_off=121):
                 dts=dts, offs=offs, chi=chi - np.nanmin(chi), best_dt=float(dts[k[0]]), best_off=float(offs[k[1]])
             )
     return out
+
+
+def _pm(x):
+    """An uncertainty with sensible digits and no exponent."""
+    if x is None or not np.isfinite(x):
+        return '—'
+    a = abs(x)
+    return f'{x:.0f}' if a >= 10 else f'{x:.1f}' if a >= 1 else f'{x:.2g}'
 
 
 def _rates(t, f, period):
@@ -290,12 +298,17 @@ def math_page(A, c, pdf, out, tag, index):
             colors=['#ffffff', '#ffffffaa', '#ffffff66'],
             linewidths=[1.2, 0.9, 0.7],
         )
+        a4.grid(False)
         a4.plot(S['best_dt'], S['best_off'], '+', color='#ff6b6b', ms=10, mew=1.6)
         if S['dts'][0] <= 0 <= S['dts'][-1]:
             a4.axvline(0, color='#7fd1ff', lw=0.7, ls=':')
         a4.set_xlabel('timing Δt (s)', fontsize=8.5)
         a4.set_ylabel('offset Δf (Hz)', fontsize=8.5)
-        a4.set_title('χ²(Δt, Δf), drift profiled · 68 / 95 / 99.7 %', fontsize=9.5, loc='left')
+        a4.set_title(
+            'χ²(Δt, Δf), drift profiled · 68 / 95 / 99.7 %' + ('' if S['p'] >= 3 else ' · Δt not constrained'),
+            fontsize=9.5,
+            loc='left',
+        )
         a4.tick_params(labelsize=7.5)
         cb = fig.colorbar(im, ax=a4, fraction=0.05, pad=0.01)
         cb.ax.tick_params(labelsize=7)
@@ -319,11 +332,15 @@ def math_page(A, c, pdf, out, tag, index):
     if len(rr_):
         a6.scatter(tr_ - t_ref, rr_, s=14, color='#06d6a0', zorder=3, label='measured (local fits)')
     tca = fp['tca']['t']
-    jerk = float(np.gradient(rate(tt), tt)[np.argmin(np.abs(tt - tca))])
+    # The rate peaks at TCA, so its derivative is zero there; the jerk that shapes the S-curve is largest either side.
+    rt = rate(tt)
+    jk = np.gradient(rt, tt)
+    rate_tca = float(np.interp(tca, tt, rt))
+    jmax = float(np.nanmax(np.abs(jk))) if np.isfinite(jk).any() else float('nan')
     a6.axvline(tca - t_ref, color='#ffffff44', lw=0.7)
     a6.set_xlabel('seconds since scan start', fontsize=8.5)
     a6.set_ylabel('Doppler rate (Hz/s)', fontsize=8.5)
-    a6.set_title(f'Rate · jerk at TCA {jerk:+.3f} Hz/s²', fontsize=9.5, loc='left')
+    a6.set_title(f'Rate · {rate_tca:+.1f} Hz/s at TCA · max |jerk| {jmax:.2g} Hz/s²', fontsize=9.5, loc='left')
     a6.legend(fontsize=7, framealpha=0.35)
     a6.tick_params(labelsize=7.5)
     # --- residuals ---------------------------------------------------------------------------------------------
@@ -350,6 +367,7 @@ def math_page(A, c, pdf, out, tag, index):
         if S['p'] >= 2:
             a8 = fig.add_axes([0.73, 0.22, 0.1, 0.17])
             a8.imshow(S['corr'], cmap=DIV, vmin=-1, vmax=1)
+            a8.grid(False)
             for i in range(S['p']):
                 for j in range(S['p']):
                     v = S['corr'][i, j]
@@ -368,29 +386,29 @@ def math_page(A, c, pdf, out, tag, index):
         e = S['err']
         lines = [
             f"n = {S['n']} points, p = {S['p']} free parameters, σ = √(RSS/(n−p)) = {S['sigma_hz']:.1f} Hz",
-            f"Δf = {X['offset']:+.1f} ± {e.get('offset', float('nan')):.2g} Hz",
+            f"Δf = {X['offset']:+.1f} ± {_pm(e.get('offset'))} Hz",
         ]
         if 'drift' in e:
-            lines.append(f"ḟ = {X['drift']:+.3f} ± {e['drift']:.2g} Hz/s")
+            lines.append(f"ḟ = {X['drift']:+.3f} ± {_pm(e['drift'])} Hz/s")
         if 'dt' in e:
             v = (c.get('pass') or {}).get('orbital_speed_kms') or 7.5
             lines.append(
-                f"Δt = {X['dt_best']:+.2f} ± {e['dt']:.2g} s  (≈ {X['dt_best'] * v:+.1f} ± {e['dt'] * v:.2g} km along track)"
+                f"Δt = {X['dt_best']:+.2f} ± {_pm(e['dt'])} s (≈ {X['dt_best'] * v:+.1f} ± {_pm(e['dt'] * v)} km along track)"
             )
         lines += [
             f"Durbin–Watson {S['durbin_watson']:.2f} (2 = white), skew {S['skew']:+.2f}, excess kurtosis {S['excess_kurtosis']:+.2f}",
             f"stack of {W['rows_in_pass']} sweeps along the model: z {W['stack_z']:.0f}, +{W['stack_excess_db']:.2f} dB"
             if W and W['stack_z'] is not None
             else '',
-            f"max |Doppler| {f_ref * np.nanmax(np.abs(fp['rr'])) / C / 1e3:.2f} kHz · max |ḟ| {np.nanmax(np.abs(rate(tt))):.1f} Hz/s",
+            f"max |Doppler| {f_ref * np.nanmax(np.abs(fp['rr'])) / C / 1e3:.2f} kHz · max |ḟ| {np.nanmax(np.abs(rt)):.1f} Hz/s",
         ]
         import textwrap
 
         fig.text(
-            0.855,
+            0.852,
             0.41,
-            '\n'.join(y for x in lines if x for y in textwrap.wrap(x, 40)),
-            fontsize=8.2,
+            '\n'.join(y for x in lines if x for y in textwrap.wrap(x, 33)),
+            fontsize=8,
             va='top',
             color='#c9d4e6',
             linespacing=1.45,

@@ -81,6 +81,18 @@ class FitStatsTests(unittest.TestCase):
         c, _ = candidate(structure=40.0)
         self.assertLess(dv.fit_stats(c)['durbin_watson'], 1.0)
 
+    def test_four_points_without_timing_still_show_the_valley(self):
+        c, _ = candidate(free=2)
+        for k in ('t', 'f'):
+            c['_points'][k] = c['_points'][k][28:32]                           # four points near TCA, dt not fitted
+        S = dv.fit_stats(c)
+        self.assertEqual((S['n'], S['p']), (4, 2))
+        self.assertIn('chi', S)
+        self.assertGreater(np.ptp(S['dts']), 100)                                # the full ±90 s, the trade-off visible
+
+    def test_uncertainties_print_without_exponents(self):
+        self.assertEqual([dv._pm(x) for x in (140.4, 3.14159, 0.0029, float('nan'))], ['140', '3.1', '0.0029', '—'])
+
     def test_offset_only_fit_reports_only_the_offset(self):
         c, _ = candidate(free=1)
         S = dv.fit_stats(c)

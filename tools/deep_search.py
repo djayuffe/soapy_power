@@ -602,13 +602,13 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
     n = len(B[:4])
     cols = 2 if n > 1 else 1
     rows = int(math.ceil(n / cols)) if n else 1
-    W, H = 0.6 / cols, 0.74 / rows
+    W, H = 0.62 / cols, 0.74 / rows
     for k, b in enumerate(B[:4]):
         D = b['drift']
         P, dr, fz = D['_plane'], D['_plane_drift_hz_s'], D['_plane_f_hz'] / 1e6
-        x0 = 0.05 + (k % cols) * W
+        x0 = 0.04 + (k % cols) * W
         y0 = 0.86 - (k // cols + 1) * H
-        ax = fig.add_axes([x0 + 0.02, y0 + 0.06, W - 0.05, H - 0.1])
+        ax = fig.add_axes([x0 + 0.03, y0 + 0.06, W - 0.075, H - 0.1])
         hi = max(
             float(D.get('threshold_z') or Z_DRIFT) + 3, float(np.nanpercentile(P, 99.9)) if np.isfinite(P).any() else 10
         )
@@ -648,8 +648,8 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
                     fontsize=7.5,
                 )
         ax.set_title(
-            f"{b['band'].split(' (')[0]} · {D['chunk_looks']} looks/chunk · threshold z {D.get('threshold_z')} (red contour)",
-            fontsize=8.8,
+            f"{b['band'].split(' (')[0]} · {D['chunk_looks']} looks/chunk · threshold z {D.get('threshold_z')}",
+            fontsize=8.6,
             loc='left',
         )
         ax.set_xlabel('MHz', fontsize=8)
@@ -660,7 +660,7 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
         cb.set_label('z', fontsize=7.5)
     if B and n % 2 == 1 and n > 1:  # the free slot explains how to read the planes
         k = n
-        x0 = 0.05 + (k % cols) * W
+        x0 = 0.04 + (k % cols) * W
         y0 = 0.86 - (k // cols + 1) * H
         fig.text(
             x0 + 0.03,
@@ -671,8 +671,9 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
                     'frequency changes linearly by r Hz/s over a chunk lands at y = r as a compact bright spot; a steady '
                     'carrier lands near 0 Hz/s, the band the integrated search covers instead (blank here). Bursts and '
                     'noise spread thin along x. The red contour is the threshold set by the sign-flipped control: '
-                    'everything noise produced over the same trials stayed below it. Circles mark candidates, amber '
-                    'when matched to a satellite pass.',
+                    'everything noise produced over the same trials stayed below it. Contours hugging 0 Hz/s are steady '
+                    'carriers seen at the smallest trial drifts; the static-path test rejects them. Circles mark '
+                    'candidates, amber when matched to a satellite pass.',
                     58,
                 )
             ),
@@ -691,14 +692,23 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
             color='#8fa0bd',
             fontsize=12,
         )
-    # depth ladder: one axis (SNR per bin, dB), one row per band and search
-    ax = fig.add_axes([0.72, 0.12, 0.25, 0.72])
-    labels, vals, colors = [], [], []
+    if B and not (n % 2 == 1 and n > 1):
+        fig.text(
+            0.07,
+            0.045,
+            'Red contour: threshold from the sign-flipped control. Contours hugging 0 Hz/s are steady carriers at the '
+            'smallest trial drifts, rejected by the static-path test. Circles: candidates (amber = matched to a pass).',
+            fontsize=8.4,
+            color='#8fa0bd',
+        )
+    # depth ladder: one axis (SNR per bin, dB), one row per band and search; the band names head each group
+    ax = fig.add_axes([0.765, 0.12, 0.205, 0.72])
+    labels, vals, colors, groups = [], [], [], []
     palette = {
         'one look': '#8fa0bd',
         'integrated': '#4e79a7',
         'drift search': '#f28e2b',
-        'guided stack (median)': '#59a14f',
+        'guided stack': '#59a14f',
     }
     st = {}
     for x in res.get('stack', []):
@@ -708,23 +718,36 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
     for b in allb[:6]:
         I, D = b['integrated'], b['drift']
         name = b['band'].split(' (')[0]
+        first = len(vals)
         for lab, v in (
             ('one look', I.get('limit_look_snr_db')),
             ('integrated', I.get('limit_integrated_snr_db')),
             ('drift search', D.get('limit_snr_db') if D.get('ran') else None),
-            ('guided stack (median)', float(np.median(st[b['band']])) if st.get(b['band']) else None),
+            ('guided stack', float(np.median(st[b['band']])) if st.get(b['band']) else None),
         ):
             if v is None or not np.isfinite(v):
                 continue
-            labels.append(f'{name} · {lab}')
+            labels.append(lab)
             vals.append(v)
             colors.append(palette[lab])
+        if len(vals) > first:
+            groups.append((name, first, len(vals) - 1))
     if vals:
-        y = np.arange(len(vals))[::-1]
+        # one gap row between bands, so each group reads as a block under its band name
+        ypos, yy0 = [], 0.0
+        for gi, (_, a, b_) in enumerate(groups):
+            for _k in range(a, b_ + 1):
+                ypos.append(yy0)
+                yy0 += 1
+            yy0 += 0.9
+        y = -np.array(ypos)
         ax.barh(y, vals, color=colors, height=0.72)
         for yy, v in zip(y, vals):
             ax.text(v - 0.2, yy, f'{v:+.1f} dB', va='center', ha='right', fontsize=7.5, color='#c9d4e6')
+        for name, a, _b in groups:
+            ax.text(0.5, y[a] + 0.62, name, fontsize=7.8, color='#c9d4e6', fontweight='bold', va='bottom', ha='right')
         ax.set_yticks(y, labels, fontsize=7.2)
+        ax.set_ylim(y.min() - 0.7, y.max() + 1.5)
         ax.axvline(0, color='#ffffff66', lw=0.8)
         ax.set_xlabel('weakest detectable SNR per bin (dB) — further left is deeper', fontsize=8)
         ax.set_title('Depth ladder (no RF gain added)', fontsize=10, loc='left')
