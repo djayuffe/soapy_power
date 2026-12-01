@@ -81,6 +81,18 @@ class FitStatsTests(unittest.TestCase):
         c, _ = candidate(structure=40.0)
         self.assertLess(dv.fit_stats(c)['durbin_watson'], 1.0)
 
+    def test_four_points_without_timing_still_show_the_valley(self):
+        c, _ = candidate(free=2)
+        for k in ('t', 'f'):
+            c['_points'][k] = c['_points'][k][28:32]                           # four points near TCA, dt not fitted
+        S = dv.fit_stats(c)
+        self.assertEqual((S['n'], S['p']), (4, 2))
+        self.assertIn('chi', S)
+        self.assertGreater(np.ptp(S['dts']), 100)                                # the full ±90 s, the trade-off visible
+
+    def test_uncertainties_print_without_exponents(self):
+        self.assertEqual([dv._pm(x) for x in (140.4, 3.14159, 0.0029, float('nan'))], ['140', '3.1', '0.0029', '—'])
+
     def test_offset_only_fit_reports_only_the_offset(self):
         c, _ = candidate(free=1)
         S = dv.fit_stats(c)
@@ -147,6 +159,8 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(len(raw), 2 * len(wf['t']) * wf['nf'])                # 16-bit levels, one per cell
         q = np.frombuffer(raw, '<u2')
         self.assertLessEqual(int(q.max()), dv.LEVELS)
+        self.assertAlmostEqual(wf['dd_half'], dv.crop(A, c)['dd'][-1])           # the browser stacks over the report's window
+        self.assertIn("cv.dataset.h", html)                                     # HiDPI: the CSS height is read once, not compounded
         self.assertEqual(len(k['points']['t']), 61)
         self.assertTrue(all(abs(x) < 20e3 for x in k['points']['f']))          # frequencies relative to f_ref
         self.assertLess(max(k['grid']['t']), 1e4)                               # times relative to the scan, not epoch

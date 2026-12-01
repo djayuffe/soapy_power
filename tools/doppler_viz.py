@@ -161,7 +161,7 @@ def fit_stats(c, dt_span=90.0, n_dt=181, n_off=121):
         resid=r,
         chi2_dof=rss / sigma**2 / max(n - p, 1) if sigma > 0 else float('nan'),
     )
-    if n >= 5:
+    if n >= 4:
         # chi-square over (dt, offset); drift profiled out exactly (linear least squares in one unknown). The window
         # follows the uncertainties, so a tight fit is a visible ellipse and a degenerate one a long valley.
         e_dt = float(err[2]) if p >= 3 and np.isfinite(err[2]) else dt_span
@@ -188,6 +188,14 @@ def fit_stats(c, dt_span=90.0, n_dt=181, n_off=121):
                 dts=dts, offs=offs, chi=chi - np.nanmin(chi), best_dt=float(dts[k[0]]), best_off=float(offs[k[1]])
             )
     return out
+
+
+def _pm(x):
+    """An uncertainty with sensible digits and no exponent."""
+    if x is None or not np.isfinite(x):
+        return '—'
+    a = abs(x)
+    return f'{x:.0f}' if a >= 10 else f'{x:.1f}' if a >= 1 else f'{x:.2g}'
 
 
 def _rates(t, f, period):
@@ -290,12 +298,17 @@ def math_page(A, c, pdf, out, tag, index):
             colors=['#ffffff', '#ffffffaa', '#ffffff66'],
             linewidths=[1.2, 0.9, 0.7],
         )
+        a4.grid(False)
         a4.plot(S['best_dt'], S['best_off'], '+', color='#ff6b6b', ms=10, mew=1.6)
         if S['dts'][0] <= 0 <= S['dts'][-1]:
             a4.axvline(0, color='#7fd1ff', lw=0.7, ls=':')
         a4.set_xlabel('timing Δt (s)', fontsize=8.5)
         a4.set_ylabel('offset Δf (Hz)', fontsize=8.5)
-        a4.set_title('χ²(Δt, Δf), drift profiled · 68 / 95 / 99.7 %', fontsize=9.5, loc='left')
+        a4.set_title(
+            'χ²(Δt, Δf), drift profiled · 68 / 95 / 99.7 %' + ('' if S['p'] >= 3 else ' · Δt not constrained'),
+            fontsize=9.5,
+            loc='left',
+        )
         a4.tick_params(labelsize=7.5)
         cb = fig.colorbar(im, ax=a4, fraction=0.05, pad=0.01)
         cb.ax.tick_params(labelsize=7)
@@ -319,11 +332,15 @@ def math_page(A, c, pdf, out, tag, index):
     if len(rr_):
         a6.scatter(tr_ - t_ref, rr_, s=14, color='#06d6a0', zorder=3, label='measured (local fits)')
     tca = fp['tca']['t']
-    jerk = float(np.gradient(rate(tt), tt)[np.argmin(np.abs(tt - tca))])
+    # The rate peaks at TCA, so its derivative is zero there; the jerk that shapes the S-curve is largest either side.
+    rt = rate(tt)
+    jk = np.gradient(rt, tt)
+    rate_tca = float(np.interp(tca, tt, rt))
+    jmax = float(np.nanmax(np.abs(jk))) if np.isfinite(jk).any() else float('nan')
     a6.axvline(tca - t_ref, color='#ffffff44', lw=0.7)
     a6.set_xlabel('seconds since scan start', fontsize=8.5)
     a6.set_ylabel('Doppler rate (Hz/s)', fontsize=8.5)
-    a6.set_title(f'Rate · jerk at TCA {jerk:+.3f} Hz/s²', fontsize=9.5, loc='left')
+    a6.set_title(f'Rate · {rate_tca:+.1f} Hz/s at TCA · max |jerk| {jmax:.2g} Hz/s²', fontsize=9.5, loc='left')
     a6.legend(fontsize=7, framealpha=0.35)
     a6.tick_params(labelsize=7.5)
     # --- residuals ---------------------------------------------------------------------------------------------
@@ -350,6 +367,7 @@ def math_page(A, c, pdf, out, tag, index):
         if S['p'] >= 2:
             a8 = fig.add_axes([0.73, 0.22, 0.1, 0.17])
             a8.imshow(S['corr'], cmap=DIV, vmin=-1, vmax=1)
+            a8.grid(False)
             for i in range(S['p']):
                 for j in range(S['p']):
                     v = S['corr'][i, j]
@@ -368,29 +386,29 @@ def math_page(A, c, pdf, out, tag, index):
         e = S['err']
         lines = [
             f"n = {S['n']} points, p = {S['p']} free parameters, σ = √(RSS/(n−p)) = {S['sigma_hz']:.1f} Hz",
-            f"Δf = {X['offset']:+.1f} ± {e.get('offset', float('nan')):.2g} Hz",
+            f"Δf = {X['offset']:+.1f} ± {_pm(e.get('offset'))} Hz",
         ]
         if 'drift' in e:
-            lines.append(f"ḟ = {X['drift']:+.3f} ± {e['drift']:.2g} Hz/s")
+            lines.append(f"ḟ = {X['drift']:+.3f} ± {_pm(e['drift'])} Hz/s")
         if 'dt' in e:
             v = (c.get('pass') or {}).get('orbital_speed_kms') or 7.5
             lines.append(
-                f"Δt = {X['dt_best']:+.2f} ± {e['dt']:.2g} s  (≈ {X['dt_best'] * v:+.1f} ± {e['dt'] * v:.2g} km along track)"
+                f"Δt = {X['dt_best']:+.2f} ± {_pm(e['dt'])} s (≈ {X['dt_best'] * v:+.1f} ± {_pm(e['dt'] * v)} km along track)"
             )
         lines += [
             f"Durbin–Watson {S['durbin_watson']:.2f} (2 = white), skew {S['skew']:+.2f}, excess kurtosis {S['excess_kurtosis']:+.2f}",
             f"stack of {W['rows_in_pass']} sweeps along the model: z {W['stack_z']:.0f}, +{W['stack_excess_db']:.2f} dB"
             if W and W['stack_z'] is not None
             else '',
-            f"max |Doppler| {f_ref * np.nanmax(np.abs(fp['rr'])) / C / 1e3:.2f} kHz · max |ḟ| {np.nanmax(np.abs(rate(tt))):.1f} Hz/s",
+            f"max |Doppler| {f_ref * np.nanmax(np.abs(fp['rr'])) / C / 1e3:.2f} kHz · max |ḟ| {np.nanmax(np.abs(rt)):.1f} Hz/s",
         ]
         import textwrap
 
         fig.text(
-            0.855,
+            0.852,
             0.41,
-            '\n'.join(y for x in lines if x for y in textwrap.wrap(x, 40)),
-            fontsize=8.2,
+            '\n'.join(y for x in lines if x for y in textwrap.wrap(x, 33)),
+            fontsize=8,
             va='top',
             color='#c9d4e6',
             linespacing=1.45,
@@ -455,6 +473,7 @@ def explorer_data(A, res):
                     f0=float(W['f'][0] - X['f_ref']),
                     df=W['step'],
                     nf=len(W['f']),
+                    dd_half=float(W['dd'][-1]),  # the report's de-Doppler window, so the browser's stack z matches
                     vmin=vmin,
                     vmax=vmax,
                     data=_quant(W['Z'], vmin, vmax),
@@ -539,8 +558,10 @@ function setup(c) {
   $('note').textContent = `Fitted: Δf ${c.offset.toFixed(0)} Hz, ḟ ${c.drift.toFixed(3)} Hz/s, Δt used ${c.dt.toFixed(2)} s (best ${c.dt_best.toFixed(2)} s). TCA at ${c.tca.toFixed(0)} s.`;
 }
 function reset(fit) { $('dt').value = fit ? cand.dt : 0; $('off').value = cand.offset; $('dr').value = cand.drift; draw(); }
-function canvas(id) { const cv = $(id), r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = cv.getAttribute('height') * d;
-  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, +cv.getAttribute('height')]; }
+function canvas(id) {   // the CSS height is read once: setting cv.height rewrites the attribute, which would compound on HiDPI screens
+  const cv = $(id), d = devicePixelRatio || 1, hh = +(cv.dataset.h || (cv.dataset.h = cv.getAttribute('height'))); cv.style.height = hh + 'px';
+  const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * d); cv.height = Math.round(hh * d);
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, hh]; }
 function axes(g, w, h, x0, x1, y0, y1, xl, yl) { const L = 66, B = 30, T = 8, R = 10; const X = x => L + (x - x0) / (x1 - x0) * (w - L - R), Y = y => h - B - (y - y0) / (y1 - y0) * (h - B - T);
   g.strokeStyle = '#24324f'; g.fillStyle = '#8fa0bd'; g.font = '11px sans-serif'; g.lineWidth = 1;
   for (let k = 0; k <= 4; k++) { const xv = x0 + (x1 - x0) * k / 4, yv = y0 + (y1 - y0) * k / 4;
@@ -577,7 +598,7 @@ let hover = null;
 function tip(e, html) { const t = $('tip'); t.innerHTML = html; t.style.display = 'block'; t.style.left = e.clientX + 14 + 'px'; t.style.top = e.clientY + 10 + 'px'; }
 function hide() { $('tip').style.display = 'none'; }
 function dedop(p) {
-  const W = cand.wf, half = Math.max(2500, Math.min(8000, 4 * (cand.rms || 300) + 1500)), nd = Math.round(2 * half / W.df) + 1, rows = [];
+  const W = cand.wf, half = W.dd_half || Math.max(2500, Math.min(8000, 4 * (cand.rms || 300) + 1500), 25 * W.df), nd = Math.round(2 * half / W.df) + 1, rows = [];
   const lin = new Float64Array(nd), cnt = new Uint16Array(nd);
   for (let k = 0; k < img.nt; k++) { const fm = model(W.t[k], p); const row = new Uint16Array(nd); if (isFinite(fm)) {
       for (let d = 0; d < nd; d++) { const f = fm - half + d * W.df, j = Math.round((f - W.f0) / W.df); if (j < 0 || j >= W.nf) continue; const v = img.raw[k * W.nf + j]; row[d] = v;
@@ -626,19 +647,30 @@ function drawSky(p) {
   g.fillStyle = '#fff'; cand.points.t.forEach(t => { const az = interp(t + p.dt, G.t, G.azu), el = interp(t + p.dt, G.t, G.el); if (!isFinite(el)) return; const [x, y] = P(az, Math.max(el, 0)); g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); });
   if (hover !== null) { const az = interp(hover + p.dt, G.t, G.azu), el = interp(hover + p.dt, G.t, G.el); if (isFinite(el)) { const [x, y] = P(az, Math.max(el, 0)); g.strokeStyle = '#ffd166'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke(); } }
 }
-function chiProfile(p) {
-  const [g, w, h] = canvas('chip'), P = cand.points, n = P.t.length; if (n < 4) return;
-  const s0 = Math.max(cand.rms || 1, 1), xs = [], ys = [];
-  for (let dt = -90; dt <= 90; dt += 0.5) { let ok = true, S0 = 0, S1 = 0, S11 = 0, Y0 = 0, Y1 = 0; const d = [];
+function chiCurve(lo, hi, step) {   // Δf and ḟ solved by least squares at every Δt
+  const P = cand.points, n = P.t.length, s0 = Math.max(cand.rms || 1, 1), xs = [], ys = [];
+  for (let dt = lo; dt <= hi + 1e-9; dt += step) { let ok = true, S0 = 0, S1 = 0, S11 = 0, Y0 = 0, Y1 = 0; const d = [];
     for (let i = 0; i < n; i++) { const pr = cand.f_ref * (1 - interp(P.t[i] + dt, cand.grid.t, cand.grid.rr) / C) - cand.f_ref; if (!isFinite(pr)) { ok = false; break; }
       const x = P.t[i] - cand.t_mid, y = P.f[i] - pr; d.push([x, y]); S0++; S1 += x; S11 += x * x; Y0 += y; Y1 += x * y; }
     if (!ok) continue; const det = S0 * S11 - S1 * S1, b = det ? (S0 * Y1 - S1 * Y0) / det : 0, a = (Y0 - b * S1) / S0;
     xs.push(dt); ys.push(d.reduce((s, [x, y]) => s + ((y - a - b * x) / s0) ** 2, 0)); }
-  if (!ys.length) return; const m = Math.min(...ys), dy = ys.map(v => Math.min(Math.sqrt(Math.max(v - m, 0)), 15));   // √Δχ² ≈ σ for one parameter
-  const A = axes(g, w, h, -90, 90, 0, Math.max(...dy, 4), 'Δt (s)', '√Δχ² (σ)');
+  return {xs, ys};
+}
+function chiProfile(p) {
+  const [g, w, h] = canvas('chip'); if (cand.points.t.length < 4) return;
+  if (!cand.chi) {   // independent of the sliders: computed once per candidate, zoomed in when the valley is narrow
+    let c = chiCurve(-90, 90, 0.5), lo = -90, hi = 90;
+    if (c.ys.length) { const m = Math.min(...c.ys), inside = c.xs.filter((x, i) => c.ys[i] - m <= 25);
+      const a = Math.min(...inside), b = Math.max(...inside);
+      if (b - a < 30) { const pad = Math.max(1, b - a); lo = Math.max(-90, a - pad); hi = Math.min(90, b + pad); c = chiCurve(lo, hi, (hi - lo) / 240); } }
+    cand.chi = {c, lo, hi};
+  }
+  const {c, lo, hi} = cand.chi; if (!c.ys.length) return;
+  const m = Math.min(...c.ys), dy = c.ys.map(v => Math.min(Math.sqrt(Math.max(v - m, 0)), 15));   // √Δχ² ≈ σ for one parameter
+  const A = axes(g, w, h, lo, hi, 0, Math.max(...dy, 4), lo > -90 || hi < 90 ? 'Δt (s), zoomed to the valley' : 'Δt (s)', '√Δχ² (σ)');
   g.strokeStyle = '#ffffff33'; [1, 2, 3].forEach(l => { g.beginPath(); g.moveTo(A.L, A.Y(l)); g.lineTo(w - A.R, A.Y(l)); g.stroke(); });
-  g.strokeStyle = '#7fd1ff'; g.lineWidth = 1.4; g.beginPath(); xs.forEach((x, i) => i ? g.lineTo(A.X(x), A.Y(dy[i])) : g.moveTo(A.X(x), A.Y(dy[i]))); g.stroke();
-  g.strokeStyle = '#ffd166'; g.beginPath(); g.moveTo(A.X(p.dt), A.T); g.lineTo(A.X(p.dt), h - A.B); g.stroke();
+  g.strokeStyle = '#7fd1ff'; g.lineWidth = 1.4; g.beginPath(); c.xs.forEach((x, i) => i ? g.lineTo(A.X(x), A.Y(dy[i])) : g.moveTo(A.X(x), A.Y(dy[i]))); g.stroke();
+  if (p.dt >= lo && p.dt <= hi) { g.strokeStyle = '#ffd166'; g.beginPath(); g.moveTo(A.X(p.dt), A.T); g.lineTo(A.X(p.dt), h - A.B); g.stroke(); }
 }
 function draw() { const p = params(); $('v-dt').textContent = p.dt.toFixed(2) + ' s'; $('v-off').textContent = p.off.toFixed(1) + ' Hz'; $('v-dr').textContent = p.dr.toFixed(3) + ' Hz/s';
   drawWaterfall(p); drawDedop(p); drawResid(p); drawVr(p); drawSky(p); chiProfile(p); }
