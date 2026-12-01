@@ -169,23 +169,38 @@ def fit_stats(c, dt_span=90.0, n_dt=181, n_off=121):
         dts = X['dt_best'] + np.linspace(-half_dt, half_dt, n_dt)
         e_off = float(err[0]) if np.isfinite(err[0]) and err[0] > 0 else sigma
         w = max(6 * e_off, 0.5)
+        if p < 3:  # timing not fitted: the offset follows the Doppler rate along the valley, so show all of it
+            w = max(w, 1.1 * float(np.mean(np.abs(f_ref * drr / C))) * half_dt)
         offs = X['offset'] + np.linspace(-w, w, n_off)
         x = t - tm
         sxx = float(np.sum(x * x)) if p >= 2 else 0.0
         chi = np.full((n_dt, n_off), np.nan)
+        v_off, v_chi = np.full(n_dt, np.nan), np.full(n_dt, np.nan)  # the valley floor, solved exactly at every dt
+        G = np.vstack([np.ones(n), x]).T if sxx > 0 else np.ones((n, 1))
         for i, dt in enumerate(dts):
             pr = f_ref * (1 - np.interp(t + dt, fp['t'], fp['rr'], left=np.nan, right=np.nan) / C)
             if not np.isfinite(pr).all():
                 continue
-            d = (f - pr)[:, None] - offs[None, :]
+            r0 = f - pr
+            coef = np.linalg.lstsq(G, r0, rcond=None)[0]
+            v_off[i] = coef[0]  # offset at t_mid (x = t - t_mid)
+            v_chi[i] = float(np.sum((r0 - G @ coef) ** 2)) / sigma**2
+            d = r0[:, None] - offs[None, :]
             if sxx > 0:
                 b = (x @ d) / sxx
                 d = d - x[:, None] * b[None, :]
             chi[i] = np.sum(d * d, 0) / sigma**2
         if np.isfinite(chi).any():
             k = np.unravel_index(np.nanargmin(chi), chi.shape)
+            m = float(min(np.nanmin(chi), np.nanmin(v_chi)))
             out.update(
-                dts=dts, offs=offs, chi=chi - np.nanmin(chi), best_dt=float(dts[k[0]]), best_off=float(offs[k[1]])
+                dts=dts,
+                offs=offs,
+                chi=chi - m,
+                best_dt=float(dts[k[0]]),
+                best_off=float(offs[k[1]]),
+                valley_off=v_off,
+                valley_chi=v_chi - m,
             )
     return out
 
@@ -304,11 +319,22 @@ def math_page(A, c, pdf, out, tag, index):
             a4.axvline(0, color='#7fd1ff', lw=0.7, ls=':')
         a4.set_xlabel('timing Δt (s)', fontsize=8.5)
         a4.set_ylabel('offset Δf (Hz)', fontsize=8.5)
-        a4.set_title(
-            'χ²(Δt, Δf), drift profiled · 68 / 95 / 99.7 %' + ('' if S['p'] >= 3 else ' · Δt not constrained'),
-            fontsize=9.5,
-            loc='left',
-        )
+        a4.set_title('χ²(Δt, Δf), drift profiled · 68 / 95 / 99.7 %', fontsize=9.5, loc='left')
+        if S['p'] < 3:
+            # the valley floor is narrower than a cell when it runs over kilohertz: draw it, solid where Δχ² ≤ 11.83
+            vo, vc = S['valley_off'], S['valley_chi']
+            a4.plot(S['dts'], vo, color='#ffffff66', lw=0.8, ls=':')
+            sel = np.isfinite(vc) & (vc <= DCHI2[-1])
+            a4.plot(np.where(sel, S['dts'], np.nan), np.where(sel, vo, np.nan), color='#ffffff', lw=1.8)
+            a4.text(
+                0.02,
+                0.97,
+                'Δt not fitted: the valley is the offset–timing trade-off',
+                transform=a4.transAxes,
+                fontsize=7.6,
+                color='#ffd166',
+                va='top',
+            )
         a4.tick_params(labelsize=7.5)
         cb = fig.colorbar(im, ax=a4, fraction=0.05, pad=0.01)
         cb.ax.tick_params(labelsize=7)
