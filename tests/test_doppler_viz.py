@@ -159,6 +159,8 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(len(raw), 2 * len(wf['t']) * wf['nf'])                # 16-bit levels, one per cell
         q = np.frombuffer(raw, '<u2')
         self.assertLessEqual(int(q.max()), dv.LEVELS)
+        self.assertAlmostEqual(wf['dd_half'], dv.crop(A, c)['dd'][-1])           # the browser stacks over the report's window
+        self.assertIn("cv.dataset.h", html)                                     # HiDPI: the CSS height is read once, not compounded
         self.assertEqual(len(k['points']['t']), 61)
         self.assertTrue(all(abs(x) < 20e3 for x in k['points']['f']))          # frequencies relative to f_ref
         self.assertLess(max(k['grid']['t']), 1e4)                               # times relative to the scan, not epoch
