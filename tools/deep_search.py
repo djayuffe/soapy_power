@@ -752,7 +752,8 @@ def planes_page(A, res, pdf, out, tag, rate_bound=None):
         ax.set_xlabel('weakest detectable SNR per bin (dB) — further left is deeper', fontsize=8)
         ax.set_title('Depth ladder (no RF gain added)', fontsize=10, loc='left')
         ax.tick_params(axis='x', labelsize=7.5)
-        ax.set_xlim(min(vals) - 3.2, max(1.0, max(vals) + 1))
+        right = max(1.0, max(vals) + 1)
+        ax.set_xlim(min(vals) - 0.3 * (right - min(vals)), right)  # room for the value labels left of the bars
     name = f'{tag}_p12_subnoise_planes.png'
     fig.savefig(out / name, dpi=110)
     pdf.savefig(fig)

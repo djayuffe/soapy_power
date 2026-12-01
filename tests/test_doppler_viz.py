@@ -71,7 +71,7 @@ class FitStatsTests(unittest.TestCase):
         self.assertLess(S['err']['dt'], 1.0)                                    # a high pass pins the timing below a second
         self.assertTrue(np.allclose(np.diag(S['corr']), 1) and np.all(np.abs(S['corr']) <= 1 + 1e-9))
         self.assertTrue(1.4 < S['durbin_watson'] < 2.6, S['durbin_watson'])
-        self.assertAlmostEqual(float(np.nanmin(S['chi'])), 0.0)
+        self.assertLess(float(np.nanmin(S['chi'])), 0.05)                       # grid minimum next to the exact one
         self.assertLess(abs(S['best_dt'] - 4.0), 3 * S['err']['dt'] + np.diff(S['dts'])[0])
         i, j = np.argmin(np.abs(S['dts'] - 4.0)), np.argmin(np.abs(S['offs'] - 300.0))
         self.assertLess(S['chi'][i, j], dv.DCHI2[-1])                           # the truth sits inside the 99.7 % region
@@ -89,6 +89,11 @@ class FitStatsTests(unittest.TestCase):
         self.assertEqual((S['n'], S['p']), (4, 2))
         self.assertIn('chi', S)
         self.assertGreater(np.ptp(S['dts']), 100)                                # the full ±90 s, the trade-off visible
+        vo = S['valley_off']                                                     # exact best offset at every dt: the valley floor
+        self.assertTrue(np.all((vo > S['offs'][0]) & (vo < S['offs'][-1])))      # inside the window, not cut at its edge
+        self.assertAlmostEqual(float(np.nanmin(S['valley_chi'])), 0.0, places=6)
+        i = int(np.argmin(np.abs(S['dts'] - 4.0)))
+        self.assertLess(abs(vo[i] - 300.0), 4 * S['err']['offset'] + 1)          # the floor passes through the truth
 
     def test_uncertainties_print_without_exponents(self):
         self.assertEqual([dv._pm(x) for x in (140.4, 3.14159, 0.0029, float('nan'))], ['140', '3.1', '0.0029', '—'])
