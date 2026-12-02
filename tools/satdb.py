@@ -2,6 +2,7 @@
 """Satellite database, pass/Doppler prediction and identification of observed tracks.
 
   satdb.py refresh CACHE_DIR            fetch SatNOGS transmitters + satellites + TLEs (fallback: CelesTrak TLE groups)
+  satdb.py catalog CATALOG_DIR          fetch the wide element catalogue (CelesTrak active + last 30 days) for the locator
   satdb.py passes CACHE_DIR QTH.json START_UTC SECONDS [--lo-mhz X --hi-mhz Y]   list predicted in-band passes
 
 Data: SatNOGS DB (db.satnogs.org, CC BY-SA) for transmitters (downlink, mode, baud, status) and satellites;
@@ -25,6 +26,9 @@ UA = {'User-Agent': 'soapy_power-satdb/1 (+https://github.com/djayuffe/soapy_pow
 SATNOGS = 'https://db.satnogs.org/api/{}/?format=json'
 CELESTRAK = 'https://celestrak.org/NORAD/elements/gp.php?GROUP={}&FORMAT=tle'
 CELESTRAK_GROUPS = ('amateur', 'cubesat', 'weather', 'noaa', 'orbcomm', 'satnogs', 'active')
+# The unknown-signal locator searches every active payload and every recent launch (new objects are the usual
+# source of an unlisted downlink); kept in its own bundle so the SatNOGS cache and its refresh stay unchanged.
+CATALOG_GROUPS = ('active', 'last-30-days')
 
 
 # ------------------------------------------------------------------------------------------------ fetch
@@ -75,16 +79,19 @@ def tle_eligibility(l1, l2, t0, t1, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
     return result
 
 
-def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
+def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS, catalog=None):
     cache = Path(cache).resolve(); qth_path = Path(qth_path).resolve()
     qth = validate_qth(json.loads(qth_path.read_text())); horizon_module().state(qth)   # a frozen mask must be valid
     if not math.isfinite(max_age_days) or max_age_days <= 0: raise ValueError('invalid TLE age policy')
     files = [cache/(n+'.json') for n in ('tle','satellites','transmitters','meta')]
     if not all(p.is_file() for p in files): raise ValueError('incomplete satellite cache')
     if not all(isinstance(json.loads(p.read_text()),list) and json.loads(p.read_text()) for p in files[:3]): raise ValueError('empty/invalid satellite cache')
-    with bundle(destination, files+[qth_path]) as out:
+    # the locator's wide catalogue, frozen with the rest when its cache (a sibling 'catalog' bundle) exists
+    wide = Path(catalog).resolve() / 'catalog.json' if catalog else cache.parent / 'catalog' / 'catalog.json'
+    extra = [wide] if wide.is_file() and load_catalog(wide) else []
+    with bundle(destination, files+extra+[qth_path]) as out:
         db = out/'satdb'; db.mkdir()
-        for p in files: shutil.copyfile(p,db/p.name)
+        for p in files + extra: shutil.copyfile(p,db/p.name)
         shutil.copyfile(qth_path,out/'qth.json')
         (out/'policy.json').write_text(json.dumps(dict(max_tle_age_days=max_age_days, identity_confirmed_by_psd=False)))
     return verify(destination)
@@ -147,6 +154,45 @@ def refresh(cache):
     with bundle(cache) as stage:
         meta = _fetch_generation(stage)
     return meta
+
+
+def refresh_catalog(cache):
+    """Fetch the wide element catalogue into its own bundle (catalog.json + meta.json). A group that fails is
+    reported; when every group fails the previous generation stays published."""
+    with bundle(cache) as stage:
+        meta = dict(fetched_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), sources={})
+        rows = {}
+        for g in CATALOG_GROUPS:
+            try:
+                got = parse_tle_text(_get(CELESTRAK.format(g)).decode('ascii', 'replace'))
+                for t in got:
+                    rows.setdefault(t['norad'], dict(t, group=g))
+                meta['sources'][f'celestrak_{g}'] = len(got)
+            except Exception as e:
+                meta['sources'][f'celestrak_{g}'] = f'failed: {e}'
+        if not rows:
+            raise RuntimeError('catalogue refresh failed; previous generation preserved')
+        (stage / 'catalog.json').write_text(json.dumps(sorted(rows.values(), key=lambda t: t['norad'])))
+        meta['catalog_count'] = len(rows)
+        (stage / 'meta.json').write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+def load_catalog(path):
+    """Rows (name, norad, l1, l2, group) of a catalog.json, invalid elements dropped."""
+    path = Path(path)
+    if path.is_dir():
+        path = path / 'catalog.json'
+    if not path.is_file():
+        return []
+    out = []
+    for row in json.loads(path.read_text()):
+        try:
+            if valid_tle(row['l1'], row['l2']) and catalog_number(row['l1'][2:7]) == int(row['norad']):
+                out.append(dict(name=str(row.get('name') or row['norad']), norad=int(row['norad']), l1=row['l1'], l2=row['l2'], group=str(row.get('group', ''))))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    return out
 
 
 def load(cache):
@@ -432,6 +478,8 @@ def main():
         print(__doc__); return 2
     if a[0] == 'refresh':
         print(json.dumps(refresh(a[1]), indent=1)); return 0
+    if a[0] == 'catalog':
+        print(json.dumps(refresh_catalog(a[1]), indent=1)); return 0
     if a[0] == 'snapshot':
         age = float(a[a.index('--max-tle-age-days')+1]) if '--max-tle-age-days' in a else DEFAULT_MAX_TLE_AGE_DAYS
         print(json.dumps(snapshot(a[1],a[2],a[a.index('--qth')+1],age),indent=1)); return 0

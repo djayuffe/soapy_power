@@ -326,6 +326,102 @@ The drift search is skipped, with the reason recorded, when the revisit is too s
 must fit in 8 minutes, and the fastest LEO drift must stay under 48 bins per look. That excludes, for example,
 `sat-all` (≈ 6 min per look) and S-band at 2 MS/s. The integrated search always runs.
 
+## Unknown downlinks: where is the satellite?
+
+`tools/sat_locate.py` takes every moving signal that no listed transmitter explains. These are the doppler,
+drift and common-mode drift tracks without a transmitter attribution; tracks attributed by orbit shape alone are
+examined again. Each one gets two independent answers.
+
+**1. Pass inversion, without any catalogue.** A circular orbit over a spherical Earth gives
+
+f(t) = f0·(1 − ρ̇(t − t0)/c), with ρ² = R² + r_o² − 2·R·r_o·cos β·cos ω(t − t0), R = Re + h and ω = k·√(μ/R³).
+
+The parameters:
+
+- **h** is the altitude and **t0** the time of closest approach (TCA). **f0** is the carrier at TCA.
+- **β** is the cross-track angle. It is set by the maximum elevation.
+- **r_o** is the observer's geocentric radius.
+- **k** runs from 0.93 to 1.07 and is profiled out. It absorbs the Earth's rotation, whose share depends on
+  the unknown inclination.
+
+χ² over altitude and maximum elevation shows where the satellite can have been. The fit also gives the
+closest range, the TCA and the carrier.
+
+A single pass constrains TCA and carrier well, but altitude and maximum elevation trade against each
+other. To keep the ranges honest, the map adds a systematic term of 0.8 % of the Doppler amplitude. On 84
+simulated SGP4 passes (4–10 min windows, 437.5 MHz, σ 30 Hz), 96 % of the true altitudes and elevations fall
+inside the reported 95 % ranges; without the term only about two thirds do. The TCA is typically within a
+few seconds. The altitude grid runs from 250 km to 12,000 km (LEO through MEO).
+
+The terrestrial alternatives are a constant and a linear drift, compared with the pass by BIC:
+
+- **A rising track is not a satellite downlink.** Every pass falls in frequency.
+- **A linear drift that fits better than any pass** (ΔBIC ≤ −10) is a drifting transmitter.
+- **ΔBIC ≥ +10** is orbital Doppler.
+
+**2. Catalogue search.** The search covers every element set that is eligible by age. These come from the
+SatNOGS cache (names, status, listed transmitters) and the wide catalogue (CelesTrak *active* and
+*last-30-days*, which holds the recent launches that are the usual source of an unlisted downlink).
+
+The wide catalogue is refreshed with the SatNOGS cache into its own bundle, `sessions/catalog`. It is
+frozen into each reference snapshot when present. Sessions captured before it existed use the live cache,
+and the report says *retrospective*.
+
+Each orbit above the horizon during the signal is fitted on the SGP4 range rate with:
+
+- a free carrier,
+- a transmitter drift (prior 0.5 Hz/s),
+- an along-track timing error (prior 3 s + 4 s per day of element age).
+
+An orbit fits when its χ² is within 11.8 of the free pass. Fitting orbits share a probability weighted
+by frequency plausibility:
+
+- a listed downlink within 30 kHz of the carrier counts ×30;
+- listed downlinks only elsewhere count ×0.5;
+- constellations whose documented downlinks lie elsewhere (Starlink, OneWeb, Kuiper, O3b, GNSS, Iridium
+  outside L-band, Globalstar outside S-band, Orbcomm outside 137/150 MHz) count ×0.02.
+
+| Verdict | Meaning |
+| --- | --- |
+| located | One orbit fits and carries ≥ 90 % of the share, and the data separate it on their own. Either the pass shape is decisive (ΔBIC ≥ 10 over a drift), or the next plausible orbit is Δχ² ≥ 6 worse. Priors alone never locate. The page gives its timing error, carrier and drift. |
+| ambiguous | Several orbits fit (same plane or constellation), or a short or low segment that the priors would decide. All are listed. |
+| uncatalogued | Orbital Doppler that no catalogued orbit above the horizon reproduces. The pass inversion is the location: TCA, altitude and maximum-elevation ranges, closest range and carrier. |
+| unexplained | Fits a pass and a drift equally well, and no catalogued orbit reproduces it. |
+| not a satellite pass | Rises, or a linear drift fits better than any pass. |
+| not testable | Wideband (> 20 kHz): the tracked peak wanders inside the signal. |
+
+**Blind check.** Every run also locates the satellites that the transmitter list identified, from their Doppler
+alone, with the listings hidden from the frequency prior. The result is printed on the overview page and
+stored in `summary.json` under `locator.blind`.
+
+On the 4-hour run `superscan-20261202-001016` (16,162 catalogued orbits), 14 listed satellites went
+through the blind check:
+
+- **10 located correctly**, with timing errors within ±2 s: Kinéis 4A, 4E, 5A and 5E, the 62081 object and
+  Ionosfera-M №3.
+- **FUNcube-1 ambiguous**, with the truth among the candidates: 9 points at 1–7° elevation.
+- **3 Kinéis tracks rejected as jumps.**
+- **None wrong.**
+
+An attribution by orbit shape alone that the locator rejects, or locates elsewhere, is annotated in the
+identification table. In that run, a stepped 439.685 MHz carrier attributed to Skif-D by orbit shape is
+not a pass.
+
+Pages: `p13_locator.png` shows every signal's trace coloured by verdict, with a table. One page per
+located, uncatalogued, ambiguous or unexplained signal (up to 8) contains:
+
+- the measured Doppler against the free pass and the catalogued orbits, with residuals;
+- the χ²(altitude, maximum elevation) map with 68/95/99.7 % regions and the candidates marked;
+- elevation against time, and the sky track (bold while heard);
+- the ranking of orbits.
+
+`locator.csv` lists every signal. `locator_signals.json` keeps the signals, so a later catalogue that has
+learned a new launch can be applied without the raw capture:
+
+```sh
+python tools/sat_locate.py rerun SESSION/analysis/part-02/superscan_locator_signals.json --session SESSION --out /tmp/relocate
+```
+
 ## Reports and publication
 
 All reports and references are published through `tools/report_bundle.py`:
@@ -370,7 +466,8 @@ structured file's digest would let someone confirm a guessed location. Do not co
 | Tool | Purpose |
 | --- | --- |
 | `tools/satplan.py` | Hop plan for a preset or a custom `bands.json` (`--rate`, `--dither`). |
-| `tools/satdb.py` | `refresh` the SatNOGS/CelesTrak cache, `snapshot` a frozen reference, `passes` for a window. |
+| `tools/satdb.py` | `refresh` the SatNOGS/CelesTrak cache, `catalog` the wide element catalogue, `snapshot` a frozen reference, `passes` for a window. |
+| `tools/sat_locate.py` | Unknown-downlink locator, used by the analysis; `rerun` applies a newer catalogue to saved signals. |
 | `tools/gaincal.py` | Select the automatic gain from the guarded gain sweep. |
 | `tools/superscan_run.py` | Supervise attempts, credit time, recover, and answer operator controls. |
 | `tools/analyze_superscan.py` | Analyse one capture partition (waterfalls, tracks, lines, identification). |

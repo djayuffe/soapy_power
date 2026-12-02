@@ -26,11 +26,16 @@ guided Doppler stack of each predicted pass would have detected.
 Doppler mathematics (tools/doppler_viz.py): per candidate the de-Dopplered waterfall and its matched-filter stack,
 the chi-square landscape over timing and offset with joint confidence regions, parameter uncertainties and
 correlations, line-of-sight velocity, Doppler rate and residual tests; an interactive explorer for the run.
+Unknown downlinks (tools/sat_locate.py): every moving signal no listed transmitter explains gets a pass inversion
+(altitude, maximum elevation, TCA and carrier from the Doppler curve alone, against a terrestrial drift) and a search
+of the whole element catalogue (SatNOGS + CelesTrak active and last 30 days) with timing, drift and frequency priors:
+located, ambiguous, uncatalogued, unexplained or not a satellite pass.
 Outputs (prefix <tag>_): analysis.pdf, summary.json, tracks.csv, lines.csv, events.csv, waterfall_<band>.png,
 doppler.png, p2_plan.png, plan.csv, p10_doppler_post.png, p10_doppler_<n>.png, p10_doppler_<n>_math.png,
-p11_extreme_doppler.png, p12_subnoise.png, p12_subnoise_planes.png, subnoise.csv, doppler_trace.csv, pass_azel.csv,
-doppler_extremes.csv, doppler_explorer.html (interactive Doppler fit), waterfall_<band>.html (interactive, tracks
-overlaid)."""
+p11_extreme_doppler.png, p12_subnoise.png, p12_subnoise_planes.png, p13_locator.png, p13_locator_<n>.png,
+subnoise.csv, locator.csv, locator_signals.json (re-run later: sat_locate.py rerun), doppler_trace.csv,
+pass_azel.csv, doppler_extremes.csv, doppler_explorer.html (interactive Doppler fit), waterfall_<band>.html
+(interactive, tracks overlaid)."""
 import collections, csv, datetime, json, math, sys, textwrap, warnings
 from pathlib import Path
 import numpy as np
@@ -42,6 +47,7 @@ import hopscan_waterfall as hw                    # noqa: E402  viewer template,
 import superscan_id as sid                       # noqa: E402  identification (SatNOGS + SGP4) and signal format
 import doppler_post as dp                         # noqa: E402  Doppler post-analysis, az/el traces, extreme Doppler
 import deep_search as ds                          # noqa: E402  below the noise floor: integration, drift search, limits
+import sat_locate as satloc                       # noqa: E402  unknown downlinks: pass inversion and catalogue search
 from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
 import matplotlib.pyplot as plt                   # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages   # noqa: E402
@@ -891,6 +897,20 @@ def _generate(output_override=None):
         qpath = qpath or (str(src.parent.parent/'qth.json') if (src.parent.parent/'qth.json').exists() else None)
         dbdir = dbdir or (str(src.parent.parent/'satdb') if (src.parent.parent/'satdb').exists() else None)
     sid.identify(A, dbdir, qpath)
+    # the locator's wide catalogue: frozen with the reference when it was cached at capture time, else the live cache
+    frozen_cat, live_cat = (Path(dbdir) / 'catalog.json' if dbdir else None), src.parent.parent / 'catalog' / 'catalog.json'
+    if frozen_cat is not None and frozen_cat.exists():
+        catalogue, basis = [frozen_cat], 'capture-time snapshot'
+    elif live_cat.exists():
+        catalogue, basis = [live_cat], 'retrospective catalogue (elements fetched after the capture)'
+    else:
+        catalogue, basis = [], 'SatNOGS elements only'
+    try:
+        loc = satloc.run(A, dbdir, qpath, catalogue, basis)
+    except Exception as error:                    # never cost the report
+        import traceback
+        traceback.print_exc()
+        loc = A['locator'] = dict(available=False, reason=f'locator failed: {type(error).__name__}: {error}', signals=[], catalogue=None, basis=basis)
     try:
         dpost = dp.run(A)
     except Exception as error:                    # the post-analysis must never cost the report
@@ -919,6 +939,7 @@ def _generate(output_override=None):
                             gain_selection=dict(used=A['info'].get('gain'), calibration={k: v for k, v in (A.get('gaincal') or {}).items() if k != 'rows'} or None),
                             passes=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('passes', [])])
     s['doppler_post'] = dp.public(dpost)
+    s["locator"] = satloc.public(loc, A["t_ref"])
     s['subnoise'] = dict(ds.public(deep), totals=ds.totals(deep))
     A['plan'] = plan_coverage(A)
     s['plan'] = {k: v for k, v in A['plan'].items() if k != 'bands'}
@@ -937,6 +958,14 @@ def _generate(output_override=None):
         s['subnoise']['page'] = ds.page(A, deep, pdf, out, tag)
         s['subnoise']['planes_page'] = ds.planes_page(A, deep, pdf, out, tag)
         ds.write_csv(deep, out, tag)
+    if loc.get('available'):
+        try:
+            s['locator']['pages'] = satloc.pages(A, loc, pdf, out, tag)
+            s['locator']['csv'] = satloc.write_csv(loc, out, tag, A["t_ref"])
+            s['locator']['signals_file'] = satloc.dump(A["_locator"]["sigs"], A["t_ref"], out, tag, A["_locator"]["known"])
+        except Exception:                         # never cost the report
+            import traceback
+            traceback.print_exc()
     timing_page(A, pdf, out, tag); pdf.close()
     if dpost.get('available'):
         dp.write_csvs(A, dpost, out, tag)
@@ -991,6 +1020,7 @@ def main():
     inputs = [src] + list(Path(__file__).parent.glob('*.py')) + [Path(__file__).resolve().parents[1] / 'soapypower' / 'bandplan.py']
     for name in ('bands.json','gaincal.json','gaincal.png','reference'):
         if (src.parent/name).exists(): inputs.append(src.parent/name)
+    if (src.parent.parent/'catalog'/'catalog.json').exists(): inputs.append(src.parent.parent/'catalog'/'catalog.json')   # the locator's live catalogue
     for option in ('--bands','--qth','--satdb'):
         if option in sys.argv: inputs.append(Path(sys.argv[sys.argv.index(option)+1]))
     with bundle(dest, inputs) as stage:

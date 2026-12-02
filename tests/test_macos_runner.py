@@ -352,6 +352,8 @@ def test_satdb_refresh_needs_no_receiver(tmp_path):
     assert 'RESULT=satdb_refresh_0' in (sessions / 'last-run.env').read_text()
     assert 'SoapySDR' not in done.stdout and 'usb:' not in done.stdout and 'device:' not in done.stdout
     assert json.loads((sessions / 'satdb/meta.json').read_text())['tle_count'] == 7
+    assert (sessions / 'catalog/meta.json').exists()                  # the locator's wide catalogue is refreshed too
+    assert 'catalogue refresh exit=0' in done.stdout
 
 
 @unittest.skipIf(os.name == 'nt' or shutil.which('bash') is None or shutil.which('curl') is None, 'POSIX bash scripts + curl')
