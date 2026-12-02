@@ -422,6 +422,56 @@ learned a new launch can be applied without the raw capture:
 python tools/sat_locate.py rerun SESSION/analysis/part-02/superscan_locator_signals.json --session SESSION --out /tmp/relocate
 ```
 
+## Session synthesis: the whole run
+
+`tools/session_synthesis.py` looks at a run across all its partitions. It reads only what the partition
+reports published (summary, Doppler trace, pass az/el, locator), so it adds seconds, not a second pass over
+the capture. It writes `analysis/synthesis/`, and the index shows it above the parts. The synthesis pages
+follow the overview in `full-analysis.pdf`.
+
+| Page | What it shows |
+| --- | --- |
+| Census | Every track, event, persistent line, satellite detection and locator verdict on one UTC axis per band, with partitions and their gains marked. |
+| Sky | For each satellite detected at least once in the run (so its transmitter was on): the fraction of its in-scan sweeps above the horizon that found it, by azimuth and elevation, against elevation and against slant range, with Wilson 95 % intervals. Per pass: heard against maximum elevation with a logistic fit, once for every listed live downlink and once for the satellites heard. |
+| Link budget | SNR in the detection bin (the level over the floor, converted: SNR = 10^(L/10) − 1) against slant range with one offset per satellite. With free space fixed, what remains is the receive pattern, shown against elevation and on the sky, together with each satellite's relative strength. |
+| Orbits and transmitters | TLE timing error against element age, with the locator's timing prior. Transmitter offsets in kHz and ppm, oscillator drift, and the locator and blind-check tallies. |
+| Persistent lines | Lines matched across partitions: how often they recur, their excess per partition, the gain-step test, and events per hour per band. |
+
+The gain-step test separates receiver spurs from antenna signals. A line made after the gain stage rises
+over the floor when the gain is lowered, because the floor falls under it. A signal from the antenna does
+not. Adjacent partitions at the same gain give the time scatter, one scale each for weak, medium and strong
+lines. A step counts when it exceeds 3× that scatter. Each line is classed as rises, falls, mixed (the
+significant steps disagree), no clear response, or untested (no gain step).
+
+Points from an orbit-shape attribution that the locator rejects stay on the census. They are left out of
+every statistic.
+
+Outputs:
+
+- `atlas.html` is a single-file interactive view. It has the timeline with hover details, drag-to-zoom
+  and band filters, linked to the sky tracks of the passes in view. Clicking a satellite steps through its
+  passes.
+- `synthesis.json` holds the numbers.
+- `sky.csv` holds the found-per-look and receive-pattern cells.
+- `lines.csv` holds every persistent line with its class.
+
+In the 4-hour run of 2 December 2026 (five partitions at PGA 65, 59 and 53):
+
+- **Detections:** 22 satellites were heard in 305 detections. A sweep found them 14 % of the time below
+  5° elevation, about half the time at 15–40°, and 80 % or more above 60°. Nothing was found beyond
+  3,000 km of slant range.
+- **Passes:** for satellites heard in the run, 29 of 38 UHF passes and 4 of 9 VHF passes were heard.
+  Across every listed live downlink, the figures are 31 of 787 and 4 of 79.
+- **Link budget:** SNR fell by 11.1 ± 1.2 dB per decade of range, against 20 for free space. The fit runs
+  shallow for two reasons. Weak far points go undetected. And on a pass, range and elevation move
+  together, so the slope also absorbs the antenna's elevation pattern. With free space fixed, the
+  pattern is about 3 dB down at 30–50° (34 detections) relative to low elevations. Above 50° there are
+  too few detections, 5 to 8 per 10° bin, to say more.
+- **TLE timing:** −0.2 s median, with a spread of 1.1 s, over 11 constrained passes.
+- **Persistent lines:** 170 lines, 35 of them present in every partition. Of the lines with a gain step,
+  26 behave as receiver spurs and 2 as antenna signals. The 400.000 MHz line went from 12 to 30 dB over
+  the floor when the gain went from 59 to 53.
+
 ## Reports and publication
 
 All reports and references are published through `tools/report_bundle.py`:
@@ -468,6 +518,7 @@ structured file's digest would let someone confirm a guessed location. Do not co
 | `tools/satplan.py` | Hop plan for a preset or a custom `bands.json` (`--rate`, `--dither`). |
 | `tools/satdb.py` | `refresh` the SatNOGS/CelesTrak cache, `catalog` the wide element catalogue, `snapshot` a frozen reference, `passes` for a window. |
 | `tools/sat_locate.py` | Unknown-downlink locator, used by the analysis; `rerun` applies a newer catalogue to saved signals. |
+| `tools/session_synthesis.py` | Run-level synthesis across partitions (census, sky detection, link budget, transmitters, line gain-step test, atlas), used by `analyze_scan_set.py`. |
 | `tools/gaincal.py` | Select the automatic gain from the guarded gain sweep. |
 | `tools/superscan_run.py` | Supervise attempts, credit time, recover, and answer operator controls. |
 | `tools/analyze_superscan.py` | Analyse one capture partition (waterfalls, tracks, lines, identification). |

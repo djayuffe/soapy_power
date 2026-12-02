@@ -537,6 +537,7 @@ def cover_pdf(report, output):
     w = PdfWriter()
     for label, path in (
         [('Overview', output / 'overview.pdf')]
+        + [('Session synthesis', p) for p in [output / 'synthesis' / 'synthesis.pdf'] if p.exists()]
         + [
             (f'Part {n + 1}', output / p['report_dir'] / 'superscan_analysis.pdf')
             for n, p in enumerate(report['parts'])
@@ -548,6 +549,62 @@ def cover_pdf(report, output):
             w.add_page(pg)
         w.add_outline_item(title=label, page_number=start)
     w.write(output / 'full-analysis.pdf')
+
+
+SYNTHESIS_CAPTIONS = {
+    'synthesis_1_census.png': 'Census: every track, event, persistent line, satellite detection and locator verdict of the run on one UTC axis per band',
+    'synthesis_2_sky.png': 'Where in the sky satellites are heard: found per look by azimuth and elevation, against elevation and slant range, and per pass by band',
+    'synthesis_3_link.png': 'Link budget from satellite signals: SNR against slant range with one offset per satellite, the receive pattern on the sky, relative strength',
+    'synthesis_4_orbits.png': 'Orbits and transmitters: TLE timing error against element age, transmitter offsets (kHz, ppm) and drift, locator and blind-check tallies',
+    'synthesis_5_lines.png': 'Persistent lines across partitions: recurrence, gain-step response (receiver spur or antenna), and band activity over the run',
+}
+
+
+def synthesis_section(S, stage):
+    """Index section for the run-level synthesis (empty when it did not run)."""
+    esc = html.escape
+    pages = [x for x in S.get('pages', []) if (stage / 'synthesis' / x).exists()]
+    if not pages:
+        return ''
+    T, O, L, K = S.get('totals', {}), S.get('orbits', {}), S.get('link', {}), S.get('lines', {})
+    facts = [
+        f"{T.get('satellites_heard', 0)} satellites heard in {T.get('satellite_points', 0)} detections over {T.get('duration_h', 0):.2f} h"
+    ]
+    if L.get('slope_db_per_decade') is not None:
+        facts.append(
+            f"SNR falls {-L['slope_db_per_decade']:.1f} ± {L['slope_se']:.1f} dB per decade of range (free space 20, detections only)"
+        )
+    if O.get('dt_median_s') is not None:
+        facts.append(f"TLE timing {O['dt_median_s']:+.1f} s median over {O['dt_constrained']} constrained passes")
+    if K.get('lines'):
+        facts.append(
+            f"{K['lines']} persistent lines, {(K.get('classes') or {}).get('rises as gain drops', 0)} behave as receiver spurs"
+        )
+    if T.get('rejected_attributions'):
+        facts.append(
+            'left out of the statistics (attribution rejected by the locator): ' + ', '.join(T['rejected_attributions'])
+        )
+    atlas = (
+        '<p><a class="btn" href="synthesis/atlas.html">Open the session atlas</a> <span class="hint">timeline of every finding with hover '
+        'details and drag-to-zoom, linked to the sky tracks of the passes; click a satellite to step through its passes</span></p>'
+        if (stage / 'synthesis' / 'atlas.html').exists()
+        else ''
+    )
+    figs = ''.join(
+        f'<figure><a href="synthesis/{x}"><img loading="lazy" src="synthesis/{x}" alt="{esc(SYNTHESIS_CAPTIONS.get(x, x))}"></a>'
+        f'<figcaption>{esc(SYNTHESIS_CAPTIONS.get(x, x))}</figcaption></figure>'
+        for x in pages
+    )
+    return (
+        '<section><h2>Session synthesis: the whole run</h2><p class="hint">'
+        + esc(' · '.join(facts))
+        + '</p>'
+        + atlas
+        + '<p><a href="synthesis/synthesis.pdf">Synthesis PDF</a> · <a href="synthesis/synthesis.json">Synthesis JSON</a> · '
+        '<a href="synthesis/sky.csv">Sky cells CSV</a> · <a href="synthesis/lines.csv">Persistent lines CSV</a></p>'
+        + figs
+        + '</section>'
+    )
 
 
 def generate(output, sessions, *, render_pdf=True):
@@ -658,6 +715,13 @@ def generate(output, sessions, *, render_pdf=True):
                 return [finite_json(v) for v in value]
             return value
 
+        try:  # the run as a whole: never costs the per-partition report
+            import session_synthesis
+
+            report['synthesis'] = session_synthesis.build(stage, parts)
+        except Exception:
+            traceback.print_exc()
+            report['synthesis'] = dict(available=False, reason='session synthesis failed; see the log')
         report = finite_json(report)
         (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
         if render_pdf:
@@ -698,6 +762,7 @@ def generate(output, sessions, *, render_pdf=True):
             + f'<h1>Complete partitioned SDR scan analysis</h1><p>{report["records"]:,} accepted records · {report["spectral_bins"]:,} recorded spectral bins processed · {report["credited_scan_s"] / 60:.3f} minutes credited sequential scan time · {report["rf_dwell_s"] / 60:.3f} minutes summed RF dwell.</p><p>Gain/rate contexts and interruptions are preserved. Levels remain relative. All accepted records are processed; graphical pixel grids and thumbnails are display representations.</p><p><a href="full-analysis.pdf">Multipage full analysis</a> · <a href="summary.json">Complete analysis JSON</a> · <a href="telemetry.csv">Every-record telemetry CSV</a> · <a href="feature-telemetry/index.html">All telemetry and feature evidence</a> · <a href="bundle-manifest.json">Input/output hashes</a></p><img src="telemetry.png"><section><h2>Failure findings and fixes</h2><ul>'
             + ''.join('<li>' + esc(x) + '</li>' for x in report['findings'])
             + '</ul></section>'
+            + synthesis_section(report.get('synthesis') or {}, stage)
             + sections
             + ''.join(
                 f'<section><h2>Retained rejected IQ / phase</h2><p>{esc(r["evidence_class"])}: {esc(r["rejection_reason"])}. {esc(r["sample_scope"])}. Metrics: {esc(r["metrics_origin"])}. {esc(r["phase_scope"])}</p><img src="{r["plot"]}"></section>'
