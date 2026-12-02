@@ -77,9 +77,11 @@ def session(tmp_path, report=True):
     sessions = tmp_path / 'sessions'
     folder = sessions / NAME
     (folder / 'analysis').mkdir(parents=True)
-    (folder / 'captures.json').write_text(json.dumps({'status': 'completed', 'credited_seconds': 3600, 'captures': []}))
+    (folder / 'captures.json').write_text(
+        json.dumps({'status': 'completed', 'credited_seconds': 3600, 'captures': []}), encoding='utf-8'
+    )
     if report:
-        (folder / 'analysis/index.html').write_text('<h1>Report</h1>')
+        (folder / 'analysis/index.html').write_text('<h1>Report</h1>', encoding='utf-8')
     c = gui.Control(tmp_path, sessions, queue=lambda args: 'test-job')
     return c, folder
 
@@ -89,10 +91,12 @@ def synthesis(folder, json_file=True, html=True):
     out.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(DATA, separators=(',', ':'))
     if json_file:
-        (out / 'atlas.json').write_text(raw)
+        (out / 'atlas.json').write_text(raw, encoding='utf-8')
     if html:
-        (out / 'atlas.html').write_text(session_synthesis.ATLAS.replace('__DATA__', raw.replace('</', '<\\/')))
-    (out / 'synthesis.json').write_text(json.dumps(SUMMARY))
+        (out / 'atlas.html').write_text(
+            session_synthesis.ATLAS.replace('__DATA__', raw.replace('</', '<\\/')), encoding='utf-8'
+        )
+    (out / 'synthesis.json').write_text(json.dumps(SUMMARY), encoding='utf-8')
     return out
 
 
@@ -131,19 +135,22 @@ def test_missing_corrupt_and_escaping_atlas(tmp_path):
     (folder / 'analysis/index.html').unlink()
     assert 'No report yet' in json.loads(c.atlas(NAME))['reason']
     out = synthesis(folder, html=False)
-    (out / 'atlas.json').write_text('{"t0": "x"')
+    (out / 'atlas.json').write_text('{"t0": "x"', encoding='utf-8')
     reply = json.loads(c.atlas(NAME))
     assert not reply['available'] and 'could not be read' in reply['reason']
+    with pytest.raises(ValueError):
+        c.atlas('../' + NAME)
     (out / 'atlas.json').unlink()
     (out / 'synthesis.json').unlink()
     out.rmdir()
     outside = tmp_path / 'elsewhere'
     outside.mkdir()
-    (outside / 'atlas.json').write_text(json.dumps(DATA))
-    (folder / 'analysis/synthesis').symlink_to(outside)  # a synthesis folder outside the report is not served
+    (outside / 'atlas.json').write_text(json.dumps(DATA), encoding='utf-8')
+    try:
+        (folder / 'analysis/synthesis').symlink_to(outside)  # a synthesis folder outside the report is not served
+    except OSError:  # no symlink privilege (Windows without developer mode)
+        return
     assert c.item(folder)['atlas'] is False and not json.loads(c.atlas(NAME))['available']
-    with pytest.raises(ValueError):
-        c.atlas('../' + NAME)
 
 
 def test_atlas_over_http(tmp_path):
