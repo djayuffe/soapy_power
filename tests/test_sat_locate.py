@@ -179,12 +179,17 @@ class LocatorTests(unittest.TestCase):
         t_ref = float(self.t[0] - 300)
         s = signal(self.target, self.t)
         tr = lambda kind, t, f, **k: dict(
-            kind=kind, points=(t - t_ref, f), format=dict(cls='carrier', bw_hz=900.0), mean_level_db=3.0, **k
+            kind=kind,
+            points=(t - t_ref, f),
+            t_start_s=float(t[0] - t_ref),
+            format=dict(cls='carrier', bw_hz=900.0),
+            mean_level_db=3.0,
+            **k,
         )
         tracks = [
             tr('doppler', self.t, s['f']),
             tr(
-                'drift', self.t, s['f'] + 5e3, id=dict(name='LISTED', norad=5, transmitter='beacon')
+                'drift', self.t, s['f'] + 5e3, id=dict(name='TEST-7', norad=90007, transmitter='beacon')
             ),  # explained: skipped
             tr(
                 'doppler',
@@ -200,6 +205,7 @@ class LocatorTests(unittest.TestCase):
             info=dict(step_hz=244.140625),
             timing=dict(span_s=900.0),
             bands=[dict(band=dict(name='UHF 430-440 MHz'), tracks=tracks)],
+            id=dict(ids=[dict(kind='orbit', norad=6, t_start_s=300.0, confidence='orbit (Doppler shape)')]),
         )
         sess = self.dir / 'session'
         (sess / 'reference' / 'satdb').mkdir(parents=True)
@@ -215,6 +221,12 @@ class LocatorTests(unittest.TestCase):
         # same start: lower frequency first; a listed transmitter, a stable line and a short track are not searched
         self.assertEqual([x['previous'] for x in res['signals']], [dict(name='SHAPE', norad=6), None])
         self.assertEqual(res['signals'][1]['verdict'], 'located')
+        # the blind check finds the listed satellite again from its Doppler alone
+        self.assertEqual((res['blind']['tested'], res['blind']['correct']), (1, 1))
+        self.assertEqual(res['blind']['entries'][0]['truth_rank'], 0)
+        # the orbit-shape attribution to SHAPE is overruled where it is reported
+        self.assertIn('prefers TEST-7', tracks[2]['id']['locator'])
+        self.assertIn('prefers TEST-7', A['id']['ids'][0]['confidence'])
         pub = sl.public(res, t_ref)
         text = json.dumps(pub, allow_nan=False)
         self.assertNotIn('lat_deg', text)
@@ -236,10 +248,12 @@ class LocatorTests(unittest.TestCase):
         rows = (out / csvn).read_text().splitlines()
         self.assertEqual(len(rows), 3)
         self.assertIn('TEST-7', rows[1])
-        sig = sl.dump(A['_locator']['sigs'], t_ref, out, 't')
+        sig = sl.dump(A['_locator']['sigs'], t_ref, out, 't', A['_locator']['known'])
         self.assertNotIn(str(self.dir), (out / sig).read_text())  # no local paths in a published output
         again, _ = sl.rerun(out / sig, sess)  # later, from the saved signals and the session's reference
         self.assertEqual([x['verdict'] for x in again['signals']], [x['verdict'] for x in res['signals']])
+        self.assertEqual(again['blind']['correct'], 1)
+        self.assertEqual(pub['blind']['entries'][0]['t_start_s'], 300.0)
 
 
 class CatalogueRefreshTests(unittest.TestCase):

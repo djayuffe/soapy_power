@@ -54,6 +54,8 @@ TESTABLE_SCATTER = 0.15  # scatter above this fraction of the largest LEO Dopple
 ADEQUATE = 3.0  # a pass leaving residuals this many times the local point scatter does not describe the curve
 MAX_POINTS = 110
 MAX_SIGNALS = 40
+MAX_BLIND = 20
+BLIND_OUTCOMES = ('correct', 'ambiguous, truth among them', 'ambiguous, truth missing', 'wrong', 'missed')
 MAX_PAGES = 8
 # documented downlink bands of large constellations: a carrier outside them is very unlikely to be theirs
 CONSTELLATIONS = (
@@ -82,8 +84,9 @@ VERDICT_COLOR = {
 
 
 # ------------------------------------------------------------------------------------------------ signals
-def signals(A):
-    """Moving signals that no listed transmitter explains; attributions by orbit shape alone are re-examined."""
+def signals(A, known=False):
+    """Moving signals that no listed transmitter explains; attributions by orbit shape alone are re-examined.
+    known=True: the tracks a listed transmitter did explain, for the blind check."""
     t_ref = A['t_ref']
     step = float(A['info']['step_hz'])
     out = []
@@ -92,7 +95,8 @@ def signals(A):
             if tr['kind'] not in ('doppler', 'drift', 'common-mode drift'):
                 continue
             i = tr.get('id') or {}
-            if i and i.get('transmitter') != '(not in the transmitter list)':
+            listed = bool(i) and i.get('transmitter') != '(not in the transmitter list)'
+            if listed != known:
                 continue
             t, f = (np.asarray(x, float) for x in tr['points'])
             ok = np.isfinite(t) & np.isfinite(f)
@@ -111,28 +115,36 @@ def signals(A):
                     fmt=fmt.get('cls', ''),
                     bw_hz=fmt.get('bw_hz'),
                     level_db=tr.get('mean_level_db'),
-                    prior=dict(name=i['name'], norad=i['norad']) if i else None,
+                    prior=None if known or not i else dict(name=i['name'], norad=i['norad']),
+                    known=dict(name=i['name'], norad=int(i['norad'])) if known else None,
+                    _track=tr,
                 )
             )
     out.sort(key=lambda s: (s['t'][0], s['f'][0]))
-    out = out[:MAX_SIGNALS]
+    out = out[: (MAX_BLIND if known else MAX_SIGNALS)]
     for n, s in enumerate(out, 1):
         s['n'] = n
     return out
 
 
-def dump(sigs, t_ref, out, tag):
-    """The signals as the locator saw them: enough to re-run it later with a newer catalogue."""
-    rows = [
-        dict(
-            {k: v for k, v in s.items() if k not in ('t', 'f')},
-            t=[round(float(x), 3) for x in s['t']],
-            f=[round(float(x), 1) for x in s['f']],
-        )
-        for s in sigs
-    ]
+def dump(sigs, t_ref, out, tag, known=()):
+    """The signals as the locator saw them (and the known ones of the blind check): enough to re-run it later
+    with a newer catalogue."""
+
+    def rows(ss):
+        return [
+            dict(
+                {k: v for k, v in s.items() if k not in ('t', 'f') and not k.startswith('_')},
+                t=[round(float(x), 3) for x in s['t']],
+                f=[round(float(x), 1) for x in s['f']],
+            )
+            for s in ss
+        ]
+
     name = f'{tag}_locator_signals.json'
-    (Path(out) / name).write_text(json.dumps(dict(version=1, t_ref=t_ref, signals=rows), default=float))
+    (Path(out) / name).write_text(
+        json.dumps(dict(version=1, t_ref=t_ref, signals=rows(sigs), known=rows(known)), default=float)
+    )
     return name
 
 
@@ -474,7 +486,8 @@ def sky(cat, idx, t0, t1, qth, step=10.0):
 
 
 # ------------------------------------------------------------------------------------------------ locate
-def locate_one(sig, cat, qth):
+def locate_one(sig, cat, qth, blind=False):
+    """blind: the transmitter listings are hidden from the frequency prior (the blind check on known satellites)."""
     t, f = sig['t'], sig['f']
     if len(t) > MAX_POINTS:  # even thinning keeps the shape and bounds the cost
         k = np.linspace(0, len(t) - 1, MAX_POINTS).round().astype(int)
@@ -557,7 +570,7 @@ def locate_one(sig, cat, qth):
     chi_pass = P.get('chi2_pass', float(len(t) - 4))
     for c in cands:
         row = cat.rows[c['i']]
-        cls, w = prior(row, c['f0_hz'], cat.db)
+        cls, w = prior(row, c['f0_hz'], {} if blind else cat.db)
         c.update(
             norad=int(row['norad']),
             name=row['name'],
@@ -605,16 +618,89 @@ def locate_one(sig, cat, qth):
     return res, priv
 
 
+def _failed(s, error):
+    return dict(
+        n=s['n'],
+        band=s['band'],
+        kind=s['kind'],
+        f_mhz=float(np.median(s['f'])) / 1e6,
+        t_start=float(s['t'][0]),
+        t_end=float(s['t'][-1]),
+        points=len(s['t']),
+        physics={},
+        candidates=[],
+        verdict='not testable',
+        why=f'locator failed: {type(error).__name__}: {error}',
+    )
+
+
+def blind_entry(s, r):
+    """How the locator, without transmitter listings, did on a satellite the transmitter list identified."""
+    truth = s['known']['norad']
+    cands = r.get('candidates') or []
+    rank = next((k for k, c in enumerate(cands) if c['norad'] == truth), None)
+    top = cands[0] if cands else {}
+    if r['verdict'] == 'located':
+        outcome = 'correct' if top.get('norad') == truth else 'wrong'
+    elif r['verdict'] == 'ambiguous':
+        outcome = 'ambiguous, truth among them' if rank is not None else 'ambiguous, truth missing'
+    else:
+        outcome = 'missed'
+    c = cands[rank] if rank is not None else {}
+    return dict(
+        n=s['n'],
+        band=s['band'],
+        f_mhz=float(np.median(s['f'])) / 1e6,
+        t_start=float(s['t'][0]),
+        t_end=float(s['t'][-1]),
+        points=r['points'],
+        known=s['known'],
+        verdict=r['verdict'],
+        outcome=outcome,
+        top=dict(name=top.get('name'), norad=top.get('norad'), share=top.get('share')) if top else None,
+        truth_rank=rank,
+        truth_share=c.get('share'),
+        truth_dt_s=c.get('dt_s'),
+        truth_dchi2=c.get('dchi2_pass'),
+        why=r.get('why', ''),
+    )
+
+
+def annotate(sigs, results, ids):
+    """An attribution by orbit shape that the locator rejects, or locates elsewhere, says so where it is reported."""
+    for s, r in zip(sigs, results):
+        prev, tr = s.get('prior'), s.get('_track')
+        if not prev or tr is None or not tr.get('id'):
+            continue
+        top = (r.get('candidates') or [{}])[0]
+        if r['verdict'] in ('not a satellite pass', 'not testable'):
+            note = f"rejected by the unknown-downlink locator: {r['verdict']}"
+        elif r['verdict'] == 'located' and top.get('norad') != prev['norad']:
+            note = f"the unknown-downlink locator prefers {top.get('name')} ({top.get('norad')})"
+        else:
+            continue
+        tr['id']['locator'] = note
+        for i in ids:
+            if (
+                i.get('kind') == 'orbit'
+                and i.get('norad') == prev['norad']
+                and abs(i.get('t_start_s', -1e9) - tr['t_start_s']) < 1
+            ):
+                i['locator'] = note
+                i['confidence'] = f"{i['confidence']} · {note}"
+
+
 def run(A, satdb_dir=None, qth_path=None, catalog_paths=(), basis=''):
-    """Locate every unknown signal of an analysis. A['_locator'] keeps the private arrays for the pages."""
-    sigs = signals(A)
+    """Locate every unknown signal of an analysis, and run the blind check: the satellites the transmitter list
+    identified, located from their Doppler alone. A['_locator'] keeps the private arrays for the pages."""
+    sigs, known = signals(A), signals(A, known=True)
     t0, t1 = A['t_ref'], A['t_ref'] + A['timing']['span_s']
-    out = dict(available=True, reason='', signals=[], catalogue=None, basis=basis)
+    out = dict(available=True, reason='', signals=[], blind=dict(tested=0, entries=[]), catalogue=None, basis=basis)
     priv = []
     cat = qth = None
-    if not sigs:
-        A['_locator'] = dict(cat=None, qth=None, priv=[], sigs=[])
-        A['locator'] = out
+    A['_locator'] = dict(cat=None, qth=None, priv=[], sigs=sigs, known=known)
+    A['locator'] = out
+    if not sigs and not known:
         return out
     try:
         import sgp4  # noqa: F401
@@ -632,26 +718,20 @@ def run(A, satdb_dir=None, qth_path=None, catalog_paths=(), basis=''):
         try:
             r, p = locate_one(s, cat, qth)
         except Exception as error:  # one signal never costs the rest
-            r, p = (
-                dict(
-                    n=s['n'],
-                    band=s['band'],
-                    kind=s['kind'],
-                    f_mhz=float(np.median(s['f'])) / 1e6,
-                    t_start=float(s['t'][0]),
-                    t_end=float(s['t'][-1]),
-                    points=len(s['t']),
-                    physics={},
-                    candidates=[],
-                    verdict='not testable',
-                    why=f'locator failed: {type(error).__name__}: {error}',
-                ),
-                {},
-            )
+            r, p = _failed(s, error), {}
         out['signals'].append(r)
         priv.append(p)
-    A['_locator'] = dict(cat=cat, qth=qth, priv=priv, sigs=sigs)
-    A['locator'] = out
+    annotate(sigs, out['signals'], (A.get('id') or {}).get('ids', []))
+    if cat is not None and len(cat):
+        for s in known:
+            try:
+                r, _ = locate_one(s, cat, qth, blind=True)
+            except Exception as error:
+                r = _failed(s, error)
+            out['blind']['entries'].append(blind_entry(s, r))
+    E = out['blind']['entries']
+    out['blind'].update(tested=len(E), **{k: sum(e['outcome'] == k for e in E) for k in BLIND_OUTCOMES})
+    A['_locator'].update(cat=cat, qth=qth, priv=priv)
     return out
 
 
@@ -682,6 +762,17 @@ def public(res, t_ref):
         r['physics'] = P
         out['signals'].append(r)
     out['totals'] = {v: sum(s['verdict'] == v for s in res.get('signals', [])) for v in VERDICT_COLOR}
+    if res.get('blind'):
+        b = dict(res['blind'])
+        b['entries'] = [
+            dict(
+                {k: v for k, v in e.items() if k not in ('t_start', 't_end')},
+                t_start_s=e['t_start'] - t_ref,
+                t_end_s=e['t_end'] - t_ref,
+            )
+            for e in b['entries']
+        ]
+        out['blind'] = b
     return _clean(out)
 
 
@@ -772,6 +863,8 @@ def _order(res):
 
 
 def overview_page(A, res, pdf, out, tag):
+    import textwrap
+
     import analyze_hopscan as ah
     import matplotlib.pyplot as plt
 
@@ -858,6 +951,21 @@ def overview_page(A, res, pdf, out, tag):
         )
     if len(S) > 30:
         fig.text(0.52, y - 0.03, f'… {len(S) - 30} more in the CSV', fontsize=8.2, color='#8fa0bd')
+    B = res.get('blind') or {}
+    if B.get('tested'):
+        ok = B.get('correct', 0) + B.get('ambiguous, truth among them', 0)
+        fig.text(
+            0.52,
+            0.13,
+            textwrap.fill(
+                f"Blind check: {B['tested']} satellites the transmitter list identified, located again from their Doppler alone (listings "
+                f"hidden): {B.get('correct', 0)} located correctly, {B.get('ambiguous, truth among them', 0)} ambiguous with the truth among "
+                f"them, {B.get('wrong', 0)} wrong, {B.get('missed', 0) + B.get('ambiguous, truth missing', 0)} missed.",
+                105,
+            ),
+            fontsize=8.6,
+            color='#59a14f' if ok == B['tested'] else '#edc948',
+        )
     if res.get('reason'):
         fig.text(0.52, 0.09, res['reason'], fontsize=9, color='#ffd166')
     name = f'{tag}_p13_locator.png'
@@ -1077,20 +1185,24 @@ def _session_paths(session, catalog=None):
 
 def rerun(signals_json, session, catalog=None, out=None):
     D = json.loads(Path(signals_json).read_text())
-    sigs = []
-    for s in D['signals']:
-        s = dict(s, t=np.asarray(s['t'], float), f=np.asarray(s['f'], float))
-        sigs.append(s)
+    load = lambda rows: [dict(s, t=np.asarray(s['t'], float), f=np.asarray(s['f'], float)) for s in rows]
+    sigs, known = load(D['signals']), load(D.get('known', []))
     t_ref = float(D['t_ref'])
-    span = max(float(s['t'][-1]) for s in sigs) - t_ref if sigs else 0.0
+    span = max([float(s['t'][-1]) for s in sigs + known] or [t_ref]) - t_ref
     qth_path, db, cats = _session_paths(session, catalog)
-    A = dict(t_ref=t_ref, timing=dict(span_s=span), info=dict(step_hz=sigs[0]['step_hz'] if sigs else 244.0), bands=[])
+    A = dict(
+        t_ref=t_ref,
+        timing=dict(span_s=span),
+        info=dict(step_hz=(sigs + known)[0]['step_hz'] if sigs + known else 244.0),
+        bands=[],
+    )
     qth = sd.validate_qth(json.loads(Path(qth_path).read_text()))
     cat = Catalogue(db, cats, t_ref, t_ref + span)
     res = dict(
         available=True,
         reason='',
         signals=[],
+        blind=dict(tested=0, entries=[]),
         catalogue=dict(objects=len(cat), excluded_by_age=cat.excluded, **cat.sources),
         basis='re-run ' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
     )
@@ -1099,7 +1211,11 @@ def rerun(signals_json, session, catalog=None, out=None):
         r, p = locate_one(s, cat, qth)
         res['signals'].append(r)
         priv.append(p)
-    A['_locator'] = dict(cat=cat, qth=qth, priv=priv, sigs=sigs)
+    for s in known:
+        res['blind']['entries'].append(blind_entry(s, locate_one(s, cat, qth, blind=True)[0]))
+    E = res['blind']['entries']
+    res['blind'].update(tested=len(E), **{k: sum(e['outcome'] == k for e in E) for k in BLIND_OUTCOMES})
+    A['_locator'] = dict(cat=cat, qth=qth, priv=priv, sigs=sigs, known=known)
     if out:
         import matplotlib
 
@@ -1123,6 +1239,17 @@ def main():
     opt = lambda k: a[a.index(k) + 1] if k in a else None
     res, t_ref = rerun(a[1], opt('--session'), opt('--catalog'), opt('--out'))
     print(f"catalogue: {res['catalogue']}")
+    B = res['blind']
+    print(
+        f"blind check: {B['tested']} known satellites, " + ', '.join(f'{k} {B[k]}' for k in BLIND_OUTCOMES if B.get(k))
+    )
+    for e in B['entries']:
+        top = e['top'] or {}
+        dt = e['truth_dt_s'] if e['truth_dt_s'] is not None else float('nan')
+        print(
+            f"   {e['f_mhz']:11.5f} MHz {e['t_start'] - t_ref:7.0f} s {e['points']:4d} pts  known {e['known']['name'][:18]:18s} -> {e['outcome']:28s} "
+            f"top {str(top.get('name'))[:18]:18s} truth rank {e['truth_rank']}  share {e['truth_share'] or 0:.2f}  dt {dt:+.1f} s | {e['why'][:90]}"
+        )
     for r in res['signals']:
         c = (r.get('candidates') or [{}])[0]
         P = r.get('physics') or {}

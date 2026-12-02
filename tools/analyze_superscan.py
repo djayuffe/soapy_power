@@ -962,7 +962,7 @@ def _generate(output_override=None):
         try:
             s['locator']['pages'] = satloc.pages(A, loc, pdf, out, tag)
             s['locator']['csv'] = satloc.write_csv(loc, out, tag, A["t_ref"])
-            s['locator']['signals_file'] = satloc.dump(A["_locator"]["sigs"], A["t_ref"], out, tag)
+            s['locator']['signals_file'] = satloc.dump(A["_locator"]["sigs"], A["t_ref"], out, tag, A["_locator"]["known"])
         except Exception:                         # never cost the report
             import traceback
             traceback.print_exc()
