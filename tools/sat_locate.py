@@ -45,7 +45,8 @@ SYSTEMATIC = (
 DCHI2 = (2.30, 6.18, 11.83)  # joint 68.3 / 95.4 / 99.73 % regions for two parameters
 FIT_DCHI2 = 11.83  # a catalogued orbit fits when its χ² is within this of the free pass
 UNIQUE_SHARE = 0.9  # ... and is the location when it carries this share of the fitting orbits
-ORBITAL_DBIC = 10.0  # pass preferred over a linear drift (very strong on the BIC scale)
+ORBITAL_DBIC = 10.0
+DATA_MARGIN = 6.0  # Δχ² by which the data alone must prefer the orbit when the pass shape is not decisive  # pass preferred over a linear drift (very strong on the BIC scale)
 DRIFT_PRIOR_HZ_S = 0.2
 MIN_POINTS, MIN_SPAN_S = 6, 60.0
 WIDEBAND_HZ = 20e3
@@ -592,11 +593,26 @@ def locate_one(sig, cat, qth, blind=False):
     priv['cand_idx'] = [c['i'] for c in pool[:5]]
     if fits:
         top = pool[0]
-        if top['share'] >= UNIQUE_SHARE:
+        # the data must separate the orbit from every other plausible one, unless the pass shape itself is decisive:
+        # a short or low segment that a drift fits as well leaves the choice to the priors, which is not a location
+        plaus = sorted(
+            (c for c in fits if c['prior_class'] != 'documented downlinks elsewhere'), key=lambda c: c['chi2']
+        )
+        margin = plaus[1]['chi2'] - plaus[0]['chi2'] if len(plaus) > 1 else float('inf')
+        decisive = P.get('verdict') == 'orbital' or margin >= DATA_MARGIN
+        res['data_margin'] = margin
+        if top['share'] >= UNIQUE_SHARE and decisive:
             res.update(
                 verdict='located',
                 why=f"{top['name']} ({top['norad']}): Δχ² {top['dchi2_pass']:+.1f} against the free pass, "
                 f"{100 * top['share']:.0f} % of the fitting orbits, timing {top['dt_s']:+.1f} s, {top['prior_class']}",
+            )
+        elif top['share'] >= UNIQUE_SHARE:
+            names = ', '.join(c['name'] for c in plaus[:4])
+            res.update(
+                verdict='ambiguous',
+                why=f"{len(fits)} orbits fit and the Doppler separates {plaus[0]['name']} from {plaus[1]['name']} by only "
+                f"Δχ² {margin:.1f} (a short or low segment, ΔBIC {P.get('dbic', float('nan')):+.0f} over a drift): {names}",
             )
         else:
             names = ', '.join(c['name'] for c in pool[:4])
