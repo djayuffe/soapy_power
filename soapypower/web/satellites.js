@@ -44,18 +44,51 @@ function satelliteMarkers(live) {
   return markers.sort((a,b)=>b.el-a.el).slice(0,24);
 }
 
-function drawSatelliteOverlay(context,geometry,live) {
-  const markers=satelliteMarkers(live),first=live?.frequencies_hz?.[0],last=live?.frequencies_hz?.at(-1);
-  if(!finite(first)||!finite(last)||last<=first)return;
-  const {left,right,top,bottom}=geometry;
-  context.save();context.beginPath();context.rect(left,top,right-left,bottom-top);context.clip();
-  context.strokeStyle='#76cadb';context.fillStyle='#a1dce7';context.font='10px ui-monospace,monospace';
-  context.textAlign='left';context.setLineDash([3,4]);
-  markers.slice(0,8).forEach((marker,index)=>{
-    const x=left+(marker.hz-first)/(last-first)*(right-left);
-    context.beginPath();context.moveTo(x,top);context.lineTo(x,bottom);context.stroke();
-    context.fillText(`${marker.name.slice(0,25)} · predicted`,Math.min(right-170,Math.max(left+4,x+4)),top+12+(index%4)*13);
-  });
+// Reserve non-overlapping label intervals in four lanes; marker lines retain every shown position.
+function satelliteLabelLayout(markers, left, right, measure) {
+  const lanes = [[], [], [], []], labels = [];
+  for (const marker of markers) {
+    let name = String(marker.name).slice(0, 25), text = name + ' · predicted';
+    while (name.length > 2 && measure(text) > right - left - 12) {
+      name = name.slice(0, -1); text = name + '… · predicted';
+    }
+    const width = measure(text) + 8;
+    if (width > right - left - 4) continue;
+    const x = Math.max(left + 2, Math.min(marker.x + 4, right - width - 2));
+    const lane = lanes.findIndex(intervals => intervals.every(([a, b]) => x + width + 5 < a || x > b + 5));
+    if (lane < 0) continue;
+    lanes[lane].push([x, x + width]); labels.push({x, width, lane, text, markerX: marker.x});
+  }
+  return labels;
+}
+
+function drawSatelliteOverlay(context, geometry, live) {
+  const markers = satelliteMarkers(live), first = live?.frequencies_hz?.[0], last = live?.frequencies_hz?.at(-1);
+  if (!finite(first) || !finite(last) || last <= first) return;
+  const {left, right, top, bottom} = geometry;
+  const seen = new Set();
+  const plotted = markers.filter(marker => {
+    const key = marker.norad + ':' + Math.round(marker.hz);
+    if (seen.has(key)) return false; seen.add(key); return true;
+  }).slice(0, 8).map(marker => ({...marker, x: left + (marker.hz-first)/(last-first)*(right-left)}))
+    .filter(marker => marker.x >= left && marker.x <= right);
+  context.save(); context.beginPath(); context.rect(left, top, right-left, bottom-top); context.clip();
+  context.strokeStyle = '#76cadb'; context.font = '10px ui-monospace,monospace'; context.textAlign = 'left';
+  context.setLineDash([3, 4]);
+  for (const marker of plotted) {
+    context.beginPath(); context.moveTo(marker.x, top); context.lineTo(marker.x, bottom); context.stroke();
+  }
+  const labels = satelliteLabelLayout(plotted, left, right, text => context.measureText(text).width);
+  context.setLineDash([]);
+  for (const label of labels) {
+    const y = top + 12 + label.lane * 16;
+    context.fillStyle = '#121a23'; context.fillRect(label.x, y-10, label.width, 14);
+    context.fillStyle = '#a1dce7'; context.fillText(label.text, label.x+4, y);
+  }
+  if (labels.length < plotted.length) {
+    context.fillStyle = '#a1dce7';
+    context.fillText('+' + (plotted.length-labels.length) + ' predicted labels · see SatNOGS', left+4, top+78, Math.max(1, right-left-8));
+  }
   context.restore();
 }
 
@@ -117,6 +150,7 @@ function renderSatelliteCatalog() {
 }
 
 function trackSatellite(norad) {
+  if(typeof setConsoleView==='function')setConsoleView('satellites');
   satelliteUI.focus=norad;if(typeof clearSkyView==='function')clearSkyView();restartSatellitePoll();
   $('sky-title').scrollIntoView({behavior:'smooth',block:'center'});
 }
@@ -189,7 +223,7 @@ async function pollSatellites() {
     if(!document.hidden)satelliteUI.timer=setTimeout(pollSatellites,revision!==satelliteUI.revision||selected!==model.selected?100:satelliteUI.failures?Math.min(30000,1500*2**Math.min(4,satelliteUI.failures)):satelliteUI.data?.status==='loading'||satelliteUI.data?.updating?1500:10000);}
 }
 
-$('satellite-nav').addEventListener('click',()=>{$('satellite-panel').scrollIntoView({behavior:'smooth'});pollSatellites();});
+$('satellite-nav').addEventListener('click',()=>{if(typeof setConsoleView==='function')setConsoleView('satellites');else $('satellite-panel').scrollIntoView({behavior:'smooth'});pollSatellites();});
 $('satellite-apply').addEventListener('click',()=>{
   const low=Number($('satellite-low').value),high=Number($('satellite-high').value);
   if(!finite(low)||!finite(high)||low<1||high>10000||high<=low){notify('Choose an ascending RF range between 1 and 10000 MHz.');return;}
@@ -240,7 +274,7 @@ function drawSatelliteWaterfall(context,live,rows,width,height,first,span) {
   context.restore();
 }
 $('scan-satnogs').addEventListener('click',()=>{
-  $('scan-dialog').close();$('satellite-panel').scrollIntoView({behavior:'smooth'});pollSatellites();
+  $('scan-dialog').close();if(typeof setConsoleView==='function')setConsoleView('satellites');else $('satellite-panel').scrollIntoView({behavior:'smooth'});pollSatellites();
 });
 
 function satelliteSelectionChanged() {

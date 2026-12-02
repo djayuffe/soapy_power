@@ -29,6 +29,14 @@ async function openWorkbench() {
   pollExpert();
 }
 
+async function openExpertSession(id) {
+  if (!/^expert-\d{8}-\d{6}-[a-f0-9]{8}$/.test(id)) return;
+  workbench.job = id; workbench.lastJob = null; disableExpertControls();
+  wb('expert-job-id').value = id;
+  try { localStorage.setItem('soapyExpertJob', id); } catch { /* The job remains usable without storage. */ }
+  await openWorkbench();
+}
+
 function expertError(error) {
   wb('expert-error').textContent = error.message || String(error);
   wb('expert-error').hidden = false;

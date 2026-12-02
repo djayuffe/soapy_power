@@ -352,7 +352,7 @@ def job_detail(sessions, ident):
     result['abort_requested'] = (folder / 'abort.json').exists()
     result['files'] = []
     visits = 0
-    allowed = {'.html', '.pdf', '.png', '.json', '.jsonl', '.npz', '.npy', '.csv', '.txt', '.log', '.bin'}
+    allowed = {'.html', '.pdf', '.png', '.gif', '.json', '.jsonl', '.npz', '.npy', '.csv', '.txt', '.log', '.bin'}
     for root, dirs, files in os.walk(folder, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith('.') and not (Path(root) / d).is_symlink())
         for name in sorted(files):

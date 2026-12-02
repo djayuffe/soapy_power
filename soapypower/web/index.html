@@ -17,8 +17,11 @@
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
     <script defer src="/atlas.js"></script>
+    <script defer src="/sessions.js"></script>
+    <script defer src="/console.js"></script>
   </head>
-  <body>
+  <body data-view="overview">
+    <a class="skip-link" href="#workspace-title">Skip to workspace</a>
     <header class="app-header">
       <a class="brand" href="/">
         soapy_power
@@ -38,30 +41,24 @@
     </header>
     <nav class="toolbar" aria-label="Workspace controls">
       <div class="nav-group">
-        <button id="overview-nav">
+        <button id="overview-nav" data-open-view="overview" aria-current="page">
           Overview
         </button>
-        <button id="satellite-nav">SatNOGS</button>
+        <button id="satellite-nav" data-open-view="satellites">SatNOGS</button>
         <a class="nav-link" id="geoqfh-nav" href="/geoqfh/" target="_blank" rel="noopener" title="Terrain horizon, QFH antenna, link budget and 3D sky views (new tab)">GeoQFH</a>
         <button id="workbench-nav">Workbench</button>
-        <button id="history-nav">
+        <button id="history-nav" data-open-view="sessions">
           Sessions
         </button>
-        <button id="atlas-nav" title="The selected session's whole run on one clock">Atlas</button>
+        <button id="queue-nav" data-open-view="queue">Queue <span id="queue-count" class="nav-count" hidden></span></button>
+        <button id="atlas-nav" data-open-view="atlas" title="The selected session's whole run on one clock">Atlas</button>
       </div>
-      <div class="instrument">
-        <strong id="receiver-name">
-          Receiver
-        </strong>
-        <span id="runner-label">
-          Checking runner
-        </span>
-      </div>
+
       <div class="nav-group">
         <button id="probe-button">
           Probe receiver
         </button>
-        <button id="scan-nav">
+        <button id="scan-nav" hidden>
           Configure
         </button>
         <button class="primary" id="new-scan">
@@ -70,13 +67,17 @@
       </div>
     </nav>
     <main>
+      <div class="workspace-heading">
+        <div><p class="eyebrow">RECEIVE OPERATIONS</p><h1 id="workspace-title" tabindex="-1">Receiver overview</h1><p id="workspace-description">Reception, measurement quality and scan controls.</p></div>
+        <div class="workspace-context"><strong id="receiver-name">Receiver</strong><span id="runner-label">Checking runner</span><span id="workspace-selection">No session selected</span></div>
+      </div>
       <div id="notice" class="notice" role="status" hidden>
       </div>
       <div id="job-alert" class="notice alert" role="alert" hidden>
         <span id="job-alert-text"></span>
         <button class="ghost small" id="job-alert-close" type="button">Dismiss</button>
       </div>
-      <section class="metrics">
+      <section class="metrics" data-console-view="overview" aria-label="Acquisition totals">
         <article>
           <span class="metric-label">
             ACQUISITION
@@ -123,7 +124,78 @@
         </article>
       </section>
       <section class="workspace-grid">
-        <article class="panel spectrum-panel">
+        <article class="panel activity-panel" data-console-view="overview sessions">
+          <div class="panel-heading">
+            <div>
+              <h2>
+                Selected session
+              </h2>
+              <span class="subtle" id="selected-name">
+                —
+              </span>
+            </div>
+            <div class="actions">
+              <a class="ghost small" id="report-link" hidden target="_blank" rel="noopener">
+                Open report
+              </a>
+              <button class="ghost small" id="open-atlas" hidden>Atlas</button>
+              <button class="ghost small" id="open-expert-job" hidden>Workbench controls</button>
+              <button class="ghost small" id="generate-report" disabled>
+                Generate report
+              </button>
+              <button class="ghost small" id="pause-scan" hidden>
+                Pause
+              </button>
+              <button class="primary small" id="resume-scan" hidden>
+                Resume
+              </button>
+              <button class="ghost small" id="retry-scan" hidden>
+                Retry attempt
+              </button>
+              <button class="danger small" id="stop-scan" hidden>
+                Abort
+              </button>
+            </div>
+          </div>
+          <div id="control-status" class="control-status" role="status" hidden>
+          </div>
+          <div class="progress-track">
+            <i id="progress-bar">
+            </i>
+          </div>
+          <div class="progress-description">
+            <span id="progress-description">
+              No session selected
+            </span>
+            <span id="progress-percent">
+              —
+            </span>
+          </div>
+          <details class="session-diagnostics"><summary>Control history and acquisition log</summary>
+          <details>
+            <summary>
+              Control history
+              <span>
+                Acknowledged operations
+              </span>
+            </summary>
+            <ol id="control-history">
+            </ol>
+          </details>
+          <details>
+            <summary>
+              Acquisition log
+              <span>
+                Technical details
+              </span>
+            </summary>
+            <pre id="log">
+              No log selected.
+            </pre>
+          </details>
+          </details>
+        </article>
+        <article class="panel spectrum-panel" data-console-view="overview">
           <div class="panel-heading">
             <div>
               <h2>
@@ -178,7 +250,7 @@
             </span>
           </div>
         </article>
-        <article class="panel quality-panel">
+        <article class="panel quality-panel" data-console-view="overview">
           <div class="panel-heading">
             <h2>
               Receiver status
@@ -285,7 +357,7 @@
             They do not establish absolute RF calibration.
           </div>
         </article>
-        <article class="panel jobs-panel">
+        <article class="panel jobs-panel" data-console-view="queue" hidden>
           <div class="panel-heading">
             <div>
               <h2>
@@ -309,7 +381,7 @@
             </table>
           </div>
         </article>
-        <article class="panel session-panel">
+        <article class="panel session-panel" data-console-view="sessions" hidden>
           <div class="panel-heading">
             <div>
               <h2>
@@ -322,6 +394,15 @@
             <button class="ghost small" id="refresh">
               Refresh
             </button>
+          </div>
+          <div class="session-tools">
+            <label>Find sessions<input id="session-search" type="search" placeholder="ID, label or status"></label>
+            <label>Show<select id="session-filter"><option value="current">Current</option><option value="archived">Archived</option><option value="all">All sessions</option></select></label>
+            <span id="session-count" class="subtle"></span>
+            <button id="session-edit" disabled>Label / notes</button><button id="session-archive" disabled>Archive</button>
+            <button id="session-pack" disabled>Pack selected</button><button id="session-delete" disabled>Move to trash</button>
+            <button id="session-import" disabled>Import package</button><input id="session-import-file" type="file" accept=".zip,application/zip" hidden>
+            <span id="session-upload-status" role="status"></span>
           </div>
           <div class="table-scroll">
             <table>
@@ -353,78 +434,13 @@
               </tbody>
             </table>
           </div>
+                  <details class="session-library"><summary>Published visuals and data exports for the selected session</summary><div id="session-visuals" class="session-visuals"></div></details>
+          <details class="session-library" open><summary>Session operations</summary><div id="session-maintenance" role="status" aria-live="polite"></div></details>
+          <details class="session-library"><summary>Trash — restore deleted sessions</summary><p id="session-trash-empty" class="subtle">Trash is empty.</p><div id="session-trash"></div></details>
         </article>
-        <article class="panel activity-panel">
-          <div class="panel-heading">
-            <div>
-              <h2>
-                Selected session
-              </h2>
-              <span class="subtle" id="selected-name">
-                —
-              </span>
-            </div>
-            <div class="actions">
-              <a class="ghost small" id="report-link" hidden target="_blank" rel="noopener">
-                Open report
-              </a>
-              <button class="ghost small" id="open-atlas" hidden>Atlas</button>
-              <button class="ghost small" id="open-expert-job" hidden>Workbench controls</button>
-              <button class="ghost small" id="generate-report" disabled>
-                Generate report
-              </button>
-              <button class="ghost small" id="pause-scan" hidden>
-                Pause
-              </button>
-              <button class="primary small" id="resume-scan" hidden>
-                Resume
-              </button>
-              <button class="ghost small" id="retry-scan" hidden>
-                Retry attempt
-              </button>
-              <button class="danger small" id="stop-scan" hidden>
-                Abort
-              </button>
-            </div>
-          </div>
-          <div id="control-status" class="control-status" role="status" hidden>
-          </div>
-          <div class="progress-track">
-            <i id="progress-bar">
-            </i>
-          </div>
-          <div class="progress-description">
-            <span id="progress-description">
-              No session selected
-            </span>
-            <span id="progress-percent">
-              —
-            </span>
-          </div>
-          <details>
-            <summary>
-              Control history
-              <span>
-                Acknowledged operations
-              </span>
-            </summary>
-            <ol id="control-history">
-            </ol>
-          </details>
-          <details>
-            <summary>
-              Acquisition log
-              <span>
-                Technical details
-              </span>
-            </summary>
-            <pre id="log">
-              No log selected.
-            </pre>
-          </details>
-        </article>
+
       </section>
-      <section class="panel atlas-panel" id="atlas-panel" aria-labelledby="atlas-title">
+      <section class="panel atlas-panel" id="atlas-panel" data-console-view="atlas" hidden aria-labelledby="atlas-title">
         <div class="panel-heading">
           <div><h2 id="atlas-title">Session atlas</h2><span class="subtle" id="atlas-subtitle">The whole run on one clock</span></div>
           <div class="actions">
@@ -461,11 +477,11 @@
               <div class="table-scroll atlas-sats"><table><thead><tr><th>SATELLITE</th><th>NORAD</th><th>DET.</th><th>PASSES</th></tr></thead><tbody id="atlas-sats"></tbody></table></div>
             </aside>
           </div>
-          <div class="atlas-pages" id="atlas-pages"></div>
+          <details class="atlas-report-files"><summary>Report figures <span>Open original resolution</span></summary><div class="atlas-pages" id="atlas-pages"></div></details>
           <p class="quality-note">Levels are dB over the band floor (uncalibrated). Detections are PSD evidence, not decoded identity. Attributions the unknown-downlink locator rejects are drawn hollow and left out of every number above.</p>
         </div>
       </section>
-      <section class="panel satellite-panel" id="satellite-panel" aria-labelledby="satellite-title">
+      <section class="panel satellite-panel" id="satellite-panel" data-console-view="satellites" hidden aria-labelledby="satellite-title">
         <div class="panel-heading"><div><h2 id="satellite-title">Satellite operations</h2><span id="satellite-source" class="subtle">SatNOGS transmitter catalog and orbital predictions</span></div><button id="satellite-refresh">Update SatNOGS data</button></div>
         <div class="satellite-toolbar">
           <label>RF minimum (MHz)<input type="number" id="satellite-low" value="100" min="1" max="10000"></label>
@@ -540,6 +556,7 @@
     </main>
     <dialog id="scan-dialog" aria-labelledby="scan-title">
       <form id="scan-form">
+        <div class="session-tools"><button type="button" id="scan-save-setup">Save setup</button><button type="button" id="scan-load-setup">Load setup</button></div>
         <div class="dialog-header">
           <div>
             <h2 id="scan-title">
@@ -606,7 +623,7 @@
           </label>
           <label>
             RF input connected
-            <select name="input">
+            <select name="input" id="input">
               <option value="antenna">
                 Antenna
               </option>
@@ -617,7 +634,7 @@
           </label>
           <label id="antenna-field">
             Antenna port
-            <select name="antenna">
+            <select name="antenna" id="antenna">
               <option value="RX2">
                 RX2
               </option>
@@ -759,7 +776,7 @@
           </label>
           <label id="blade-job" hidden>
             bladeRF procedure
-            <select name="bladerf_job">
+            <select name="bladerf_job" id="bladerf-job">
               <option value="dense-dc+survey">
                 DC diagnostics + survey
               </option>
@@ -865,5 +882,7 @@
     </dialog>
     <div id="toast" role="status" hidden>
     </div>
+  <dialog id="session-edit-dialog"><form id="session-edit-form"><h2>Session label and notes</h2><p id="session-edit-title" class="subtle"></p><label>Label<input id="session-label" maxlength="160"></label><label>Notes<textarea id="session-notes" maxlength="8000" rows="6"></textarea></label><div class="dialog-actions"><button type="button" id="session-edit-close">Cancel</button><button id="session-edit-save" type="submit">Save metadata</button></div></form></dialog>
+    <dialog id="session-delete-dialog"><h2>Move session to trash?</h2><p id="session-delete-name"></p><p>Captured data and reports stay together. Restore the session from Trash.</p><div class="dialog-actions"><button id="session-delete-cancel">Cancel</button><button id="session-delete-confirm">Move to trash</button></div></dialog>
   </body>
 </html>

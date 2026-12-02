@@ -1,0 +1,51 @@
+'use strict';
+
+// Workspace navigation changes presentation only. Scan and playback clocks remain independent.
+const CONSOLE_VIEWS = {
+  overview: ['Receiver overview', 'Reception, measurement quality and scan controls.'],
+  sessions: ['Session library', 'Browse captures, manage archives and open report files.'],
+  queue: ['Runner queue', 'Scheduled requests, running work and recent outcomes.'],
+  atlas: ['Session atlas', 'Explore the selected recording across frequency, time and sky position.'],
+  satellites: ['Satellite operations', 'Predicted passes, sky geometry and ground tracks on one UTC clock.']
+};
+function consoleContext() {
+  document.body.classList?.toggle('has-frame', !!model.detail?.live);
+  const row = model.state?.sessions?.find(session => session.id === model.selected);
+  const selection = document.getElementById('workspace-selection');
+  selection.textContent = row ? row.label || row.id : 'No session selected';
+  selection.title = row?.id || '';
+  const count = model.state?.pending?.length || 0;
+  const badge = document.getElementById('queue-count'); badge.textContent = String(count); badge.hidden = count === 0;
+}
+function setConsoleView(requested, writeHistory = true) {
+  const view = Object.prototype.hasOwnProperty.call(CONSOLE_VIEWS, requested) ? requested : 'overview';
+  const changed = document.body.dataset.view !== view;
+  document.body.dataset.view = view;
+  for (const panel of document.querySelectorAll('[data-console-view]')) {
+    panel.hidden = !panel.dataset.consoleView.split(' ').includes(view);
+  }
+  document.querySelector('.workspace-grid').hidden = !['overview', 'sessions', 'queue'].includes(view);
+  for (const button of document.querySelectorAll('[data-open-view]')) {
+    if (button.dataset.openView === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  document.getElementById('workspace-title').textContent = CONSOLE_VIEWS[view][0];
+  document.getElementById('workspace-description').textContent = CONSOLE_VIEWS[view][1];
+  if (writeHistory && changed) {
+    const url = new URL(location.href);
+    if (view === 'overview') url.searchParams.delete('view'); else url.searchParams.set('view', view);
+    history.pushState(null, '', url.pathname + url.search + url.hash);
+  }
+  if (changed) window.scrollTo({top: 0, behavior: 'instant'});
+  requestAnimationFrame(() => {
+    if (view === 'overview' && typeof scheduleDraw === 'function') scheduleDraw();
+    if (view === 'atlas' && typeof atlasResize === 'function') atlasResize();
+    if (view === 'satellites' && typeof scheduleSkyDraw === 'function') scheduleSkyDraw();
+  });
+}
+for (const button of document.querySelectorAll('[data-open-view]')) {
+  button.addEventListener('click', () => setConsoleView(button.dataset.openView), {capture: true});
+}
+window.addEventListener('popstate', () => setConsoleView(new URL(location.href).searchParams.get('view'), false));
+setConsoleView(new URL(location.href).searchParams.get('view'), false);
+consoleContext();

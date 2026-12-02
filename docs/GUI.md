@@ -105,7 +105,7 @@ For new runner sessions, `request.plist` records the typed acquisition request. 
 
 ## Developer/API contract
 
-All POST endpoints require the local Host, a matching Origin when provided, `Content-Type: application/json` and the per-process `X-CSRF-Token` from the workspace page. `/api/pause`, `/api/resume`, `/api/retry`, `/api/abort` and the compatibility alias `/api/stop` accept exactly `{"session":"superscan-YYYYMMDD-HHMMSS"}`. Only `/api/retry` can queue a fresh acquisition for a finished session; pause/resume/abort never enqueue hardware work. Validation errors use HTTP 400; pending/busy conflicts use 409. A successful control response means the request is durably written, not that the hardware transition has already finished.
+All POST endpoints require the local Host, a matching Origin when provided, `Content-Type: application/json` (except the ZIP import documented below) and the per-process `X-CSRF-Token` from the workspace page. `/api/pause`, `/api/resume`, `/api/retry`, `/api/abort` and the compatibility alias `/api/stop` accept exactly `{"session":"superscan-YYYYMMDD-HHMMSS"}`. Only `/api/retry` can queue a fresh acquisition for a finished session; pause/resume/abort never enqueue hardware work. Validation errors use HTTP 400; pending/busy conflicts use 409. A successful control response means the request is durably written, not that the hardware transition has already finished.
 
 The supervisor reads an atomically published `control-request.json` with version 1, a 32-character lowercase hexadecimal ID and action `pause`, `resume` or `retry`. `captures.json.control_ack` identifies the last acknowledged command, and `controls` records acknowledgments and credited time, including the final abort event. The abort event names who asked (`requested_by`: `gui`, `runner`, or `unknown` for an older or empty `stop-request.json`) and when (`requested_utc`); the scan-set report lists it under failure findings. The supervisor still exits 130 after an honoured stop request; `run_session.sh` reports that as `RESULT=superscan_stopped;BY=…;AT=…;KEPT_S=…;REQ_S=…` with exit 0 when the report was built, and exit 130 without a stop request as `superscan_interrupted`. Every acquisition control request (abort, pause, resume, retry, cancel, scan, report, probe) is logged in `gui.log` with the session or job and the client's User-Agent. Abort events have a null request ID; `control_ack` continues to identify the last protocol command. Abort uses the existing sticky `stop-request.json`, which takes priority. These files are local operator control, not an API for unrelated programs to modify during a scan.
 
@@ -153,3 +153,85 @@ Automatic reports now include all-record telemetry exports, feature inventories,
 telemetry plots and measured-dwell waterfall previews. Full-range sessions support
 GUI report regeneration without reception. See [automatic report and waterfall
 behavior](AUTO_REPORT_AUDIT.md).
+
+## Session library and transport
+
+The Sessions panel now manages the same session directories used by the runner and
+reports. Search by ID, label or status; choose Current, Archived or All sessions.
+The snapshot indexes the latest 1,000 sessions. Archiving sets a metadata flag; it
+does not move captures or change report URLs. Label and notes are saved atomically
+in `session-info.json`, separately from acquisition manifests.
+
+**Move to trash** moves the whole session into `.session-trash/<operation-id>/`.
+Restore returns it to its original name and refuses collisions. No permanent
+purge runs automatically. Session maintenance refuses active captures, report
+leases and busy runner/receiver leases. File operations run in a background
+worker with persistent progress and failure status, without opening a receiver.
+Package/import jobs support cooperative cancellation before publication. Completed
+publications remain valid if cancellation arrives too late. Interrupted operations
+are identified after a server restart; retry them explicitly.
+
+**Pack selected** produces a ZIP in `.session-packages/` with a versioned
+`session-package.json` inventory and a SHA-256 checksum for every file. Download
+uses normal HTTP range support. Raw captures, reports, metadata and internal
+linked files are included; lock files and pending control requests are omitted.
+External links and cyclic links fail packaging explicitly rather than exporting
+unrelated host files or making an incomplete package. Packaging verifies that
+source files did not change while being read. Historical report generations are
+included, so disk estimates count those files and dereferenced links.
+
+**Import package** uploads a ZIP, verifies its inventory, sizes and checksums in a
+staging directory, and publishes only after every file passes. Existing sessions
+are never overwritten. Only version-1 soapy_power packages are accepted; arbitrary
+ZIP reports are not imported as sessions. Absolute/traversing paths, duplicate
+members, links, encrypted or special files and inventory mismatches are rejected.
+Limits: 16 GiB compressed package/upload, 256 GiB expanded data, 100,000 files, and a 256 MiB free-space
+reserve. Imported sessions become ordinary saved sessions with their reports and
+visualizations. Local observer information is included if it belongs to the
+exported session.
+
+The selected session's published PNG/PDF/HTML/GIF and CSV outputs appear in the
+visual gallery for every scan mode, including legacy and workbench sessions.
+An atlas appears when synthesis data exists; modes without synthesis retain their
+own reports and plots. Main scan controls reflect actual supervisor capability;
+unsupported pause/retry operations remain unavailable. Saved-frame previews use
+mode-specific raw files and hide both masked and estimated bins.
+
+Scan configuration offers **Save setup** and **Load setup**. This is a browser-local
+setup, including device, workflow, bands/range, gain and bladeRF procedure. Old
+start times and repeating schedules are intentionally omitted; loading settings
+never queues acquisition. Workbench continues to expose the CLI command catalog,
+including receiver-specific procedures and offline analyses.
+
+All session mutations use authenticated, CSRF-protected POST requests:
+`/api/sessions/save`, `/api/sessions/action`, `/api/sessions/cancel` and
+`/api/sessions/import`.
+The first two accept JSON; import is the explicit `application/zip` exception to
+the JSON API and requires a bounded Content-Length. Package downloads use
+`/api/sessions/package?id=<operation-id>`. Operation status and trash entries are
+included in `/api/state.storage`. Maintenance never deletes queued requests or
+implicitly resumes imported acquisitions.
+
+## Front-page workspaces
+
+The front page opens on **Overview**, with acquisition totals, the selected
+session's controls, the spectrum/waterfall and receiver quality. **Sessions**,
+**Queue**, **Atlas** and **SatNOGS** each have a dedicated view rather than sharing
+one long scrolling page. The navigation indicates the current view; browser
+Back/Forward and `?view=sessions`, `?view=queue`, `?view=atlas` and
+`?view=satellites` work without queuing anything or changing the receiver.
+Workbench and GeoQFH remain available from the toolbar. Canvas views redraw when
+opened after being hidden. The global clock keeps its existing live/playback
+meaning across views.
+
+Static report figures are available through explicit original-resolution links,
+not cropped thumbnail strips. Session files are grouped into Reports, Figures
+and Data exports, with PNG/PDF alternatives paired where they share a filename.
+Links stay stable during polling. The Atlas figure list is collapsed by default;
+opening the Atlas does not automatically download the static PNG pages. Saved
+image files and report artifacts are unchanged. Empty instruments use a more
+compact layout until a complete saved frame is available.
+
+Spectrum prediction labels use collision checks and bounded label lanes. Additional
+predicted positions retain their marker lines with a count directing operators to
+SatNOGS; names do not overlap each other or extend past the plot boundary.

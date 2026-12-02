@@ -85,6 +85,7 @@ function skySelected() {
 }
 
 function selectSkyPass(pass) {
+  if(typeof setConsoleView==='function')setConsoleView('satellites');
   syncSkyView(satelliteUI.data,true);
   const index=skyView.passes.findIndex(p=>p.norad===pass.norad&&p.rise_utc<=pass.set_utc&&p.set_utc>=pass.rise_utc);
   if(index<0){notify('Pass window changed. Select a current pass from the list.');return;}

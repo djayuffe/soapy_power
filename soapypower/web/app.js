@@ -83,6 +83,7 @@ function selectSession(id) {
   model.epoch += 1;
   if(typeof atlasSelectionChanged==='function')atlasSelectionChanged();
   model.detail = null;
+  if (typeof sessionsVisuals === 'function') sessionsVisuals({});
   model.lastDetail = 0;
   renderEmpty();
   renderActions();
@@ -110,12 +111,15 @@ async function poll() {
       if (created) { selectSession(created.id); model.awaiting = null; model.awaitingJob=null; }
       else { const job=state.jobs.find(item=>item.id===model.awaitingJob); if(job&&['finished','rejected','interrupted'].includes(job.state)){model.awaiting=null;model.awaitingJob=null;notify('Job ended without a new capture. Inspect the runner status and log.');} }
     }
+    if (model.selected && !state.sessions.some(s => s.id === model.selected)) selectSession(null);
     if (!model.selected && state.sessions.length) {
-      selectSession((state.sessions.find(active) || state.sessions[0]).id);
+      selectSession((state.sessions.find(active) || state.sessions.find(s => !s.archived) || state.sessions[0]).id);
     }
     renderSessions();
     renderJobs();
     renderActions();
+    if (typeof sessionsSync === 'function') sessionsSync();
+    if (typeof consoleContext === 'function') consoleContext();
     if (typeof atlasSync === 'function') atlasSync();
     if (model.selected) {
       const id = model.selected, epoch = model.epoch;
@@ -128,6 +132,8 @@ async function poll() {
           model.detail = detail;
           model.lastDetail = Date.now();
           renderDetail();
+          if (typeof sessionsVisuals === 'function') sessionsVisuals(detail);
+          if (typeof consoleContext === 'function') consoleContext();
         }
       } catch (error) {
         if (error.name !== 'AbortError') {
@@ -164,14 +170,16 @@ function renderActions() {
   const state = model.state;
   const selected = model.detail?.session?.id === model.selected;
   const detailFresh = selected && Date.now() - model.lastDetail < 10000;
-  const canQueue = online && !!state?.runner_ready && !state?.busy && !model.action && !model.awaiting;
+  const maintenance = state?.storage?.jobs?.some(j => ['queued', 'running'].includes(j.state));
+  const canQueue = online && !maintenance && !!state?.runner_ready && !state?.busy && !model.action && !model.awaiting;
   // A scan with a start time can be scheduled while the runner is busy; the server enforces the same rule.
-  const canSchedule = online && !!state?.runner_ready && !model.action && !model.awaiting;
+  const canSchedule = online && !maintenance && !!state?.runner_ready && !model.action && !model.awaiting;
   for (const id of ['new-scan', 'scan-nav', 'start-scan']) $(id).disabled = !canSchedule;
   $('probe-button').disabled = !canQueue;
   const detail = model.detail;
   $('generate-report').disabled = !canQueue || !detailFresh || active(detail?.session)
     || !/^(superscan|hopscan|fullrange)-\d{8}-\d{6}$/.test(model.selected || '');
+  if ($('atlas-generate')) $('atlas-generate').disabled = $('generate-report').disabled;
   const pending = model.pendingLocal?.session === model.selected || detail?.pending_control || (active(detail?.session) && detail?.stop_requested);
   for (const [id, available] of [['pause-scan', detail?.can_pause], ['resume-scan', detail?.can_resume],
     ['retry-scan', detail?.can_retry], ['stop-scan', detail?.can_stop]]) {
@@ -182,7 +190,8 @@ function renderActions() {
   }
   $('confirm-stop').disabled = !!model.action || !online || (model.confirmation?.action !== 'cancel' && !detailFresh);
   if (online) {
-    if (!state?.runner_ready) showNotice('Saved-results mode. ' + (state.runner_message || 'The scan runner is not loaded.'));
+    if (maintenance) showNotice('Session maintenance is running. Acquisition admission resumes when it finishes.');
+    else if (!state?.runner_ready) showNotice('Saved-results mode. ' + (state.runner_message || 'The scan runner is not loaded.'));
     else if (state.busy) showNotice('Runner reserved by a queued or active job. Scans with a start time can still be scheduled.');
     else if (detailFresh) showNotice(null);
   }
@@ -198,11 +207,12 @@ function renderSessions() {
   const known = new Set(['running', 'paused', 'completed', 'cancelled', 'incomplete', 'failed',
     'interrupted', 'saved', 'reporting', 'report_failed', 'invalid']);
   for (const session of model.state.sessions) {
+    if (typeof sessionVisible === 'function' && !sessionVisible(session)) continue;
     const row = document.createElement('tr');
     row.classList.toggle('selected', session.id === model.selected);
     const cell = () => row.appendChild(document.createElement('td'));
     const button = document.createElement('button');
-    button.textContent = session.id; button.dataset.session=session.id;
+    button.textContent = session.label || session.id; button.title = session.id + (session.archived ? ' · archived' : ''); button.dataset.session=session.id;
     button.onclick = () => {
       model.awaiting = null;
       selectSession(session.id);
@@ -734,8 +744,8 @@ $('new-scan').onclick = openScan; $('scan-nav').onclick = openScan;
 $('close-dialog').onclick = () => $('scan-dialog').close();
 $('device').onchange = configure; $('workflow').onchange = configure;
 $('refresh').onclick = refresh;
-$('history-nav').onclick = () => document.querySelector('.session-panel').scrollIntoView({behavior: 'smooth'});
-$('overview-nav').onclick = () => window.scrollTo({top: 0, behavior: 'smooth'});
+$('history-nav').onclick = () => typeof setConsoleView === 'function' ? setConsoleView('sessions') : document.querySelector('.session-panel').scrollIntoView({behavior: 'smooth'});
+$('overview-nav').onclick = () => typeof setConsoleView === 'function' ? setConsoleView('overview') : window.scrollTo({top: 0, behavior: 'smooth'});
 $('probe-button').onclick = () => perform('probe', {device: $('device').value}).catch(() => {});
 $('generate-report').onclick = () => perform('report', {session: model.selected}).catch(() => {});
 $('pause-scan').onclick = () => perform('pause', {session: model.selected}).catch(() => {});

@@ -42,3 +42,5 @@ include docs/GUI_WORKBENCH.md
 include docs/SATNOGS_GUI.md
 
 include docs/AUTO_REPORT_AUDIT.md
+
+include docs/SESSION_LIFECYCLE_AUDIT.md

@@ -34,6 +34,7 @@ import xml.parsers.expat
 
 from soapypower.filelock import replace
 from soapypower.gui_service import PS_ENV
+from soapypower.session_store import metadata as session_metadata
 
 NAME = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 ASSETS = Path(__file__).with_name('web')
@@ -62,7 +63,21 @@ LOG = logging.getLogger('soapypower.gui')
 ATLAS_FILES = ('atlas.json', 'atlas.html')  # session synthesis outputs, newest format first
 AUDITED = frozenset(
     '/api/' + x
-    for x in ('stop', 'abort', 'pause', 'resume', 'retry', 'cancel', 'scan', 'report', 'expert-control', 'probe')
+    for x in (
+        'stop',
+        'abort',
+        'pause',
+        'resume',
+        'retry',
+        'cancel',
+        'scan',
+        'report',
+        'expert-control',
+        'probe',
+        'sessions/save',
+        'sessions/action',
+        'sessions/import',
+    )
 )
 
 
@@ -563,7 +578,11 @@ class Control:
         self.health = (0, False)
         self.ready_reason = 'Runner not checked'
         self.report_cache = OrderedDict()
+        self.visual_cache = OrderedDict()
         self.atlas_cache = OrderedDict()
+        from soapypower.session_store import Store
+
+        self.store = Store(self)
         self.responses = OrderedDict()
         self.snapshot_lock = threading.Lock()
         self.snapshot_cache = (0, None)
@@ -707,7 +726,7 @@ class Control:
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise ValueError('Invalid session name')
         p = self.sessions / name
-        if p.resolve().parent != self.sessions or not p.is_dir():
+        if p.is_symlink() or p.resolve().parent != self.sessions or not p.is_dir():
             raise ValueError('Session not found')
         return p
 
@@ -722,6 +741,8 @@ class Control:
             'analysis/superscan_analysis.pdf',
             'analysis/hopscan_analysis.pdf',
             'report/report.pdf',
+            'analysis/full-analysis.pdf',
+            'analysis/bladerf_analysis.pdf',
         ):
             p = folder / rel
             if p.is_file() and p.resolve().is_relative_to(folder.resolve()):
@@ -759,7 +780,12 @@ class Control:
             )
         capture = json_file(folder / 'captures.json', {}) or {}
         report = {}
-        for filename in ('analysis/summary.json', 'analysis/superscan_summary.json'):
+        for filename in (
+            'analysis/summary.json',
+            'analysis/superscan_summary.json',
+            'report/summary.json',
+            'analysis/bladerf_summary.json',
+        ):
             path = folder / filename
             try:
                 signature = (path.stat().st_mtime_ns, path.stat().st_size)
@@ -826,9 +852,9 @@ class Control:
             root = analysis.resolve()
             for name in ATLAS_FILES:
                 p = (analysis / 'synthesis' / name).resolve()
-                if p.is_relative_to(root) and p.is_file():
+                if root.is_relative_to(folder.resolve()) and p.is_relative_to(root) and p.is_file():
                     return p, p.stat().st_mtime
-        except OSError:
+        except (OSError, RuntimeError):
             pass
         return None
 
@@ -849,6 +875,8 @@ class Control:
             return json.dumps(dict(available=False, session=name, reason=reason)).encode()
         path, _ = found
         summary_path = path.with_name('synthesis.json')
+        if not summary_path.resolve().is_relative_to(folder.resolve()):
+            raise ValueError('Summary must stay inside the session')
         try:
             signature = (
                 str(path),
@@ -865,8 +893,12 @@ class Control:
                 return cached[1]
         try:
             if path.suffix == '.json':
+                if path.stat().st_size > 64 * 1024 * 1024:
+                    raise ValueError('Atlas exceeds 64 MiB response limit')
                 data = json.loads(path.read_text(encoding='utf-8'))
             else:
+                if path.stat().st_size > 64 * 1024 * 1024:
+                    raise ValueError('Atlas exceeds 64 MiB response limit')
                 match = re.search(r'const D = (\{.*?\});\nconst \$', path.read_text(encoding='utf-8'), re.S)
                 if not match:
                     raise ValueError('no data block')
@@ -875,9 +907,23 @@ class Control:
                 not isinstance(data, dict)
                 or not finite(data.get('t0'))
                 or not finite(data.get('t1'))
+                or data['t1'] <= data['t0']
                 or not isinstance(data.get('bands'), list)
             ):
                 raise ValueError('not an atlas')
+            if not all(
+                isinstance(band, dict)
+                and finite(band.get('lo_hz'))
+                and finite(band.get('hi_hz'))
+                and band['hi_hz'] > band['lo_hz']
+                for band in data['bands']
+            ):
+                raise ValueError('Invalid atlas frequency bands')
+            for key in ('points', 'parts', 'lines', 'events', 'tracks', 'passes'):
+                if key in data and (
+                    not isinstance(data[key], list) or not all(isinstance(row, dict) for row in data[key])
+                ):
+                    raise ValueError('Invalid atlas collection: ' + key)
         except (OSError, ValueError) as error:
             LOG.warning('atlas of %s unreadable: %s', name, error)
             return json.dumps(
@@ -887,10 +933,12 @@ class Control:
             ).encode()
         summary = json_file(summary_path, {}) or {}
         keep = {k: summary.get(k) for k in ('totals', 'sky', 'passes', 'link', 'orbits', 'lines', 'pages', 'files')}
+        for section in ('totals', 'sky', 'passes', 'link', 'orbits', 'lines'):
+            keep[section] = mapping(keep[section])
         for big in ('n', 'k', 'az_edges', 'el_edges'):
-            (keep.get('sky') or {}).pop(big, None)
+            mapping(keep.get('sky')).pop(big, None)
         for big in ('gain_map_db', 'counts', 'az_edges', 'el_edges'):
-            (keep.get('link') or {}).pop(big, None)
+            mapping(keep.get('link')).pop(big, None)
         reply = dict(
             available=True,
             session=name,
@@ -914,6 +962,7 @@ class Control:
                 try:
                     if (
                         path.is_dir()
+                        and not path.is_symlink()
                         and path.name not in ('bladerf-stack', 'bladerf-profile')
                         and NAME.fullmatch(path.name)
                         and path.resolve().parent == self.sessions
@@ -930,20 +979,15 @@ class Control:
                             )
                         )
                     ):
-                        if (
-                            path.name.startswith('expert-')
-                            and (json_file(path / 'job.json', {}) or {}).get('command') != 'acquisition'
-                        ):
-                            continue
                         folders.append((path.stat().st_mtime, path))
                 except OSError:
                     continue
         except OSError:
             return []
         result = []
-        for _, path in sorted(folders, reverse=True)[:60]:
+        for _, path in sorted(folders, reverse=True)[:1000]:
             try:
-                result.append(self.item(path))
+                result.append(dict(self.item(path), **session_metadata(path)))
             except (OSError, TypeError, ValueError, AttributeError) as error:
                 LOG.warning('Cannot inspect session %s: %s', path.name, error)
         return result
@@ -952,7 +996,7 @@ class Control:
         files = []
         for path in (self.sessions / 'status').glob('*.json'):
             try:
-                if path.stat().st_size <= 65536:
+                if not path.is_symlink() and path.stat().st_size <= 65536:
                     files.append((path.stat().st_mtime, path))
             except OSError:
                 continue
@@ -1016,12 +1060,12 @@ class Control:
         """Queued requests, scheduled ones with their start time; due = the runner takes it as soon as it is free."""
         now, out = time.time(), []
         try:
-            files = sorted((self.sessions / 'queue').glob('*.json'))[:200]
+            files = list((self.sessions / 'queue').glob('*.json'))
         except OSError:
             return []
         for path in files:
             try:
-                if not NAME.fullmatch(path.stem) or path.stat().st_size > 16384:
+                if path.is_symlink() or not NAME.fullmatch(path.stem) or path.stat().st_size > 16384:
                     continue
                 r = plistlib.loads(path.read_bytes())
             except (OSError, ValueError, plistlib.InvalidFileException, xml.parsers.expat.ExpatError):
@@ -1120,6 +1164,7 @@ class Control:
                 value = dict(
                     sessions=self.catalog(),
                     jobs=self.jobs(),
+                    storage=self.store.snapshot(),
                     pending=self.pending(),
                     runner=self.runner(),
                     runner_ready=self.ready(),
@@ -1231,9 +1276,13 @@ class Control:
     def enqueue(self, args):
         from soapypower.gui_service import file_lock
 
+        if self.store.active():
+            raise RuntimeError('Wait for session maintenance to finish')
         scheduled = '--at' in args or '--repeat' in args
         admission = nullcontext() if self.queue_override else file_lock(self.sessions / '.gui-admission.lock')
         with self.lock, admission:
+            if self.store.active():
+                raise RuntimeError('Wait for session maintenance to finish')
             if not self.ready():
                 raise ValueError('The macOS scan runner is not loaded. Install tools/macos_runner/install.sh first.')
             if time.monotonic() - self.last_queue < 3:
@@ -1285,8 +1334,12 @@ class Control:
         from soapypower.gui_jobs import queue, preflight
         from soapypower.gui_service import file_lock
 
+        if self.store.active():
+            raise RuntimeError('Wait for session maintenance to finish')
         preflight(payload, self.repo, self.sessions)
         with self.lock, file_lock(self.sessions / '.gui-admission.lock'):
+            if self.store.active():
+                raise RuntimeError('Wait for session maintenance to finish')
             if not self.ready():
                 raise ValueError(self.ready_reason or 'Runner is unavailable')
             if self.busy():
@@ -1462,6 +1515,50 @@ class Control:
             raise ValueError('Original supported scan settings are unavailable; configure a new scan')
         return self.enqueue(scan_arguments(payload))
 
+    def visuals(self, folder):
+        """Published assets of every mode, without serving raw captures or external links."""
+        stamp = time.monotonic()
+        signature = tuple(str((folder / name).resolve()) for name in ('analysis', 'report'))
+        with self.lock:
+            cached = self.visual_cache.get(folder.name)
+            if cached and cached[0] == signature and stamp - cached[1] < 10:
+                return cached[2]
+        result = []
+        for name in ('analysis', 'report'):
+            root = folder / name
+            if not root.is_dir() or not root.resolve().is_relative_to(folder.resolve()):
+                continue
+            for path in root.rglob('*'):
+                if len(result) >= 200:
+                    break
+                if (
+                    path.is_file()
+                    and path.suffix.lower() in ('.png', '.pdf', '.html', '.gif', '.csv')
+                    and path.resolve().is_relative_to(root.resolve())
+                ):
+                    relative = path.relative_to(folder)
+                    result.append(
+                        dict(
+                            name=str(relative),
+                            url='/files/' + quote(folder.name) + '/' + quote(relative.as_posix(), safe='/'),
+                        )
+                    )
+        if folder.name.startswith('expert-'):
+            from soapypower.gui_jobs import job_detail
+
+            for name in job_detail(self.sessions, folder.name).get('files', []):
+                if len(result) >= 200:
+                    break
+                if Path(name).suffix.lower() in ('.html', '.png', '.pdf', '.gif', '.csv', '.json', '.npz', '.npy'):
+                    result.append(dict(name=name, url='/artifacts/' + quote(folder.name) + '/' + quote(name, safe='/')))
+        result = sorted({row['url']: row for row in result}.values(), key=lambda x: x['name'])
+        with self.lock:
+            self.visual_cache[folder.name] = (signature, stamp, result)
+            self.visual_cache.move_to_end(folder.name)
+            while len(self.visual_cache) > 32:
+                self.visual_cache.popitem(last=False)
+        return result
+
     def detail(self, name):
         folder = self.session(name)
         item = self.item(folder)
@@ -1477,6 +1574,11 @@ class Control:
         if folder.name.startswith('expert-'):
             candidates = sorted(folder.glob('attempt-*.jsonl'))
             path = candidates[-1] if candidates else None
+        if path is None or not path.is_file():
+            candidates = [p for p in folder.glob('*.jsonl') if self.child(folder, p.name) is not None]
+            path = max(candidates, key=lambda p: p.stat().st_mtime_ns) if candidates else None
+        if path is not None and self.child(folder, path.name) is None:
+            path = None
         row = record_at_end(path) if path else None
         live = None
         if row:
@@ -1485,7 +1587,12 @@ class Control:
             hr = mapping(meta.get('headroom'))
             ctx = mapping(meta.get('context'))
             power = list(row['power'])
-            for index in row.get('masked_bins') or []:
+            masks = [
+                index
+                for key in ('masked_bins', 'estimated_bins')
+                for index in (row.get(key) if isinstance(row.get(key), list) else [])
+            ]
+            for index in masks:
                 if type(index) is int and 0 <= index < len(power):
                     power[index] = None
             frequencies = []
@@ -1582,7 +1689,8 @@ class Control:
         modern = running and m.get('control_version') == 1
         retry_config = None if running else self.retry_settings(folder)
         return dict(
-            session=item,
+            session=dict(item, **session_metadata(folder)),
+            visuals=self.visuals(folder),
             live=live,
             can_stop=running and m.get('supports_stop_request') is True,
             can_pause=modern and m.get('status') == 'running',
@@ -1751,6 +1859,8 @@ class Handler(BaseHTTPRequestHandler):
                 '/worldmap.js',
                 '/horizon.js',
                 '/atlas.js',
+                '/sessions.js',
+                '/console.js',
                 '/style.css',
             ):
                 p = ASSETS / url.path[1:]
@@ -1822,6 +1932,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, control.snapshot())
             elif url.path == '/api/session':
                 self.send(200, control.detail(parse_qs(url.query).get('id', [''])[0]))
+            elif url.path == '/api/sessions/package':
+                ident = parse_qs(url.query).get('id', [''])[0]
+                path = control.store.package(ident)
+                self.send_file(
+                    path, 'application/zip', {'Content-Disposition': 'attachment; filename="session-' + ident + '.zip"'}
+                )
             elif url.path == '/api/atlas':
                 self.send(200, control.atlas(parse_qs(url.query).get('id', [''])[0]))
             elif url.path.startswith('/artifacts/'):
@@ -1830,7 +1946,20 @@ class Handler(BaseHTTPRequestHandler):
                 p = artifact(control.sessions, unquote(url.path[len('/artifacts/') :]))
                 if (
                     p.suffix.lower()
-                    not in ('.html', '.pdf', '.png', '.json', '.jsonl', '.npz', '.npy', '.csv', '.txt', '.log', '.bin')
+                    not in (
+                        '.html',
+                        '.pdf',
+                        '.png',
+                        '.gif',
+                        '.json',
+                        '.jsonl',
+                        '.npz',
+                        '.npy',
+                        '.csv',
+                        '.txt',
+                        '.log',
+                        '.bin',
+                    )
                     or not p.is_file()
                 ):
                     raise ValueError('Unsupported artifact')
@@ -1838,7 +1967,7 @@ class Handler(BaseHTTPRequestHandler):
                     p,
                     mimetypes.guess_type(p.name)[0] or 'application/octet-stream',
                     {
-                        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"
+                        'Content-Security-Policy': "sandbox allow-scripts allow-downloads; default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'"
                     },
                 )
             elif url.path.startswith('/files/'):
@@ -1851,7 +1980,7 @@ class Handler(BaseHTTPRequestHandler):
                     or parts[3] not in ('analysis', 'report')
                     or not (folder / parts[3]).resolve().is_relative_to(folder.resolve())
                     or not p.is_relative_to((folder / parts[3]).resolve())
-                    or p.suffix.lower() not in ('.html', '.pdf', '.png', '.json', '.csv', '.txt')
+                    or p.suffix.lower() not in ('.html', '.pdf', '.png', '.gif', '.json', '.csv', '.txt')
                     or not p.is_file()
                 ):
                     raise ValueError('Report file not found')
@@ -1878,6 +2007,20 @@ class Handler(BaseHTTPRequestHandler):
         expected = 'http://' + self.headers.get('Host', '')
         if not self.trusted() or (origin and origin != expected) or self.headers.get('X-CSRF-Token') != c.token:
             self.send(403, {'error': 'Invalid local request token or origin'})
+            return
+        if self.path == '/api/sessions/import':
+            try:
+                if self.headers.get('Transfer-Encoding') or self.headers.get('Content-Type') != 'application/zip':
+                    raise ValueError('Expected ZIP content with Content-Length')
+                self.connection.settimeout(120)
+                result = c.store.upload(self.rfile, int(self.headers.get('Content-Length', '0')))
+                self.send(202, result)
+            except (ValueError, TypeError) as error:
+                self.send(400, {'error': str(error)})
+            except RuntimeError as error:
+                self.send(409, {'error': str(error)})
+            except OSError:
+                self.send(503, {'error': 'Package upload failed; retry when the service is ready'})
             return
         locked = False
         try:
@@ -1906,7 +2049,15 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200, answer)
                     return
                 del c.responses[request_id]
-            if self.path == '/api/satellites/refresh':
+            if self.path == '/api/sessions/save':
+                result = c.store.save(data)
+            elif self.path == '/api/sessions/cancel':
+                if set(data) != {'id'}:
+                    raise ValueError('Expected operation id only')
+                result = c.store.cancel(data['id'])
+            elif self.path == '/api/sessions/action':
+                result = c.store.action(data)
+            elif self.path == '/api/satellites/refresh':
                 if data:
                     raise ValueError('Refresh does not accept external URLs or credentials')
                 result = c.satellites.refresh()

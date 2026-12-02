@@ -146,3 +146,8 @@ behavior](docs/AUTO_REPORT_AUDIT.md).
 Automatic 3D reports add acquisition-time satellite azimuth/elevation trajectories,
 predicted downlink overlays and CSV exports from verified archived references.
 See [orbital context and limits](docs/AUTO_REPORT_AUDIT.md#orbital-azimuthelevation-in-3d-reports).
+
+Session library: label/search and archive sessions, move to reversible trash,
+pack verified ZIPs and import them without overwriting saved captures. Published
+visuals are linked across scan modes. See [session lifecycle](docs/GUI.md#session-library-and-transport)
+and the [audit and limits](docs/SESSION_LIFECYCLE_AUDIT.md).

@@ -297,12 +297,12 @@ function atlasSatellites() {
 }
 
 function atlasPages(S) {
-  const have = new Set(S.pages || []);
+  const have = new Set(Array.isArray(S.pages) ? S.pages : []);
   $('atlas-pages').replaceChildren(...ATLAS_PAGES.filter(([file]) => have.has(file)).map(([file, title]) => {
-    const a = document.createElement('a'), img = document.createElement('img'), cap = document.createElement('span');
-    a.href = atlasUI.base + file; a.target = '_blank'; a.rel = 'noopener'; a.className = 'atlas-page';
-    img.loading = 'lazy'; img.src = atlasUI.base + file; img.alt = `Synthesis page: ${title}`; cap.textContent = title;
-    a.append(img, cap); return a;
+    const link = document.createElement('a'), label = document.createElement('span'), format = document.createElement('span');
+    link.href = atlasUI.base + file; link.target = '_blank'; link.rel = 'noopener'; link.className = 'atlas-page';
+    label.textContent = title; format.textContent = 'PNG ↗'; format.className = 'file-format';
+    link.append(label, format); return link;
   }));
 }
 
@@ -734,7 +734,8 @@ function atlasLoadPrefs() {
 
 function atlasOpen(id) {
   if (id && id !== model.selected && typeof selectSession === 'function') { model.awaiting = null; selectSession(id); renderSessions(); refresh(); }
-  $('atlas-panel').scrollIntoView({behavior: 'smooth', block: 'start'});
+  if (typeof setConsoleView === 'function') setConsoleView('atlas');
+  else $('atlas-panel').scrollIntoView({behavior: 'smooth', block: 'start'});
   setTimeout(() => $('atlas-timeline').focus({preventScroll: true}), 400);
 }
 
