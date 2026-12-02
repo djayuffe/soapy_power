@@ -51,6 +51,7 @@ MIN_POINTS, MIN_SPAN_S = 6, 60.0
 WIDEBAND_HZ = 20e3
 SIGMA_FLOOR_BINS = 0.12  # a clean carrier's interpolated peak scatters by about a tenth of a bin
 TESTABLE_SCATTER = 0.15  # scatter above this fraction of the largest LEO Doppler shift hides any pass shape
+ADEQUATE = 3.0  # a pass leaving residuals this many times the local point scatter does not describe the curve
 MAX_POINTS = 110
 MAX_SIGNALS = 40
 MAX_PAGES = 8
@@ -167,6 +168,16 @@ def _grid_rss(t, y, fc, R, w, cbs, tau, ro):
     return np.sum(m * m, -1), np.min((R * cbs * c - ro) / rho, -1)
 
 
+def local_scatter(t, f):
+    """Point scatter from each point's distance to the line through its neighbours (robust MAD): independent of any
+    model, insensitive to the smooth Doppler curve and to a single jump."""
+    if len(t) < 5:
+        return float('nan')
+    a, b = t[2:] - t[1:-1], t[1:-1] - t[:-2]
+    e = f[1:-1] - (f[:-2] * a + f[2:] * b) / (a + b)
+    return float(1.4826 * np.median(np.abs(e - np.median(e))) / math.sqrt(1.5))
+
+
 def invert(t, f, step, ro=RE):
     """Pass inversion and the terrestrial alternatives. ro: the observer's geocentric radius (m) when known.
     Returns the public result and the private maps."""
@@ -226,6 +237,7 @@ def invert(t, f, step, ro=RE):
         rss_linear=rss_l,
         rss_constant=rss_c,
         r_obs_km=ro / 1e3,
+        local_scatter_hz=local_scatter(t, f),
     )
     floor2 = (SIGMA_FLOOR_BINS * step) ** 2
     if not np.isfinite(rss).any():
@@ -491,7 +503,7 @@ def locate_one(sig, cat, qth):
         previous=sig.get('prior'),
         physics=P,
         candidates=[],
-        searched=len(cat),
+        searched=len(cat) if cat is not None else 0,
         above_horizon=0,
     )
     priv = dict(priv or {}, t=t, f=f)
@@ -506,6 +518,18 @@ def locate_one(sig, cat, qth):
         res.update(
             verdict='not a satellite pass',
             why=f"the frequency rises ({P['slope_hz_s']:+.2f} ± {P['slope_err_hz_s']:.2f} Hz/s); every satellite pass falls",
+        )
+        return res, priv
+    loc = max(P.get('local_scatter_hz') or 0.0, SIGMA_FLOOR_BINS * sig['step_hz'])
+    if (
+        P.get('available')
+        and P['sigma_hz'] > ADEQUATE * loc
+        and math.sqrt(P['rss_linear'] / max(len(t) - 2, 1)) > ADEQUATE * loc
+    ):
+        res.update(
+            verdict='not a satellite pass',
+            why=f"neither a pass nor a drift: the points sit {loc:.0f} Hz from their neighbours but {P['sigma_hz']:.0f} Hz from the best pass "
+            f"(the frequency jumps or switches, which orbital Doppler never does)",
         )
         return res, priv
     amp = float(np.median(f)) * 7.5e3 / C  # largest LEO Doppler shift at this carrier

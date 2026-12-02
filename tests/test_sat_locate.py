@@ -134,6 +134,11 @@ class LocatorTests(unittest.TestCase):
         fsk = dict(s, f=s['f'] + rng.choice([-1500.0, 0.0, 1500.0], len(self.t)) + rng.normal(0, 400, len(self.t)))
         r, _ = sl.locate_one(fsk, self.cat, QTH)
         self.assertEqual((r['verdict'], r['candidates'][0]['norad']), ('located', self.target['norad']), r['why'])
+        # a frequency that steps (a switched or retuned transmitter) is neither a pass nor a drift
+        stepped = dict(s, f=F_TX + np.where(self.t < self.t.mean(), 0.0, -900.0) + rng.normal(0, 40, len(self.t)))
+        r, _ = sl.locate_one(stepped, self.cat, QTH)
+        self.assertEqual(r['verdict'], 'not a satellite pass', r['why'])
+        self.assertIn('jumps', r['why'])
         # ... but bursts scattering by kilohertz hide any pass shape, however many orbits would 'fit'
         burst = dict(s, f=s['f'] + rng.normal(0, 3000, len(self.t)))
         r, _ = sl.locate_one(burst, self.cat, QTH)
