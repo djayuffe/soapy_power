@@ -241,7 +241,9 @@ class LocatorTests(unittest.TestCase):
 
         with PdfPages(out / 'x.pdf') as pdf:
             names = sl.pages(A, res, pdf, out, 't')
-        self.assertEqual(names, ['t_p13_locator.png', 't_p13_locator_1.png', 't_p13_locator_2.png', 't_p13_locator_blind_1.png'])
+        self.assertEqual(
+            names, ['t_p13_locator.png', 't_p13_locator_1.png', 't_p13_locator_2.png', 't_p13_locator_blind_1.png']
+        )
         for n in names:
             self.assertGreater((out / n).stat().st_size, 40_000)
         csvn = sl.write_csv(res, out, 't', t_ref)

@@ -991,7 +991,9 @@ def overview_page(A, res, pdf, out, tag):
             fig.text(
                 0.52,
                 y,
-                f"{e['f_mhz']:>11.5f}  {e['known']['name'][:16]:<16} {e['outcome']:<28} {dt}"[:118],
+                f"{e['f_mhz']:>11.5f}  {e['known']['name'][:16]:<16} {e['outcome']:<28} {dt or 'best ' + str(top.get('name') or '—')[:16]}"[
+                    :118
+                ],
                 fontsize=8.0,
                 family='monospace',
                 color=col,
