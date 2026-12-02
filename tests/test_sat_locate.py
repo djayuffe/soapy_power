@@ -247,7 +247,7 @@ class LocatorTests(unittest.TestCase):
         for n in names:
             self.assertGreater((out / n).stat().st_size, 40_000)
         csvn = sl.write_csv(res, out, 't', t_ref)
-        rows = (out / csvn).read_text().splitlines()
+        rows = (out / csvn).read_text(encoding='utf-8').splitlines()
         self.assertEqual(len(rows), 3)
         self.assertIn('TEST-7', rows[1])
         sig = sl.dump(A['_locator']['sigs'], t_ref, out, 't', A['_locator']['known'])
@@ -286,7 +286,7 @@ class CatalogueRefreshTests(unittest.TestCase):
         q = self.dir / 'qth.json'
         q.write_text(json.dumps(QTH))
         man = sd.snapshot(cache, self.dir / 'reference', q)
-        self.assertIn('satdb/catalog.json', man['files'])
+        self.assertIn(Path('satdb/catalog.json'), {Path(k) for k in man['files']})
         self.assertEqual(len(sd.load_catalog(self.dir / 'reference' / 'satdb')), 3)
 
     def test_invalid_catalogue_rows_are_dropped(self):

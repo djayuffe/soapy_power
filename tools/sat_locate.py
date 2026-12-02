@@ -796,7 +796,7 @@ def public(res, t_ref):
 
 def write_csv(res, out, tag, t_ref):
     name = f'{tag}_locator.csv'
-    with open(Path(out) / name, 'w', newline='') as fh:
+    with open(Path(out) / name, 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
         w.writerow(
             [
