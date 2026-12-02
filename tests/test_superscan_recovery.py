@@ -155,6 +155,11 @@ def test_scan_set_full_report_on_known_truth_capture(tmp_path):
     assert report['records']==72 and len(report['parts'])==1
     assert (tmp_path/'report/full-analysis.pdf').stat().st_size>10000
     assert len((tmp_path/'report/telemetry.csv').read_text().splitlines())==73
+    syn=tmp_path/'report/synthesis'
+    assert len(report['synthesis']['pages'])==5 and all((syn/x).exists() for x in report['synthesis']['pages']+report['synthesis']['files'])
+    assert 'Session synthesis' in (tmp_path/'report/index.html').read_text()
+    from pypdf import PdfReader
+    assert 'Session synthesis' in [o.title for o in PdfReader(tmp_path/'report/full-analysis.pdf').outline]
     verify(tmp_path/'report')
 
 
