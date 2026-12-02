@@ -11,7 +11,7 @@ For every moving signal that no listed transmitter explains, two independent ans
    maximum elevation and TCA, with joint confidence regions. A constant and a linear drift are the terrestrial
    alternatives (BIC). Every pass falls in frequency: a rising track is not a satellite downlink.
 2. Catalogue search. Every catalogued orbit above the horizon during the signal is fitted with a free carrier, a
-   transmitter drift (prior 0.2 Hz/s) and an along-track timing error (prior from the element age). Candidates
+   transmitter drift (prior 0.5 Hz/s) and an along-track timing error (prior from the element age). Candidates
    are ranked by χ² and weighted by frequency plausibility: a listed downlink near the carrier counts for an
    orbit; a constellation whose documented downlinks lie elsewhere (Starlink, OneWeb, GNSS, …) counts against it.
 
@@ -34,20 +34,18 @@ RE = 6371.0e3
 C = sd.C
 H_KM = np.geomspace(250.0, 12000.0, 52)  # LEO through MEO (Skif, O3b class); a GEO carrier barely moves
 EL_DEG = np.linspace(1.0, 89.0, 45)
-K_ROT = tuple(
-    np.round(np.linspace(0.93, 1.07, 15), 4)
-)  # Earth rotation: ±(ω_E·Re·cos φ)/v, any inclination or latitude
+# Earth rotation: ±(ω_E·Re·cos φ)/v, any inclination or latitude
+K_ROT = tuple(np.round(np.linspace(0.93, 1.07, 15), 4))
 K_COARSE = (0.93, 0.965, 1.0, 1.035, 1.07)
-SYSTEMATIC = (
-    0.006  # model error and degeneracy floor, fraction of the Doppler amplitude: 96 % of 84 simulated SGP4 passes
-)
-#                            (4–10 min windows, 437.5 MHz, σ 30 Hz) fall inside the 95 % ranges; without it 66 %
+# model error and degeneracy floor, a fraction of the Doppler amplitude: 96 % of 84 simulated SGP4 passes
+# (4–10 min windows, 437.5 MHz, σ 30 Hz) fall inside the 95 % ranges; without it about two thirds
+SYSTEMATIC = 0.008
 DCHI2 = (2.30, 6.18, 11.83)  # joint 68.3 / 95.4 / 99.73 % regions for two parameters
 FIT_DCHI2 = 11.83  # a catalogued orbit fits when its χ² is within this of the free pass
 UNIQUE_SHARE = 0.9  # ... and is the location when it carries this share of the fitting orbits
 ORBITAL_DBIC = 10.0  # pass preferred over a linear drift (very strong on the BIC scale)
 DATA_MARGIN = 6.0  # Δχ² by which the data alone must prefer the orbit when the pass shape is not decisive
-DRIFT_PRIOR_HZ_S = 0.2
+DRIFT_PRIOR_HZ_S = 0.5  # cubesat oscillators drift by tenths of a Hz per second (FUNcube-1: 0.4) over a pass
 MIN_POINTS, MIN_SPAN_S = 6, 60.0
 WIDEBAND_HZ = 20e3
 SIGMA_FLOOR_BINS = 0.12  # a clean carrier's interpolated peak scatters by about a tenth of a bin
@@ -58,6 +56,7 @@ MAX_SIGNALS = 40
 MAX_BLIND = 20
 BLIND_OUTCOMES = ('correct', 'ambiguous, truth among them', 'ambiguous, truth missing', 'wrong', 'missed')
 MAX_PAGES = 8
+BLIND_PAGES = 3
 # documented downlink bands of large constellations: a carrier outside them is very unlikely to be theirs
 CONSTELLATIONS = (
     ('STARLINK', ((10.7e9, 12.75e9), (17.8e9, 20.2e9))),
@@ -738,16 +737,19 @@ def run(A, satdb_dir=None, qth_path=None, catalog_paths=(), basis=''):
         out['signals'].append(r)
         priv.append(p)
     annotate(sigs, out['signals'], (A.get('id') or {}).get('ids', []))
+    blind = []
     if cat is not None and len(cat):
         for s in known:
             try:
-                r, _ = locate_one(s, cat, qth, blind=True)
+                r, p = locate_one(s, cat, qth, blind=True)
             except Exception as error:
-                r = _failed(s, error)
-            out['blind']['entries'].append(blind_entry(s, r))
+                r, p = _failed(s, error), {}
+            e = blind_entry(s, r)
+            out['blind']['entries'].append(e)
+            blind.append((r, p, e))
     E = out['blind']['entries']
     out['blind'].update(tested=len(E), **{k: sum(e['outcome'] == k for e in E) for k in BLIND_OUTCOMES})
-    A['_locator'].update(cat=cat, qth=qth, priv=priv)
+    A['_locator'].update(cat=cat, qth=qth, priv=priv, blind=blind)
     return out
 
 
@@ -935,7 +937,7 @@ def overview_page(A, res, pdf, out, tag):
     x = 0.05
     for v, col in VERDICT_COLOR.items():
         fig.text(x, 0.045, '■ ' + v, color=col, fontsize=8.2)
-        x += 0.02 + 0.0062 * len(v)
+        x += 0.02 + 0.0052 * len(v)
     # verdict table
     y = 0.85
     fig.text(
@@ -946,7 +948,9 @@ def overview_page(A, res, pdf, out, tag):
         family='monospace',
         color='#8fa0bd',
     )
-    for i in _order(res)[:30]:
+    B = res.get('blind') or {}
+    rows = 30 if not B.get('tested') else 16
+    for i in _order(res)[:rows]:
         s = S[i]
         y -= 0.026
         c = (s.get('candidates') or [{}])[0]
@@ -965,10 +969,33 @@ def overview_page(A, res, pdf, out, tag):
             family='monospace',
             color=VERDICT_COLOR.get(s['verdict'], '#c9d4e6'),
         )
-    if len(S) > 30:
-        fig.text(0.52, y - 0.03, f'… {len(S) - 30} more in the CSV', fontsize=8.2, color='#8fa0bd')
-    B = res.get('blind') or {}
-    if B.get('tested'):
+    if len(S) > rows:
+        y -= 0.026
+        fig.text(0.52, y, f'… {len(S) - rows} more in the CSV', fontsize=8.2, color='#8fa0bd')
+    if B.get('tested'):  # the same method on the satellites whose answer is known
+        y -= 0.05
+        fig.text(
+            0.52,
+            y,
+            'Blind check (listed satellites, listings hidden)',
+            fontsize=9.5,
+            fontweight='bold',
+            color='#c9d4e6',
+        )
+        y -= 0.006
+        for e in B['entries'][: max(0, int((y - 0.2) / 0.024))]:
+            y -= 0.024
+            top = e.get('top') or {}
+            dt = '' if e.get('truth_dt_s') is None else f"Δt {e['truth_dt_s']:+.1f} s"
+            col = {'correct': '#59a14f', 'ambiguous, truth among them': '#edc948'}.get(e['outcome'], '#8fa0bd')
+            fig.text(
+                0.52,
+                y,
+                f"{e['f_mhz']:>11.5f}  {e['known']['name'][:16]:<16} {e['outcome']:<28} {dt}"[:118],
+                fontsize=8.0,
+                family='monospace',
+                color=col,
+            )
         ok = B.get('correct', 0) + B.get('ambiguous, truth among them', 0)
         fig.text(
             0.52,
@@ -991,25 +1018,25 @@ def overview_page(A, res, pdf, out, tag):
     return name
 
 
-def signal_page(A, res, i, pdf, out, tag):
+def signal_page(A, r, pv, pdf, out, name, title=None):
+    """One signal: Doppler against the free pass and the orbits, where it can have been, elevation, sky, ranking."""
+    import textwrap
+
     import analyze_hopscan as ah
     import matplotlib.pyplot as plt
     from matplotlib import colors
 
     t_ref = A['t_ref']
-    r = res['signals'][i]
     L = A.get('_locator') or {}
-    pv = (L.get('priv') or [{}] * (i + 1))[i] or {}
+    pv = pv or {}
     P = r.get('physics') or {}
     t, f = pv.get('t'), pv.get('f')
     if t is None:
         return None
     col = VERDICT_COLOR.get(r['verdict'], '#c9d4e6')
-    import textwrap
-
     fig = ah.page(
         pdf,
-        f"Unknown downlink {r['n']} · {r['f_mhz']:.5f} MHz · {r['verdict']}",
+        title or f"Unknown downlink {r['n']} · {r['f_mhz']:.5f} MHz · {r['verdict']}",
         textwrap.fill(r.get('why', ''), 175),
     )
     fig.texts[-1].set_color(col)
@@ -1162,7 +1189,7 @@ def signal_page(A, res, i, pdf, out, tag):
         lines.append(f"earlier attribution by orbit shape: {r['previous']['name']}")
     for k in range(0, len(lines), 3):
         fig.text(0.5, 0.475 - 0.021 * (k // 3), '   ·   '.join(lines[k : k + 3]), fontsize=8.2, color='#c9d4e6')
-    name = f"{tag}_p13_locator_{r['n']}.png"
+
     fig.savefig(Path(out) / name, dpi=110)
     pdf.savefig(fig)
     plt.close(fig)
@@ -1170,17 +1197,29 @@ def signal_page(A, res, i, pdf, out, tag):
 
 
 def pages(A, res, pdf, out, tag):
+    """Overview, one page per unknown signal worth one, then up to BLIND_PAGES pages of the blind check: listed
+    satellites located from their Doppler alone, the same method on signals whose answer is known."""
+    L = A.get('_locator') or {}
     names = [overview_page(A, res, pdf, out, tag)]
+    priv = L.get('priv') or []
     shown = [
         i
         for i in _order(res)
         if res['signals'][i]['verdict'] in ('located', 'uncatalogued', 'ambiguous', 'unexplained')
-    ][:MAX_PAGES]
-    for i in shown:
+    ]
+    jobs = [
+        (res['signals'][i], priv[i] if i < len(priv) else {}, f"{tag}_p13_locator_{res['signals'][i]['n']}.png", None)
+        for i in shown[:MAX_PAGES]
+    ]
+    blind = L.get('blind') or []
+    good = sorted((b for b in blind if b[2]['outcome'] == 'correct'), key=lambda b: -b[0]['points'])[:BLIND_PAGES]
+    for k, (r, pv, e) in enumerate(good, 1):
+        title = f"Blind check {k} · {e['known']['name']} found again from its Doppler alone · {r['f_mhz']:.5f} MHz"
+        jobs.append((r, pv, f'{tag}_p13_locator_blind_{k}.png', title))
+    for r, pv, name, title in jobs:
         try:
-            n = signal_page(A, res, i, pdf, out, tag)
-            if n:
-                names.append(n)
+            if signal_page(A, r, pv, pdf, out, name, title):
+                names.append(name)
         except Exception:  # a page never costs the report
             import traceback
 
@@ -1227,11 +1266,15 @@ def rerun(signals_json, session, catalog=None, out=None):
         r, p = locate_one(s, cat, qth)
         res['signals'].append(r)
         priv.append(p)
+    blind = []
     for s in known:
-        res['blind']['entries'].append(blind_entry(s, locate_one(s, cat, qth, blind=True)[0]))
+        r, p = locate_one(s, cat, qth, blind=True)
+        e = blind_entry(s, r)
+        res['blind']['entries'].append(e)
+        blind.append((r, p, e))
     E = res['blind']['entries']
     res['blind'].update(tested=len(E), **{k: sum(e['outcome'] == k for e in E) for k in BLIND_OUTCOMES})
-    A['_locator'] = dict(cat=cat, qth=qth, priv=priv, sigs=sigs, known=known)
+    A['_locator'] = dict(cat=cat, qth=qth, priv=priv, sigs=sigs, known=known, blind=blind)
     if out:
         import matplotlib
 

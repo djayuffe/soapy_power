@@ -30,6 +30,11 @@ def page_caption(path):
     parts = path.stem.split('_')
     stem = parts[-1]
     if 'locator' in path.stem:
+        if parts[-2] == 'blind':
+            return (
+                f'Blind check {stem}: a satellite the transmitter list identified, located again from its Doppler alone '
+                '(listings hidden) with the same pass inversion and catalogue search'
+            )
         if stem == 'locator':
             return 'Unknown downlinks: every unexplained moving signal with its verdict (located, ambiguous, uncatalogued, unexplained, not a pass)'
         return (
@@ -59,8 +64,8 @@ def doppler_page_order(path):
     the unknown-downlink locator (overview first)."""
     parts = path.stem.split('_')
     stem = parts[-1]
-    if 'locator' in path.stem:
-        return (4, int(stem) if stem.isdigit() else 0, 0)
+    if 'locator' in path.stem:  # overview, unknown signals, then the blind check
+        return (4, 1 if parts[-2] == 'blind' else 0, int(stem) if stem.isdigit() else 0)
     if 'subnoise' in path.stem:
         return (3, 1 if stem == 'planes' else 0, 0)
     if 'extreme' in path.stem:

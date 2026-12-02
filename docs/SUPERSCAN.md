@@ -348,9 +348,10 @@ The parameters:
 closest range, the TCA and the carrier.
 
 A single pass constrains TCA and carrier well, but altitude and maximum elevation trade against each
-other. To keep the ranges honest, the map adds a systematic term of 0.6 % of the Doppler amplitude. On 84
+other. To keep the ranges honest, the map adds a systematic term of 0.8 % of the Doppler amplitude. On 84
 simulated SGP4 passes (4–10 min windows, 437.5 MHz, σ 30 Hz), 96 % of the true altitudes and elevations fall
-inside the reported 95 % ranges; without the term only 66 % do. The TCA is typically within a few seconds.
+inside the reported 95 % ranges; without the term only about two thirds do. The TCA is typically within a
+few seconds. The altitude grid runs from 250 km to 12,000 km (LEO through MEO).
 
 The terrestrial alternatives are a constant and a linear drift, compared with the pass by BIC:
 
@@ -369,7 +370,7 @@ and the report says *retrospective*.
 Each orbit above the horizon during the signal is fitted on the SGP4 range rate with:
 
 - a free carrier,
-- a transmitter drift (prior 0.2 Hz/s),
+- a transmitter drift (prior 0.5 Hz/s),
 - an along-track timing error (prior 3 s + 4 s per day of element age).
 
 An orbit fits when its χ² is within 11.8 of the free pass. Fitting orbits share a probability weighted
@@ -382,12 +383,29 @@ by frequency plausibility:
 
 | Verdict | Meaning |
 | --- | --- |
-| located | One orbit fits and carries ≥ 90 % of the share. The page gives its timing error, carrier and drift. |
-| ambiguous | Several orbits fit, typically the same plane or constellation. All are listed. |
+| located | One orbit fits and carries ≥ 90 % of the share, and the data separate it on their own. Either the pass shape is decisive (ΔBIC ≥ 10 over a drift), or the next plausible orbit is Δχ² ≥ 6 worse. Priors alone never locate. The page gives its timing error, carrier and drift. |
+| ambiguous | Several orbits fit (same plane or constellation), or a short or low segment that the priors would decide. All are listed. |
 | uncatalogued | Orbital Doppler that no catalogued orbit above the horizon reproduces. The pass inversion is the location: TCA, altitude and maximum-elevation ranges, closest range and carrier. |
 | unexplained | Fits a pass and a drift equally well, and no catalogued orbit reproduces it. |
 | not a satellite pass | Rises, or a linear drift fits better than any pass. |
 | not testable | Wideband (> 20 kHz): the tracked peak wanders inside the signal. |
+
+**Blind check.** Every run also locates the satellites that the transmitter list identified, from their Doppler
+alone, with the listings hidden from the frequency prior. The result is printed on the overview page and
+stored in `summary.json` under `locator.blind`.
+
+On the 4-hour run `superscan-20261202-001016` (16,162 catalogued orbits), 14 listed satellites went
+through the blind check:
+
+- **10 located correctly**, with timing errors within ±2 s: Kinéis 4A, 4E, 5A and 5E, the 62081 object and
+  Ionosfera-M №3.
+- **FUNcube-1 ambiguous**, with the truth among the candidates: 9 points at 1–7° elevation.
+- **3 Kinéis tracks rejected as jumps.**
+- **None wrong.**
+
+An attribution by orbit shape alone that the locator rejects, or locates elsewhere, is annotated in the
+identification table. In that run, a stepped 439.685 MHz carrier attributed to Skif-D by orbit shape is
+not a pass.
 
 Pages: `p13_locator.png` shows every signal's trace coloured by verdict, with a table. One page per
 located, uncatalogued, ambiguous or unexplained signal (up to 8) contains:

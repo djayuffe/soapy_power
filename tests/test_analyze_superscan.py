@@ -397,11 +397,11 @@ class DopplerPageOrderTests(unittest.TestCase):
         import analyze_scan_set as ss
         names = ['s_p13_locator_12.png', 's_p12_subnoise_planes.png', 's_p12_subnoise.png', 's_p10_doppler_2.png', 's_p10_doppler_2_math.png',
                  's_p13_locator_3.png', 's_p11_extreme_doppler.png', 's_p10_doppler_post.png', 's_p10_doppler_1_math.png', 's_p13_locator.png',
-                 's_p10_doppler_1.png', 's_p10_doppler_10.png']
+                 's_p10_doppler_1.png', 's_p10_doppler_10.png', 's_p13_locator_blind_2.png', 's_p13_locator_blind_1.png']
         self.assertEqual([p.name for p in sorted(map(Path, names), key=ss.doppler_page_order)],
                          ['s_p10_doppler_post.png', 's_p10_doppler_1.png', 's_p10_doppler_1_math.png', 's_p10_doppler_2.png', 's_p10_doppler_2_math.png',
                           's_p10_doppler_10.png', 's_p11_extreme_doppler.png', 's_p12_subnoise.png', 's_p12_subnoise_planes.png',
-                          's_p13_locator.png', 's_p13_locator_3.png', 's_p13_locator_12.png'])
+                          's_p13_locator.png', 's_p13_locator_3.png', 's_p13_locator_12.png', 's_p13_locator_blind_1.png', 's_p13_locator_blind_2.png'])
 
     def test_every_page_gets_a_caption(self):
         import analyze_scan_set as ss
@@ -413,3 +413,4 @@ class DopplerPageOrderTests(unittest.TestCase):
         self.assertIn('χ²', cap['s_p10_doppler_3_math.png'])
         self.assertIn('planes', cap['s_p12_subnoise_planes.png'])
         self.assertTrue(cap['s_p13_locator_4.png'].startswith('Unknown downlink 4'))
+        self.assertTrue(ss.page_caption(Path('s_p13_locator_blind_2.png')).startswith('Blind check 2'))
