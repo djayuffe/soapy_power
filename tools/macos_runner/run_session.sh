@@ -172,9 +172,19 @@ RESULT=reanalyze_$ARC"
   [ "$ARC" = 0 ] && exit 0 || exit 1
 fi
 
+fresh_within() {  # fresh_within FILE HOURS: true when FILE exists and is younger than HOURS (0 = never fresh)
+  [ "$2" -gt 0 ] && [ -f "$1" ] && [ $(( $(date +%s) - $(stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0) )) -lt $(( $2 * 3600 )) ]
+}
+catalog_refresh() {  # the locator's wide catalogue (CelesTrak active + last 30 days); optional, never fails a refresh
+  if fresh_within "$OUTDIR/catalog/meta.json" "${1:-0}"; then echo "catalogue fresh (< ${1} h)"; return 0; fi
+  "$PY" "$REPO/tools/satdb.py" catalog "$OUTDIR/catalog" > "$OUTDIR/catalog-refresh.log" 2>&1
+  echo "catalogue refresh exit=$? objects=$(grep -o '"catalog_count": [0-9]*' "$OUTDIR/catalog/meta.json" 2>/dev/null | grep -o '[0-9]*$')"
+  return 0
+}
 satdb_refresh() {  # satdb_refresh [max_age_hours]: refresh $OUTDIR/satdb when missing or older than max_age_hours
   local age=${1:-0} meta="$OUTDIR/satdb/meta.json"
-  if [ "$age" -gt 0 ] && [ -f "$meta" ] && [ $(( $(date +%s) - $(stat -f %m "$meta" 2>/dev/null || stat -c %Y "$meta" 2>/dev/null || echo 0) )) -lt $(( age * 3600 )) ]; then
+  catalog_refresh "$age"
+  if fresh_within "$meta" "$age"; then
     echo "satdb fresh (< ${age} h)"; return 0; fi
   "$PY" -c 'import sgp4' >/dev/null 2>&1 || "$PY" -m pip install --quiet sgp4 >/dev/null 2>&1
   "$PY" "$REPO/tools/satdb.py" refresh "$OUTDIR/satdb" > "$OUTDIR/satdb-refresh.log" 2>&1; local rc=$?

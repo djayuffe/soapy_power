@@ -29,6 +29,13 @@ def page_caption(path):
     """What a post-analysis page shows, for the index."""
     parts = path.stem.split('_')
     stem = parts[-1]
+    if 'locator' in path.stem:
+        if stem == 'locator':
+            return 'Unknown downlinks: every unexplained moving signal with its verdict (located, ambiguous, uncatalogued, unexplained, not a pass)'
+        return (
+            f'Unknown downlink {stem}: measured Doppler against the free pass and the catalogued orbits, where the satellite can have '
+            'been (χ² over altitude and maximum elevation), elevation, sky track and the ranking of orbits'
+        )
     if 'subnoise' in path.stem:
         return (
             'De-Doppler planes (best z per drift and frequency) and the depth ladder of every search'
@@ -48,9 +55,12 @@ def page_caption(path):
 
 
 def doppler_page_order(path):
-    """Post-analysis pages: Doppler overview, candidates in order, the extreme-Doppler page, then below the noise floor."""
+    """Post-analysis pages: Doppler overview, candidates in order, the extreme-Doppler page, below the noise floor, then
+    the unknown-downlink locator (overview first)."""
     parts = path.stem.split('_')
     stem = parts[-1]
+    if 'locator' in path.stem:
+        return (4, int(stem) if stem.isdigit() else 0, 0)
     if 'subnoise' in path.stem:
         return (3, 1 if stem == 'planes' else 0, 0)
     if 'extreme' in path.stem:
@@ -667,8 +677,16 @@ def generate(output, sessions, *, render_pdf=True):
                 '<figure><a href="{0}/{1}"><img loading="lazy" src="{0}/{1}" alt="{2}"></a><figcaption>{2}</figcaption></figure>'.format(
                     folder, x.name, esc(page_caption(x))
                 )
-                for x in sorted((stage / folder).glob('superscan_p1[012]_*.png'), key=doppler_page_order)
+                for x in sorted((stage / folder).glob('superscan_p1[0-3]_*.png'), key=doppler_page_order)
             )
+            L = (p.get('analysis') or {}).get('locator') or {}
+            if L.get('signals'):
+                tally = ', '.join(f'{v} {k}' for k, v in (L.get('totals') or {}).items() if v)
+                post_imgs += (
+                    f'<p class="hint">Unknown downlinks: {len(L["signals"])} signals ({esc(tally)}); catalogue '
+                    f'{(L.get("catalogue") or {}).get("objects", 0):,} orbits, {esc(L.get("basis", ""))}. '
+                    f'<a href="{folder}/superscan_locator.csv">Locator CSV</a></p>'
+                )
             sections += f'<section><h2>Part {n + 1}: {p["sample_rate_hz"] / 1e6:g} MS/s / {esc(str(p["gain"]))}</h2><p>{p["records"]:,} records; {p["credited_scan_s"]:.2f} s credited scan time; {p["rf_dwell_s"]:.2f} s summed dwell. SHA-256 <code>{p["sha256"]}</code></p><p><a href="{folder}/superscan_analysis.pdf">Full partition PDF</a> · <a href="{folder}/superscan_summary.json">Complete signal/pass inventory</a> · <a href="{folder}/superscan_tracks.csv">Tracks CSV</a> · <a href="{folder}/superscan_lines.csv">Lines CSV</a> · <a href="{folder}/superscan_events.csv">Events CSV</a> · <a href="{folder}/superscan_plan.csv">Plan and coverage CSV</a> · <a href="{folder}/superscan_doppler_trace.csv">Doppler trace CSV</a> · <a href="{folder}/superscan_pass_azel.csv">Pass az/el CSV</a> · <a href="{folder}/superscan_doppler_extremes.csv">Doppler extremes CSV</a> · <a href="{folder}/superscan_subnoise.csv">Below-noise-floor CSV</a></p><img loading="lazy" src="{folder}/superscan_p1_summary.png"><img loading="lazy" src="{folder}/superscan_p2_plan.png" alt="Plan and coverage">{post_imgs}<details><summary>Native-resolution interactive waterfalls</summary><ul>{links}</ul></details></section>'
         (stage / 'index.html').write_text(
             '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Full partitioned SDR analysis</title><style>body{max-width:1280px;margin:auto;padding:32px;background:#0b1422;color:#e4eefc;font:16px/1.6 system-ui}h1{font-size:42px}h2{color:#70ddce}a{color:#7bd8ff}section{margin:25px 0;padding:22px;background:#14243a}img{width:100%;border-radius:6px}figure{margin:22px 0}figcaption{color:#8fa0bd;font-size:14px;margin-top:6px}.btn{display:inline-block;padding:9px 16px;margin:6px 0;border:1px solid #2e6f8e;border-radius:8px;background:#0f2a3d;font-weight:600;text-decoration:none}.btn:hover{background:#163a54}.hint{color:#8fa0bd;font-size:14px}code{overflow-wrap:anywhere;font-size:12px}p,li{color:#c0d0e4}summary{cursor:pointer}</style>'
