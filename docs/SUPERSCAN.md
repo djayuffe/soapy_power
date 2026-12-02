@@ -451,6 +451,8 @@ Outputs:
 - `atlas.html` is a single-file interactive view. It has the timeline with hover details, drag-to-zoom
   and band filters, linked to the sky tracks of the passes in view. Clicking a satellite steps through its
   passes.
+- `atlas.json` holds the same data for the receiver console's
+  [session atlas](GUI.md#session-atlas).
 - `synthesis.json` holds the numbers.
 - `sky.csv` holds the found-per-look and receive-pattern cells.
 - `lines.csv` holds every persistent line with its class.

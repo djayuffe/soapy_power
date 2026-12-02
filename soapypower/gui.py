@@ -59,6 +59,7 @@ GEOQFH_FILES = frozenset(
     ]
 )
 LOG = logging.getLogger('soapypower.gui')
+ATLAS_FILES = ('atlas.json', 'atlas.html')  # session synthesis outputs, newest format first
 AUDITED = frozenset(
     '/api/' + x
     for x in ('stop', 'abort', 'pause', 'resume', 'retry', 'cancel', 'scan', 'report', 'expert-control', 'probe')
@@ -562,6 +563,7 @@ class Control:
         self.health = (0, False)
         self.ready_reason = 'Runner not checked'
         self.report_cache = OrderedDict()
+        self.atlas_cache = OrderedDict()
         self.responses = OrderedDict()
         self.snapshot_lock = threading.Lock()
         self.snapshot_cache = (0, None)
@@ -781,6 +783,7 @@ class Control:
                 pass
         cfg = json_file(folder / 'bands.json', {}) or {}
         link = self.report_link(folder)
+        atlas = self.atlas_source(folder)
         recorded_status = capture.get('status', 'saved')
         status = recorded_status if isinstance(recorded_status, str) else 'invalid'
         alive = self.supervisor_alive(folder, capture) if status in ('running', 'paused') else None
@@ -812,7 +815,97 @@ class Control:
             rate_hz=cfg.get('sample_rate_hz', report.get('sample_rate_hz')),
             centers=len(cfg.get('centers_hz') or []) if isinstance(cfg.get('centers_hz'), list) else 0 or None,
             modified=folder.stat().st_mtime,
+            atlas=atlas is not None,
+            atlas_mtime=atlas[1] if atlas else None,
         )
+
+    def atlas_source(self, folder):
+        """(path, mtime) of the session synthesis atlas inside the published report, or None."""
+        analysis = folder / 'analysis'
+        try:
+            root = analysis.resolve()
+            for name in ATLAS_FILES:
+                p = (analysis / 'synthesis' / name).resolve()
+                if p.is_relative_to(root) and p.is_file():
+                    return p, p.stat().st_mtime
+        except OSError:
+            pass
+        return None
+
+    def atlas(self, name):
+        """The run-level atlas of a session (tools/session_synthesis.py) as one JSON reply for the console.
+
+        Reads atlas.json, or the data embedded in atlas.html for reports made before atlas.json existed, together
+        with the synthesis summary. The encoded reply is cached by file signature; the console fetches it once per
+        session and report generation, never per poll."""
+        folder = self.session(name)
+        found = self.atlas_source(folder)
+        if not found:
+            reason = (
+                'The report predates the session synthesis: generate the report again to build the atlas.'
+                if self.report_link(folder)
+                else 'No report yet: the atlas is built with the report after the scan.'
+            )
+            return json.dumps(dict(available=False, session=name, reason=reason)).encode()
+        path, _ = found
+        summary_path = path.with_name('synthesis.json')
+        try:
+            signature = (
+                str(path),
+                path.stat().st_mtime_ns,
+                path.stat().st_size,
+                summary_path.stat().st_mtime_ns if summary_path.is_file() else 0,
+            )
+        except OSError:
+            signature = None
+        with self.lock:
+            cached = self.atlas_cache.get(name)
+            if cached and cached[0] == signature:
+                self.atlas_cache.move_to_end(name)
+                return cached[1]
+        try:
+            if path.suffix == '.json':
+                data = json.loads(path.read_text(encoding='utf-8'))
+            else:
+                match = re.search(r'const D = (\{.*?\});\nconst \$', path.read_text(encoding='utf-8'), re.S)
+                if not match:
+                    raise ValueError('no data block')
+                data = json.loads(match.group(1).replace('<\\/', '</'))
+            if (
+                not isinstance(data, dict)
+                or not finite(data.get('t0'))
+                or not finite(data.get('t1'))
+                or not isinstance(data.get('bands'), list)
+            ):
+                raise ValueError('not an atlas')
+        except (OSError, ValueError) as error:
+            LOG.warning('atlas of %s unreadable: %s', name, error)
+            return json.dumps(
+                dict(
+                    available=False, session=name, reason='The atlas file could not be read; generate the report again.'
+                )
+            ).encode()
+        summary = json_file(summary_path, {}) or {}
+        keep = {k: summary.get(k) for k in ('totals', 'sky', 'passes', 'link', 'orbits', 'lines', 'pages', 'files')}
+        for big in ('n', 'k', 'az_edges', 'el_edges'):
+            (keep.get('sky') or {}).pop(big, None)
+        for big in ('gain_map_db', 'counts', 'az_edges', 'el_edges'):
+            (keep.get('link') or {}).pop(big, None)
+        reply = dict(
+            available=True,
+            session=name,
+            base='/files/{}/analysis/synthesis/'.format(quote(folder.name)),
+            generated_unix=path.stat().st_mtime,
+            standalone=(path.with_name('atlas.html')).is_file(),
+            data=data,
+            summary=keep,
+        )
+        body = json.dumps(clean_json(reply), allow_nan=False, separators=(',', ':')).encode()
+        with self.lock:
+            self.atlas_cache[name] = (signature, body)
+            while len(self.atlas_cache) > 4:
+                self.atlas_cache.popitem(last=False)
+        return body
 
     def catalog(self):
         folders = []
@@ -1657,6 +1750,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/clock.js',
                 '/worldmap.js',
                 '/horizon.js',
+                '/atlas.js',
                 '/style.css',
             ):
                 p = ASSETS / url.path[1:]
@@ -1728,6 +1822,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, control.snapshot())
             elif url.path == '/api/session':
                 self.send(200, control.detail(parse_qs(url.query).get('id', [''])[0]))
+            elif url.path == '/api/atlas':
+                self.send(200, control.atlas(parse_qs(url.query).get('id', [''])[0]))
             elif url.path.startswith('/artifacts/'):
                 from soapypower.gui_jobs import artifact
 

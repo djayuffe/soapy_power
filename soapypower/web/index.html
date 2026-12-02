@@ -16,6 +16,7 @@
     <script defer src="/skyview.js"></script>
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
+    <script defer src="/atlas.js"></script>
   </head>
   <body>
     <header class="app-header">
@@ -46,6 +47,7 @@
         <button id="history-nav">
           Sessions
         </button>
+        <button id="atlas-nav" title="The selected session's whole run on one clock">Atlas</button>
       </div>
       <div class="instrument">
         <strong id="receiver-name">
@@ -366,6 +368,7 @@
               <a class="ghost small" id="report-link" hidden target="_blank" rel="noopener">
                 Open report
               </a>
+              <button class="ghost small" id="open-atlas" hidden>Atlas</button>
               <button class="ghost small" id="open-expert-job" hidden>Workbench controls</button>
               <button class="ghost small" id="generate-report" disabled>
                 Generate report
@@ -420,6 +423,47 @@
             </pre>
           </details>
         </article>
+      </section>
+      <section class="panel atlas-panel" id="atlas-panel" aria-labelledby="atlas-title">
+        <div class="panel-heading">
+          <div><h2 id="atlas-title">Session atlas</h2><span class="subtle" id="atlas-subtitle">The whole run on one clock</span></div>
+          <div class="actions">
+            <span class="badge" id="atlas-badge">NO SESSION</span>
+            <a class="ghost small" id="atlas-pdf" target="_blank" rel="noopener" hidden>Synthesis PDF</a>
+            <a class="ghost small" id="atlas-standalone" target="_blank" rel="noopener" hidden title="The same atlas as one file, for sharing with the report">Standalone</a>
+            <button class="ghost small" id="atlas-reset" disabled>Reset view</button>
+          </div>
+        </div>
+        <div id="atlas-empty" class="atlas-empty"><span id="atlas-empty-text">Select a session.</span><button class="small" id="atlas-generate" hidden>Generate report</button></div>
+        <div id="atlas-body" hidden>
+          <div class="atlas-hud" id="atlas-hud" role="list" aria-label="Run-level results; each opens its synthesis page"></div>
+          <div class="atlas-controls">
+            <div class="atlas-chips" id="atlas-bands" role="group" aria-label="Bands shown"></div>
+            <div class="atlas-chips" id="atlas-layers" role="group" aria-label="Layers shown"></div>
+            <form id="atlas-find-form" class="atlas-find"><label>Find<input type="search" id="atlas-find" list="atlas-find-list" placeholder="Satellite, NORAD or MHz" autocomplete="off" spellcheck="false"></label><datalist id="atlas-find-list"></datalist><button class="small">Go</button></form>
+          </div>
+          <div class="atlas-grid">
+            <div class="atlas-main">
+              <div class="atlas-stage">
+                <canvas id="atlas-timeline" tabindex="0" role="img" aria-label="Frequency against UTC per band: tracks, events, persistent lines and satellite detections. Arrow keys pan, plus and minus zoom, 0 resets, N and P step through the selected satellite's passes, Escape clears."></canvas>
+                <div id="atlas-cursor" class="atlas-cursor" aria-hidden="true" hidden></div>
+                <div id="atlas-tip" class="atlas-tip" aria-hidden="true" hidden></div>
+              </div>
+              <canvas id="atlas-overview" class="atlas-overview" aria-label="The whole run with the visible window; click or drag to move it"></canvas>
+              <p class="atlas-legend" id="atlas-legend"></p>
+              <p class="subtle atlas-keys">Drag: zoom (a tall box also zooms frequency) · ⌘/Ctrl + wheel: zoom · Shift + wheel: pan · double-click: whole run · ← → + − 0 · N / P: passes · Esc · click a mark to pin it</p>
+            </div>
+            <aside class="atlas-side">
+              <canvas id="atlas-sky" role="img" aria-label="Sky plot of the passes in the visible window, North up, zenith at center; rings mark each satellite at the cursor time."></canvas>
+              <p class="subtle" id="atlas-sky-note">—</p>
+              <div class="atlas-readout-head"><strong id="atlas-readout-title">Readout</strong><span><button class="ghost small" id="atlas-pass-prev" disabled aria-label="Previous pass">◀ Pass</button><button class="ghost small" id="atlas-pass-next" disabled aria-label="Next pass">Pass ▶</button></span></div>
+              <dl class="atlas-readout" id="atlas-readout" aria-live="polite"></dl>
+              <div class="table-scroll atlas-sats"><table><thead><tr><th>SATELLITE</th><th>NORAD</th><th>DET.</th><th>PASSES</th></tr></thead><tbody id="atlas-sats"></tbody></table></div>
+            </aside>
+          </div>
+          <div class="atlas-pages" id="atlas-pages"></div>
+          <p class="quality-note">Levels are dB over the band floor (uncalibrated). Detections are PSD evidence, not decoded identity. Attributions the unknown-downlink locator rejects are drawn hollow and left out of every number above.</p>
+        </div>
       </section>
       <section class="panel satellite-panel" id="satellite-panel" aria-labelledby="satellite-title">
         <div class="panel-heading"><div><h2 id="satellite-title">Satellite operations</h2><span id="satellite-source" class="subtle">SatNOGS transmitter catalog and orbital predictions</span></div><button id="satellite-refresh">Update SatNOGS data</button></div>

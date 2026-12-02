@@ -115,6 +115,8 @@ The receiver console uses bounded request workers and display buffers, streamed 
 
 The receiver console includes an [expert measurement workbench](docs/GUI_WORKBENCH.md) for custom acquisition, calibration, telemetry, phase/noise and non-destructive spur diagnostics. CLI-derived controls, plan preflight, partitioned pause/retry and automatic high-resolution reports share the local runner.
 
+The [session atlas](docs/GUI.md#session-atlas) shows the selected run's synthesis in the console: heads-up result tiles, a zoomable timeline of every finding with a crosshair readout, the sky at the cursor time, and the satellites heard.
+
 [SatNOGS integration](docs/SATNOGS_GUI.md) adds pass planning, transmitter-based scan preparation and reference-aware live spectrum/waterfall predictions to the receiver console.
 
 The SatNOGS panel includes a server-synchronized UTC prediction clock, animated

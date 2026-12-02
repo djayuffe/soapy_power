@@ -29,6 +29,7 @@ AZ_STEP, EL_STEP = 30, 10
 MIN_CELL = 24  # samples (5 s each, about four sweeps) before a sky cell is shown
 NULL_CLASSES = ((0.0, 1.5), (1.5, 4.0), (4.0, 999.0))  # excess classes (dB) with their own time-scatter scale
 NULL_FLOOR_DB = 0.1
+ATLAS_VERSION = 1  # atlas.json layout, read by the receiver console (soapypower/web/atlas.js)
 LINE_CLASSES = ('rises as gain drops', 'falls as gain drops', 'mixed', 'no clear response', 'untested')
 VERDICT_COLOR = {
     'located': '#59a14f',
@@ -1629,10 +1630,12 @@ def atlas(D, R, out):
     for part, norad, t, az, el, rng, mask in D['samples']:
         passes.setdefault((part, norad), []).append((t, az, el))
     heard = {(p['part'], p['norad']) for p in _trusted(D) if p['source'] == 'detected'}
+    names = {q['norad']: q['name'] for q in D['passes']}
+    names.update({p['norad']: p['name'] for p in D['points']})
     P = []
     for (part, norad), rows in passes.items():
         rows.sort()
-        rows = rows[::4]
+        rows = rows[:: 4 if (part, norad) in heard else 12]  # 20 s for satellites heard, 60 s for the background
         segs, cur = [], [rows[0]]
         for r in rows[1:]:
             if r[0] - cur[-1][0] > 60:
@@ -1646,6 +1649,8 @@ def atlas(D, R, out):
             P.append(
                 dict(
                     norad=norad,
+                    name=names.get(norad, str(norad)),
+                    part=part,
                     heard=(part, norad) in heard,
                     t0=sg[0][0],
                     t1=sg[-1][0],
@@ -1656,6 +1661,7 @@ def atlas(D, R, out):
             )
     S = R['sky']
     data = dict(
+        version=ATLAS_VERSION,
         t0=D['t0'],
         t1=D['t1'],
         parts=D['parts'],
@@ -1674,8 +1680,9 @@ def atlas(D, R, out):
         passes=P,
         mask=[None if not np.isfinite(m) else round(m, 1) for m in S.get('mask_profile', [])],
     )
-    blob = json.dumps(_clean(data), separators=(',', ':')).replace('</', '<\\/')
-    (out / 'atlas.html').write_text(ATLAS.replace('__DATA__', blob), encoding='utf-8')
+    raw = json.dumps(_clean(data), separators=(',', ':'), allow_nan=False)
+    (out / 'atlas.json').write_text(raw, encoding='utf-8')  # the receiver console reads this; the page embeds the same
+    (out / 'atlas.html').write_text(ATLAS.replace('__DATA__', raw.replace('</', '<\\/')), encoding='utf-8')
     return 'atlas.html'
 
 
@@ -1710,7 +1717,7 @@ def build(stage, parts):
     write_sky_csv(R, out / 'sky.csv')
     write_lines_csv(R, D, out / 'lines.csv')
     pub['files'] = ['synthesis.pdf', 'sky.csv', 'lines.csv', 'synthesis.json'] + (
-        [pub['atlas']] if pub.get('atlas') else []
+        ['atlas.html', 'atlas.json'] if pub.get('atlas') else []
     )
     (out / 'synthesis.json').write_text(json.dumps(pub, indent=1, allow_nan=False))
     return pub

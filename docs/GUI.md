@@ -42,6 +42,37 @@ The satellite workflow behind the scan dialog (band plans, rate pilot, gain sele
 
 Keep the GUI local. Its actions use typed validation, a per-process request token and local Host/Origin checks; report HTML runs in a sandbox. No transmit or firmware-writing controls are provided. Close the server with Ctrl-C; this does not terminate independently queued runner jobs.
 
+## Session atlas
+
+**Atlas** in the toolbar, or **Atlas** next to a report in the session list, opens the selected run's
+[session synthesis](SUPERSCAN.md#session-synthesis-the-whole-run) inside the console. It is read-only: it
+never queues, tunes or changes anything.
+
+- **Heads-up tiles:** run length, satellites heard, how often a sweep found them, passes heard, the
+  range slope, the receive-pattern dip, TLE timing, persistent lines (receiver spurs or antenna) and the
+  unknown-downlink verdicts. Each tile opens its synthesis page.
+- **Timeline:** frequency against UTC per band, with partitions and gains marked. It shows tracks
+  coloured by attribution or locator verdict, events, persistent lines, and satellite detections and weak
+  peaks. Attributions the locator rejects are drawn hollow.
+  - A crosshair readout shows the cursor time, partition, band and frequency.
+  - Hovering a mark shows its details; clicking pins it in the readout.
+  - Drag to zoom (a tall box also zooms that band's frequency). ⌘/Ctrl + wheel zooms, Shift + wheel pans,
+    and a double-click shows the whole run.
+  - With the timeline focused, the keys are ← → (pan), + and − (zoom), 0 (whole run), N and P (the
+    selected satellite's passes) and Esc (clear).
+- **Overview strip:** the whole run, with detection density and the visible window. Drag it to move the
+  window.
+- **Sky:** the passes in the visible window, with the elevation mask. Rings mark where each satellite was
+  at the cursor time, so sweeping the timeline moves them across the sky.
+- **Satellites heard:** click a satellite to highlight it and step through its passes. **Find** takes a
+  satellite name, a NORAD number or a frequency in MHz (which marks that frequency in its band).
+
+Band and layer chips filter the view; the layer choice is remembered in the browser. The atlas follows
+the selected session. A regenerated report reloads it and keeps the zoom. Reports made before the
+synthesis show why there is no atlas and offer **Generate report**. `GET /api/atlas?id=SESSION` returns
+the atlas (`atlas.json`, or the data in `atlas.html` for older reports) with the synthesis summary; the
+console fetches it once per report generation.
+
 ## Pause, resume, abort and retry
 
 Controls are driven by the selected session's advertised capabilities. Updating this checkout does not retrofit controls into a supervisor already running. New supervised satellite captures advertise `control_version: 1`; older stop-aware supervisors offer Abort only. Pilots/calibration before the supervisor starts, and other workflows, do not offer live pause/retry. Abort is a capture operation; closing the GUI server is not an abort.

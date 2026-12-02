@@ -81,6 +81,7 @@ function selectSession(id) {
   model.selected = id;
   if(typeof satelliteSelectionChanged==='function')satelliteSelectionChanged();
   model.epoch += 1;
+  if(typeof atlasSelectionChanged==='function')atlasSelectionChanged();
   model.detail = null;
   model.lastDetail = 0;
   renderEmpty();
@@ -115,6 +116,7 @@ async function poll() {
     renderSessions();
     renderJobs();
     renderActions();
+    if (typeof atlasSync === 'function') atlasSync();
     if (model.selected) {
       const id = model.selected, epoch = model.epoch;
       const controller = new AbortController();
@@ -220,6 +222,12 @@ function renderSessions() {
       link.href = session.report_url; link.textContent = 'Report'; link.target = '_blank'; link.rel = 'noopener';
       reportCell.append(link);
     } else reportCell.textContent = '—';
+    if (session.atlas && typeof atlasOpen === 'function') {
+      const open = document.createElement('button');
+      open.className = 'link-button'; open.textContent = 'Atlas'; open.title = 'Show this run in the session atlas';
+      open.onclick = () => atlasOpen(session.id);
+      reportCell.append(' · ', open);
+    }
     fragment.append(row);
   }
   if (!fragment.childNodes.length) {
@@ -320,6 +328,7 @@ function renderEmpty() {
   put('spectrum-subtitle', 'No frame loaded');
   $('spectrum-empty').hidden = false;
   $('report-link').hidden = true;
+  $('open-atlas').hidden = true;
   $('open-expert-job').hidden = true;
   $('control-status').hidden = true;
   $('progress-bar').style.width = '0%';
@@ -345,6 +354,7 @@ function renderDetail() {
   const report = $('report-link');
   report.hidden = !session.report_url?.startsWith('/files/');
   if (!report.hidden) report.href = session.report_url;
+  $('open-atlas').hidden = !session.atlas;
   const percent = finite(session.requested_s) && session.requested_s > 0 && finite(session.credited_s)
     ? Math.min(100, 100 * session.credited_s / session.requested_s) : null;
   $('progress-bar').style.width = `${percent ?? 0}%`;
