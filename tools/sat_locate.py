@@ -32,7 +32,7 @@ import satdb as sd
 MU = 3.986004418e14
 RE = 6371.0e3
 C = sd.C
-H_KM = np.geomspace(250.0, 3000.0, 40)
+H_KM = np.geomspace(250.0, 12000.0, 52)  # LEO through MEO (Skif, O3b class); a GEO carrier barely moves
 EL_DEG = np.linspace(1.0, 89.0, 45)
 K_ROT = tuple(
     np.round(np.linspace(0.93, 1.07, 15), 4)
@@ -50,6 +50,7 @@ DRIFT_PRIOR_HZ_S = 0.2
 MIN_POINTS, MIN_SPAN_S = 6, 60.0
 WIDEBAND_HZ = 20e3
 SIGMA_FLOOR_BINS = 0.12  # a clean carrier's interpolated peak scatters by about a tenth of a bin
+TESTABLE_SCATTER = 0.15  # scatter above this fraction of the largest LEO Doppler shift hides any pass shape
 MAX_POINTS = 110
 MAX_SIGNALS = 40
 MAX_PAGES = 8
@@ -237,7 +238,7 @@ def invert(t, f, step, ro=RE):
         from scipy.optimize import minimize
 
         def obj(p):
-            if not (np.log(200) <= p[1] <= np.log(3500) and 0.2 <= p[2] <= 89.8 and kf[0] <= p[3] <= kf[-1]):
+            if not (np.log(200) <= p[1] <= np.log(14000) and 0.2 <= p[2] <= 89.8 and kf[0] <= p[3] <= kf[-1]):
                 return 1e30
             q, _, se = _rss_pass(t, y, fc, p[0], math.exp(p[1]), p[2], p[3], ro)
             return q if se >= sin_floor else 1e30
@@ -505,6 +506,14 @@ def locate_one(sig, cat, qth):
         res.update(
             verdict='not a satellite pass',
             why=f"the frequency rises ({P['slope_hz_s']:+.2f} ± {P['slope_err_hz_s']:.2f} Hz/s); every satellite pass falls",
+        )
+        return res, priv
+    amp = float(np.median(f)) * 7.5e3 / C  # largest LEO Doppler shift at this carrier
+    if P.get('sigma_hz', 0) > TESTABLE_SCATTER * amp:
+        res.update(
+            verdict='not testable',
+            why=f"the points scatter by {P['sigma_hz']:.0f} Hz, {100 * P['sigma_hz'] / amp:.0f} % of the largest LEO Doppler shift "
+            f"({amp / 1e3:.1f} kHz): bursts or FSK tones, so the curve cannot tell an orbit from a drift",
         )
         return res, priv
     if P.get('verdict') == 'drift':
@@ -922,8 +931,8 @@ def signal_page(A, res, i, pdf, out, tag):
         ax.set_xscale('log')
         from matplotlib.ticker import NullFormatter
 
-        ax.set_xticks([300, 500, 800, 1200, 2000, 3000])
-        ax.set_xticklabels(['300', '500', '800', '1200', '2000', '3000'])
+        ax.set_xticks([300, 500, 1000, 2000, 5000, 10000])
+        ax.set_xticklabels(['300', '500', '1k', '2k', '5k', '10k'])
         ax.xaxis.set_minor_formatter(NullFormatter())
         ax.grid(False)
     else:

@@ -124,11 +124,21 @@ class LocatorTests(unittest.TestCase):
         rng = np.random.default_rng(3)
         up = dict(s, f=F_TX + 3.0 * (self.t - self.t[0]) + rng.normal(0, 25, len(self.t)))
         self.assertEqual(sl.locate_one(up, self.cat, QTH)[0]['verdict'], 'not a satellite pass')
+        # a straight fall is what a distant MEO pass looks like: compatible, but no catalogued orbit has it
         down = dict(s, f=F_TX - 1.0 * (self.t - self.t[0]) + rng.normal(0, 25, len(self.t)))
         r, _ = sl.locate_one(down, self.cat, QTH)
-        self.assertEqual(r['verdict'], 'not a satellite pass')
-        self.assertIn('linear drift', r['why'])
+        self.assertEqual(r['verdict'], 'unexplained', r['why'])
+        self.assertLess(abs(r['physics']['dbic']), sl.ORBITAL_DBIC)
         self.assertEqual(sl.locate_one(dict(s, bw_hz=80e3), self.cat, QTH)[0]['verdict'], 'not testable')
+        # FSK tones: a ±9 kHz pass still shows through 1.3 kHz of tone hopping ...
+        fsk = dict(s, f=s['f'] + rng.choice([-1500.0, 0.0, 1500.0], len(self.t)) + rng.normal(0, 400, len(self.t)))
+        r, _ = sl.locate_one(fsk, self.cat, QTH)
+        self.assertEqual((r['verdict'], r['candidates'][0]['norad']), ('located', self.target['norad']), r['why'])
+        # ... but bursts scattering by kilohertz hide any pass shape, however many orbits would 'fit'
+        burst = dict(s, f=s['f'] + rng.normal(0, 3000, len(self.t)))
+        r, _ = sl.locate_one(burst, self.cat, QTH)
+        self.assertEqual(r['verdict'], 'not testable', r['why'])
+        self.assertIn('scatter', r['why'])
 
     def test_same_plane_neighbour_makes_it_ambiguous(self):
         sl = self.sl
