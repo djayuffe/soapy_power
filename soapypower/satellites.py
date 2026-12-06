@@ -113,7 +113,12 @@ def observer(sd, path):
     if not isinstance(value, dict):
         raise ValueError('Observer must be a WGS84 object')
     sd.validate_qth(value)
-    for key, low, high in [('lat_deg', -90, 90), ('lon_deg', -180, 180), ('alt_m', -500, 10000), ('min_elevation_deg', 0, 90)]:
+    for key, low, high in [
+        ('lat_deg', -90, 90),
+        ('lon_deg', -180, 180),
+        ('alt_m', -500, 10000),
+        ('min_elevation_deg', 0, 90),
+    ]:
         number = value.get(key, 0)
         if (
             isinstance(number, bool)
@@ -180,8 +185,12 @@ def ground_track(sd, orbit, times):
     altitude = radius * np.cos(lat) + z * np.sin(lat) - normal * (1 - e2 * np.sin(lat) ** 2)
     if np.any(error) or not all(np.isfinite(v).all() for v in (lat, x, y, altitude)):
         raise ValueError('Invalid ground-track geometry')
-    return dict(times_s=np.round(times, 3).tolist(), lat_deg=np.round(np.degrees(lat), 5).tolist(),
-                lon_deg=np.round(np.degrees(np.arctan2(y, x)), 5).tolist(), alt_m=np.round(altitude, 1).tolist())
+    return dict(
+        times_s=np.round(times, 3).tolist(),
+        lat_deg=np.round(np.degrees(lat), 5).tolist(),
+        lon_deg=np.round(np.degrees(np.arctan2(y, x)), 5).tolist(),
+        alt_m=np.round(altitude, 1).tolist(),
+    )
 
 
 def elevation_crossing(sd, orbit, qth, first, last, mask, rising):
@@ -227,7 +236,11 @@ def compute(repo, sessions, spec):
     selected = {}
     catalog = []
     for n, sat in db.items():
-        txs = [x for x in sat['transmitters'] if x['f_hz'] <= high and x['f_high_hz'] >= low]
+        txs = [
+            x
+            for x in sat['transmitters']
+            if x['f_hz'] <= high and x['f_high_hz'] >= low
+        ]
         if txs:
             selected[n] = dict(sat, transmitters=txs)
             catalog.extend(dict(norad=n, name=sat['name'], **x) for x in txs)
@@ -235,8 +248,11 @@ def compute(repo, sessions, spec):
     eligible = sum(item['eligible'] for item in eligibility.values())
     for tx in catalog:
         state = eligibility[tx['norad']]
-        tx.update(tle_eligible=state['eligible'], tle_epoch_utc=state.get('tle_epoch_utc'),
-                  tle_age_days=state.get('tle_age_days_at_scan_midpoint'))
+        tx.update(
+            tle_eligible=state['eligible'],
+            tle_epoch_utc=state.get('tle_epoch_utc'),
+            tle_age_days=state.get('tle_age_days_at_scan_midpoint'),
+        )
     result = dict(
         status='ready',
         generated_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -290,8 +306,11 @@ def compute(repo, sessions, spec):
     )
     # A short rolling global context remains usable outside local visible passes.
     world_times = np.arange(now - 30, now + 151, 15, dtype=float)
-    world_orbits = [(n, orbit) for n, orbit in chosen.items()
-                    if sd.tle_eligibility(orbit['l1'], orbit['l2'], float(world_times[0]), float(world_times[-1]))['eligible']]
+    world_orbits = [
+        (n, orbit)
+        for n, orbit in chosen.items()
+        if sd.tle_eligibility(orbit['l1'], orbit['l2'], float(world_times[0]), float(world_times[-1]))['eligible']
+    ]
     nearby = {p['norad'] for p in predictions}
     world_orbits.sort(key=lambda item: (item[0] != spec.get('norad'), item[0] not in nearby, item[0]))
     result['world_truncated'] = len(world_orbits) > 512
@@ -302,10 +321,20 @@ def compute(repo, sessions, spec):
                 el, az, rng, rr = sd.topo(orbit['l1'], orbit['l2'], world_times, qth)
                 if not all(np.isfinite(v).all() for v in (el, az, rng, rr)):
                     continue
-                track.update(el_deg=np.round(el, 4).tolist(), az_deg=np.round(az, 4).tolist(),
-                             range_m=np.round(rng, 1).tolist(), range_rate_m_s=np.round(rr, 3).tolist())
-            result['world'].append(dict(norad=n, name=orbit['name'], track=track,
-                                        transmitters=orbit['transmitters'][:32] if n == spec.get('norad') else orbit['transmitters'][:1]))
+                track.update(
+                    el_deg=np.round(el, 4).tolist(),
+                    az_deg=np.round(az, 4).tolist(),
+                    range_m=np.round(rng, 1).tolist(),
+                    range_rate_m_s=np.round(rr, 3).tolist(),
+                )
+            result['world'].append(
+                dict(
+                    norad=n,
+                    name=orbit['name'],
+                    track=track,
+                    transmitters=orbit['transmitters'][:32] if n == spec.get('norad') else orbit['transmitters'][:1],
+                )
+            )
         except (ValueError, RuntimeError, OverflowError):
             continue
     minimum = mask_function(qth) if qth is not None else 0
@@ -326,8 +355,10 @@ def compute(repo, sessions, spec):
                     refined_set = elevation_crossing(sd, orbit, qth, setting, float(t[b]), minimum, False)
             except (ValueError, RuntimeError, OverflowError):
                 pass
-            if refined_rise is not None: rise = refined_rise
-            if refined_set is not None: setting = refined_set
+            if refined_rise is not None:
+                rise = refined_rise
+            if refined_set is not None:
+                setting = refined_set
             peak = a + int(np.argmax(elevation[a:b]))
             result['passes'].append(
                 dict(
@@ -363,6 +394,7 @@ def compute(repo, sessions, spec):
                 key = str(item['norad'])
                 if key not in result['ground_orbits']:
                     from sgp4.api import Satrec
+
                     mean_motion = Satrec.twoline2rv(orbit['l1'], orbit['l2']).no_kozai
                     if math.isfinite(mean_motion) and mean_motion > 0:
                         period = min(86400, max(600, 2 * math.pi / mean_motion * 60))
@@ -399,6 +431,7 @@ def compute(repo, sessions, spec):
     anchor = now if anchor is None else float(anchor)
     times = np.arange(math.floor(anchor / 30) * 30 - 15, math.floor(anchor / 30) * 30 + 110, 5, dtype=float)
     result.update(
+        frame_frequency_scope=dict(lo_hz=spec.get('frame_lo_hz', low), hi_hz=spec.get('frame_hi_hz', high)),
         frame_reference='frozen session' if frozen else 'current cache; not frozen',
         frame_cache_identity=identity(frame_cache),
         frame_min_el_deg=frame_observer.get('min_elevation_deg', 0),
@@ -408,7 +441,11 @@ def compute(repo, sessions, spec):
     )
     count = 0
     for n, sat in frame_db.items():
-        txs = [x for x in sat['transmitters'] if x['f_hz'] <= high and x['f_high_hz'] >= low]
+        txs = [
+            x
+            for x in sat['transmitters']
+            if x['f_hz'] <= spec.get('frame_hi_hz', high) and x['f_high_hz'] >= spec.get('frame_lo_hz', low)
+        ]
         if not txs or not sd.tle_eligibility(sat['l1'], sat['l2'], float(times[0]), float(times[-1]))['eligible']:
             continue
         if count >= 4096:
@@ -416,8 +453,14 @@ def compute(repo, sessions, spec):
             break
         count += 1
         try:
-            el, az, _, rr = sd.topo(sat['l1'], sat['l2'], times, frame_observer)
-            if not (np.isfinite(el).all() and np.isfinite(rr).all() and np.isfinite(az).all()):
+            el, az, rng, rr = sd.topo(sat['l1'], sat['l2'], times, frame_observer)
+            if not (
+                np.isfinite(el).all()
+                and np.isfinite(rr).all()
+                and np.isfinite(az).all()
+                and np.isfinite(rng).all()
+                and (rng > 0).all()
+            ):
                 continue
             if np.max(el - sd.mask_deg(frame_observer, az)) <= 0:
                 continue
@@ -430,6 +473,7 @@ def compute(repo, sessions, spec):
                     el_deg=el.tolist(),
                     az_deg=az.tolist(),
                     mask_deg=np.round(sd.mask_deg(frame_observer, az), 3).tolist(),
+                    range_m=rng.tolist(),
                     range_rate_m_s=rr.tolist(),
                 )
             )
@@ -464,8 +508,12 @@ def prepare(repo, sessions, payload):
         runtime='b200',
         seconds=seconds,
         anti_spur=True,
-        satellite=dict(norad=n, transmitter_id=tx['id'], cache_identity=identity(cache),
-                       observer_identity=observer_identity(sd, Path(sessions) / 'qth.json')),
+        satellite=dict(
+            norad=n,
+            transmitter_id=tx['id'],
+            cache_identity=identity(cache),
+            observer_identity=observer_identity(sd, Path(sessions) / 'qth.json'),
+        ),
         values=dict(
             device='driver=uhd,type=b200,recv_frame_size=16360,num_recv_frames=1024',
             antenna='RX2',
@@ -629,9 +677,13 @@ class SatelliteService:
             cache, qth = self.sessions / 'invalid-reference', self.sessions / 'invalid-observer'
         current = (self.sessions / 'satdb').resolve()
         paths = [self.sessions / 'qth.json', qth]
-        paths += [folder / (name + '.json') for folder in (current, cache)
-                  for name in ('meta', 'satellites', 'transmitters', 'tle')]
+        paths += [
+            folder / (name + '.json')
+            for folder in (current, cache)
+            for name in ('meta', 'satellites', 'transmitters', 'tle')
+        ]
         from soapypower.gui import NAME
+
         if isinstance(spec.get('session'), str) and NAME.fullmatch(spec['session']):
             paths.append(self.sessions / spec['session'] / 'reference/bundle-manifest.json')
         signature = []
@@ -640,7 +692,18 @@ class SatelliteService:
                 signature.append((str(p), p.stat().st_mtime_ns, p.stat().st_size))
             except FileNotFoundError:
                 signature.append((str(p), None, None))
-        context = json.dumps([spec.get('session'), spec['lo_hz'], spec['hi_hz'], spec['seconds'], spec.get('norad'), signature])
+        context = json.dumps(
+            [
+                spec.get('session'),
+                spec['lo_hz'],
+                spec['hi_hz'],
+                spec['seconds'],
+                spec.get('norad'),
+                spec.get('frame_lo_hz'),
+                spec.get('frame_hi_hz'),
+                signature,
+            ]
+        )
         request = dict(spec, now=math.floor(time.time() / 30) * 30)
         if request.get('frame_time') is not None:
             request['frame_time'] = math.floor(request['frame_time'] / 30) * 30

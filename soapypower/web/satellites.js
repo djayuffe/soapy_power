@@ -23,8 +23,7 @@ function satelliteAt(curve, seconds) {
   return Object.values(result).every(finite)?result:null;
 }
 
-function satelliteMarkers(live) {
-  const data=satelliteUI.data;
+function satelliteMarkers(live, data = satelliteUI.data) {
   if(!$('satellite-overlay').checked || !data || data.frame_error || data.frame_session!==model.selected || !live)return [];
   const stop=Date.parse(live.stop)/1000,start=Date.parse(live.start)/1000;
   const time=finite(start)&&start<=stop?(start+stop)/2:stop;
@@ -63,7 +62,7 @@ function satelliteLabelLayout(markers, left, right, measure) {
 }
 
 function drawSatelliteOverlay(context, geometry, live) {
-  const markers = satelliteMarkers(live), first = live?.frequencies_hz?.[0], last = live?.frequencies_hz?.at(-1);
+  const markers = satelliteMarkers(live, typeof overviewReferenceFor==='function'?overviewReferenceFor():satelliteUI.data), first = live?.frequencies_hz?.[0], last = live?.frequencies_hz?.at(-1);
   if (!finite(first) || !finite(last) || last <= first) return;
   const {left, right, top, bottom} = geometry;
   const seen = new Set();

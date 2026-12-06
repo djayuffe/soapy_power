@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import time
 import uuid
 
 
@@ -80,6 +81,8 @@ def bundle(destination, inputs=()):
     generations = dest.parent / ('.' + dest.name + '-generations')
     generations.mkdir(exist_ok=True)
     with writer_lock(dest):
+        started = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        began = time.monotonic()
         before = hashes(inputs)
         stage = Path(tempfile.mkdtemp(prefix='generation-', dir=generations))
         link = dest.parent / ('.' + dest.name + '-' + uuid.uuid4().hex)
@@ -92,7 +95,12 @@ def bundle(destination, inputs=()):
             manifest = dict(
                 version=1,
                 status='completed',
+                generation_id=uuid.uuid4().hex,
+                started_utc=started,
                 created_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                build_duration_s=round(time.monotonic() - began, 6),
+                output_files=len(files),
+                output_bytes=sum(Path(k).stat().st_size for k in files),
                 inputs=recorded_inputs(before, dest.parent),
                 files={str(Path(k).relative_to(stage)): v for k, v in files.items()},
             )
@@ -160,7 +168,16 @@ def verify(directory):
             [p for p in directory.rglob('*') if p.is_file() and p != directory / 'bundle-manifest.json']
         ).items()
     }
-    if manifest.get('status') != 'completed' or actual != expected:
+    metadata_valid = (
+        'output_files' not in manifest
+        or type(manifest['output_files']) is int
+        and manifest['output_files'] == len(actual)
+    ) and (
+        'output_bytes' not in manifest
+        or type(manifest['output_bytes']) is int
+        and manifest['output_bytes'] == sum((directory / k).stat().st_size for k in actual)
+    )
+    if manifest.get('status') != 'completed' or actual != expected or not metadata_valid:
         raise ValueError('reference/report bundle integrity check failed')
     return manifest
 

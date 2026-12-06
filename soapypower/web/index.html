@@ -19,6 +19,9 @@
     <script defer src="/atlas.js"></script>
     <script defer src="/sessions.js"></script>
     <script defer src="/console.js"></script>
+    <script defer src="/overview.js"></script>
+    <script defer src="/visuals.js"></script>
+    <script defer src="/diagnostics.js"></script>
   </head>
   <body data-view="overview">
     <a class="skip-link" href="#workspace-title">Skip to workspace</a>
@@ -50,6 +53,7 @@
         <button id="history-nav" data-open-view="sessions">
           Sessions
         </button>
+        <button id="visuals-nav" data-open-view="visuals">Visuals</button>
         <button id="queue-nav" data-open-view="queue">Queue <span id="queue-count" class="nav-count" hidden></span></button>
         <button id="atlas-nav" data-open-view="atlas" title="The selected session's whole run on one clock">Atlas</button>
       </div>
@@ -209,8 +213,17 @@
               NO FRAME
             </span>
           </div>
+          <div class="spectrum-tools" aria-label="Spectrum display controls">
+            <label><input type="checkbox" id="spectrum-peaks" checked> Peak markers</label>
+            <label><input type="checkbox" id="spectrum-predictions" checked> Predicted downlinks</label>
+            <label><input type="checkbox" id="spectrum-hold"> Max hold</label>
+            <button id="spectrum-freeze" class="small" aria-pressed="false" disabled>Freeze display</button>
+            <button id="spectrum-reset" class="small" disabled>Reset zoom</button>
+            <span id="spectrum-display-state" class="badge">NO FRAME</span>
+          </div>
+          <div class="spectrum-inspection"><span><small>Strongest preview bucket</small><b id="spectrum-peak">—</b></span><span><small>Median preview level</small><b id="spectrum-median">—</b></span><span class="spectrum-cursor"><small>Cursor · bucket maximum, original unit</small><b id="spectrum-cursor">Move over the spectrum to inspect a preview bucket</b></span></div>
           <div class="chart-wrap">
-            <canvas id="spectrum" aria-label="Latest relative power spectrum">
+            <canvas id="spectrum" aria-label="Latest relative power spectrum. Drag to zoom; Ctrl or Command wheel or plus and minus zoom; zero or Escape resets. Pointer motion inspects preview buckets.">
             </canvas>
             <div class="chart-empty" id="spectrum-empty">
               Choose a session or start a new capture.
@@ -229,6 +242,8 @@
               —
             </span>
           </div>
+          <div class="spectrum-context"><span id="spectrum-age">Waiting for a complete record</span><span id="spectrum-sampling">No measurement geometry</span></div>
+          <p class="spectrum-help">Drag to zoom · ⌘/Ctrl + wheel · + / − / 0 · Double-click to reset · Shaded gaps are unavailable bins. Peaks and max hold describe the bounded preview; original data stay in the report.</p>
           <div class="waterfall-heading">
             <span>
               IF WATERFALL
@@ -357,6 +372,11 @@
             They do not establish absolute RF calibration.
           </div>
         </article>
+        <article class="panel overview-orbit" data-console-view="overview">
+          <div class="panel-heading"><div><h2>Predicted sky · azimuth / elevation</h2><span class="subtle">Unit sky dome · direction only, not distance or orbit altitude</span></div><div class="actions"><button id="overview-reset-camera" class="small">Reset view</button><button id="overview-open-sky" class="small" disabled>Open full tracking</button></div></div>
+          <div class="overview-sky-controls"><label>Geometry clock<select id="overview-sky-mode"><option value="live">Live UTC · current observer</option><option value="frame">Recorded frame · acquisition reference</option></select></label><label>Satellite<select id="overview-object" disabled><option>Waiting for geometry</option></select></label><time id="overview-sky-clock">— UTC</time></div>
+          <div class="overview-sky-grid"><div><canvas id="overview-sky" role="img" aria-label="Predicted three dimensional local sky dome. Drag or use arrow keys to rotate; Home resets; click an object or use the satellite selector to select. Unit radius encodes direction only."></canvas><p class="spectrum-help" id="overview-sky-status">Waiting for geometry. This view does not open or tune the receiver.</p></div><div class="overview-sky-readout"><dl><div><dt>Azimuth</dt><dd id="overview-az">—</dd></div><div><dt>Elevation</dt><dd id="overview-el">—</dd></div><div><dt>Slant range</dt><dd id="overview-range">—</dd></div><div><dt>Range rate</dt><dd id="overview-rr">—</dd></div><div><dt>Predicted Doppler</dt><dd id="overview-doppler">—</dd></div><div><dt>Predicted receive centre</dt><dd id="overview-receive">—</dd></div></dl><p id="overview-reference" class="spectrum-help">Reference pending</p><h3>Predicted downlinks in the displayed frame</h3><div id="overview-predictions" class="overview-candidates">Waiting for acquisition-time predictions.</div><p id="overview-prediction-reference" class="spectrum-help">Frequency proximity does not establish reception or identity.</p></div></div>
+        </article>
         <article class="panel jobs-panel" data-console-view="queue" hidden>
           <div class="panel-heading">
             <div>
@@ -439,6 +459,12 @@
           <details class="session-library"><summary>Trash — restore deleted sessions</summary><p id="session-trash-empty" class="subtle">Trash is empty.</p><div id="session-trash"></div></details>
         </article>
 
+      </section>
+      <section id="visual-studio" class="panel visual-studio" data-console-view="visuals" hidden aria-labelledby="visual-title">
+        <div class="panel-heading"><div><h2 id="visual-title">Session visualizations</h2><span id="visual-subtitle" class="subtle">Select a saved session to explore its figures and reports.</span></div><div class="actions"><button id="visual-reload" class="small">Refresh files</button><button id="visual-sessions" class="small">Choose session</button></div></div>
+        <div class="visual-workspace"><aside class="visual-library"><label>Find files<input id="visual-search" type="search" placeholder="Name, partition or frequency"></label><label>Type<select id="visual-type"><option value="all">All files</option><option value="image">Figures / animations</option><option value="pdf">PDF reports</option><option value="html">Interactive reports</option><option value="data">Data exports</option></select></label><div id="visual-list" class="visual-list" role="list" aria-label="Session visualizations"></div><div class="visual-pagination"><button id="visual-page-prev" class="small" disabled>Previous files</button><span id="visual-page-info">—</span><button id="visual-page-next" class="small" disabled>More files</button></div></aside>
+          <div class="visual-inspector" id="visual-inspector"><div class="visual-toolbar"><button id="visual-prev" class="small" disabled aria-label="Previous visualization">←</button><button id="visual-next" class="small" disabled aria-label="Next visualization">→</button><span id="visual-name">No file selected</span><button id="visual-zoom-out" class="small" disabled aria-label="Zoom out">−</button><button id="visual-fit" class="small" disabled>Fit</button><button id="visual-actual" class="small" disabled>1:1</button><button id="visual-zoom-in" class="small" disabled aria-label="Zoom in">+</button><span id="visual-pdf-controls" hidden><button id="visual-pdf-prev" class="small" aria-label="Previous PDF page">‹</button><label>Page <input id="visual-pdf-page" type="number" min="1" max="10000" value="1" aria-label="PDF page"></label><span id="visual-pdf-pages"></span><button id="visual-pdf-next" class="small" aria-label="Next PDF page">›</button></span><button id="visual-fullscreen" class="small">Expand</button><a id="visual-original" class="ghost small" target="_blank" rel="noopener" hidden>Open original ↗</a></div><div id="visual-stage" class="visual-stage" tabindex="0" role="region" aria-label="Selected visualization. Left and right change files, plus/minus zoom images, zero fits, Escape exits fullscreen."><div class="visual-empty">Choose a figure or report from the file library.<small>Original-resolution content loads on demand.</small></div></div><div class="visual-status"><span id="visual-status" role="status">No session selected</span><span id="visual-dimensions"></span></div></div>
+        </div>
       </section>
       <section class="panel atlas-panel" id="atlas-panel" data-console-view="atlas" hidden aria-labelledby="atlas-title">
         <div class="panel-heading">
@@ -550,7 +576,7 @@
           No runner jobs recorded
         </span>
         <span>
-          RX only · Local control
+          <button id="diagnostics-open" class="small">Diagnostics</button> RX only · Local control
         </span>
       </footer>
     </main>
@@ -879,6 +905,14 @@
         <details><summary>Worker log</summary><pre id="expert-log"></pre></details>
         <div id="expert-files" class="expert-files"></div>
       </section>
+    </dialog>
+    <dialog id="diagnostics-dialog" aria-labelledby="diagnostics-title">
+      <div class="diagnostics-heading"><h2 id="diagnostics-title">Execution diagnostics</h2><button id="diagnostics-close" aria-label="Close diagnostics">Close</button></div>
+      <p id="diagnostics-counters"></p><p id="diagnostics-scope" class="subtle"></p>
+      <div class="actions"><label><input id="diagnostics-live" type="checkbox" checked> Live updates</label><label><input id="diagnostics-issues" type="checkbox" checked> Errors, disconnects and slow requests</label><button id="diagnostics-refresh">Refresh</button><button id="diagnostics-copy">Copy diagnostic summary</button></div>
+      <div class="diagnostics-table"><table><thead><tr><th>UTC</th><th>Route</th><th>Status</th><th>Elapsed</th><th>Trace ID</th><th>Job / operation ID</th></tr></thead><tbody id="diagnostics-events"></tbody></table></div>
+      <details><summary>Selected report publication</summary><pre id="diagnostics-report"></pre></details>
+      <p id="diagnostics-status" role="status">Open diagnostics to inspect recent requests.</p>
     </dialog>
     <div id="toast" role="status" hidden>
     </div>

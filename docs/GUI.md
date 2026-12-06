@@ -190,8 +190,39 @@ reserve. Imported sessions become ordinary saved sessions with their reports and
 visualizations. Local observer information is included if it belongs to the
 exported session.
 
-The selected session's published PNG/PDF/HTML/GIF and CSV outputs appear in the
-visual gallery for every scan mode, including legacy and workbench sessions.
+The **Visuals** workspace opens the selected session's published images, animations,
+PDF pages, interactive HTML reports and data exports. It works across scan modes,
+legacy sessions and Workbench artifacts. File search and type filters cover the
+whole indexed catalog before pagination, with 200 files per page and a 5,000-file
+catalog bound (a visible `+` indicates truncation). Regular session polling still
+includes only the first 200 assets. Hidden report generations and unpublished
+drafts are excluded; their published aliases remain accessible.
+
+Report publication revisions invalidate stale catalogs and refresh changed files.
+Visible catalogs recheck at most every 15 seconds even when the session status
+stays unchanged. Refresh preserves the current page; removed pages clamp to a
+valid page. Session changes cancel pending previews and linked file selection
+survives the transition. **Browse all report files** opens the complete catalog
+from the Session library.
+
+Only the selected file loads. Image controls provide fit, 1:1, 10–800% zoom and
+native fullscreen where supported. Left/right keys select adjacent files;
+plus/minus zoom and zero fits when the stage has focus. Normal polling retains
+the selected file and zoom. Atlas figure links and Session exports open this
+viewer; Ctrl/Meta-click and **Open original** preserve direct access.
+
+PDF previews render one page on demand through optional Poppler (`pdfinfo` and
+`pdftoppm`), including browsers without a native PDF plugin. Page controls select
+any page; fit and zoom apply to its raster preview. The original PDF preserves
+vector content and full print resolution. Limits are 512 MiB input, 2 simultaneous
+renders, 10 s metadata / 30 s page deadlines, 2,400 px longest edge, 32 MiB output
+per page and a six-page / 32 MiB aggregate memory cache. Document page counts
+are cached for up to 32 document revisions. Rendering uses temporary files and never
+writes into a capture or report. If Poppler is absent, the UI explains how to open
+the original. PDF zoom persists between pages, failures show a retry action, and
+page controls wait for a valid response. Interactive HTML stays sandboxed and
+unloads when leaving Visuals. CSV/JSON/JSONL/text/log previews read at most
+256 KiB; NPZ/NPY artifacts offer original download and Workbench access.
 An atlas appears when synthesis data exists; modes without synthesis retain their
 own reports and plots. Main scan controls reflect actual supervisor capability;
 unsupported pause/retry operations remain unavailable. Saved-frame previews use
@@ -235,3 +266,135 @@ compact layout until a complete saved frame is available.
 Spectrum prediction labels use collision checks and bounded label lanes. Additional
 predicted positions retain their marker lines with a count directing operators to
 SatNOGS; names do not overlap each other or extend past the plot boundary.
+
+## Spectrum inspection and Overview sky model
+
+Overview now has display-only controls for peak markers, predicted downlinks,
+max hold, freeze/resume and frequency zoom. Drag horizontally to select a zoom;
+Ctrl/Command + wheel or +/− changes its width. Double-click, 0 or Escape resets.
+The pointer readout describes a bounded preview bucket, not a new acquisition.
+The API retains the original raw-bin frequency of each bucket's maximum, so peak
+annotations are not incorrectly assigned the bucket centre frequency.
+
+The preview still has at most 600 points; its line is a peak-preserving overview,
+not a replacement for the original FFT. Every bucket containing a masked,
+estimated or nonfinite bin stays unavailable. Shaded gaps remain gaps. The
+median is the median of preview maxima, not a calibrated noise-floor estimate,
+and local maxima are labelled preview peaks, not identified transmitters or a
+measured SNR. Level units remain those of the saved record. The raw resolution,
+raw/preview bin counts, source filename and frame age are displayed explicitly.
+
+Max hold is limited to compatible session, frequency axis, qualification, unit
+and receiver/DSP context. A context change resets it. An unavailable current bin
+cannot be filled from an older held value. Spectrum zoom does not crop or relabel
+the full-width IF waterfall. Freeze holds only this browser's spectrum,
+waterfall, associated receiver readout and the prediction reference available at
+the time; acquisition and confirmed session totals continue normally. Resume
+returns to the latest record. Changing session clears the frozen state. An active
+scan whose latest record is more than ten seconds old gets a stale-record badge;
+completed captures are labelled recorded frames rather than stale live streams.
+
+The new interactive unit sky dome is available directly in Overview. Drag or use
+arrow keys to rotate it; Home/Reset view restores the camera. Select a point or
+use the keyboard-accessible satellite selector. Readouts include azimuth,
+elevation, slant range, range rate, transmitter-specific predicted Doppler and
+receive-centre frequency. The dome radius represents direction only, not range
+or orbital altitude; below-mask geometry is not counted as visible. Drawing is
+bounded to 48 objects and pauses offscreen, in another workspace or while the
+browser is hidden. Native propagation remains in the bounded SGP4 worker.
+
+The geometry clock is explicit. **Live UTC** uses the synchronized host UTC,
+current observer and rolling current catalog geometry, even if the separate full
+tracking view has a playback clock. **Recorded frame** uses the midpoint of the
+displayed acquisition and its reference/horizon. Clicking a frame prediction
+selects its satellite/transmitter and switches the dome to Recorded frame.
+Selecting or rotating the model never queues, pauses or retunes RX. The full
+tracking workspace remains available through Open full tracking.
+
+Recorded-frame curves cover the receiver's 1 MHz–10 GHz GUI envelope independently
+of the SatNOGS browsing frequency filter, with the existing orbit/response budgets.
+The cache key includes that scope. Frame curves include slant range and are
+rejected if propagation is nonfinite. Geometry is interpolated only inside its
+exported interval; expiry, unknown/naive timestamps, missing observers/references
+and budget limits are reported rather than extrapolated or silently substituted.
+Frequency proximity, PSD peaks and predicted satellite positions do not establish
+reception, identity or measured antenna pointing. Original capture files and
+report/calibration data are unchanged by all Overview controls.
+
+## Stop acknowledgement and report phases
+
+The queue distinguishes **stopping**, **finalizing** and **reporting**. A stop
+request stays visible while RX preserves accepted records. Once the supervised
+capture acknowledges closure, the UI says RX stopped and identifies partial
+report generation. Acquisition, paused and setup phases are also explicit.
+Completed job results retain their actual exit and stop outcome; viewing a
+legacy job never rewrites persisted status or assumes a report completed.
+
+The runner gives acquisition shutdown `SPR_RUNNER_GRACE` seconds (default 900),
+then starts one separate `SPR_RUNNER_REPORT_GRACE` budget (default 1800) once a
+supervised capture is closed. This avoids spending report time on capture
+finalization. Both budgets remain bounded and retain TERM/KILL escalation.
+Runner status records phase, session, stop acknowledgement, accepted/requested
+time and report timing. A new runner invocation reads updated runner code;
+restarting the GUI does not interrupt an existing runner or RF process.
+
+## Automatic report file coverage
+
+Full-range automatic reports group links to generated interactive pages, PDFs,
+animations, figures and data/diagnostics, including nested telemetry and spur
+exports. Only existing files are linked, and filenames are HTML-escaped and
+URL-encoded. Raw-input reports also produce PDF versions of measured-dwell
+waterfalls and merge these into the combined report. Requested PDF generation
+fails publication if no PDF pages were produced. Summary metadata lists available
+animations and capture-preview PDFs separately from the request flags.
+
+Capture-preview regeneration replaces its managed section, preserving unrelated
+report content. Historical saved reports are not rewritten when the GUI updates;
+new report generations use the new links and figure coverage.
+
+## Execution diagnostics and tracing
+
+Open **Diagnostics** in the footer to inspect recent HTTP requests. The dialog
+shows route, UTC completion time, HTTP status, elapsed milliseconds, trace ID and
+job/operation ID where applicable. Errors, disconnects and requests taking at
+least one second are highlighted. Turn off **Live updates** to inspect a fixed
+snapshot; **Refresh** still reads one snapshot. The dialog refreshes at most once
+every five seconds while open, and stops requesting data when closed or hidden.
+**Copy diagnostic summary** copies the diagnostic snapshot with the selected event filter applied.
+
+Every handled response includes `X-Trace-ID`. A valid client-supplied 32-character
+lowercase hexadecimal ID is honored; otherwise the server generates one. This is
+separate from `X-Request-ID`, which continues to govern POST deduplication.
+Client errors include the trace ID when available. A timed-out request may still
+complete later; its trace may appear later or be absent if it never reached the
+server. Worker-capacity rejections
+also carry a generated trace ID, without parsing the rejected request. Unexpected
+handler exceptions return a correlated 500 response where no headers have been
+sent; interrupted responses remain marked as disconnected. No failed action is
+automatically retried: refresh job state before deciding what to do next.
+
+`GET /api/diagnostics?limit=256&session=<id>` exposes the same local diagnostic
+snapshot. Retention is 256 events in memory; counters cover the current web-service
+instance. Successful health and diagnostic reads are excluded, but failed reads
+remain traceable. Query values, request bodies, tokens, observer coordinates,
+User-Agent strings and report file paths are absent from this trace data. Request
+IDs and job IDs are execution references, not authentication secrets. Failed,
+slow and POST requests also emit `http_trace` records to the existing rotating
+GUI log (2 MiB per file, two backups when service logging is configured).
+
+The selected report publication is shown separately. New manifests record a
+random generation ID, build start/completion UTC, build duration, hashed-output
+file count and logical byte total. The duration includes input/output hashing and
+rendering after writer-lock acquisition, and excludes final fsync/publication.
+Counts exclude the root manifest itself. `report_bundle.py verify` validates the
+new counts against the output inventory; older manifests remain supported. The
+GUI displays recorded metadata without rehashing a large report during polling.
+Historical reports gain this metadata only when regenerated.
+
+Visualization discovery now bounds directory enumeration before sorting: 50,000
+visited entries, depth 64 and 5,000 indexed files. Reaching a bound is reported in
+the catalog and subtitle, including when fewer than 5,000 supported files were
+found. Cyclic and external links remain excluded. Preview requests have a
+45-second deadline with an explicit retry action. Loading uses an accessible busy
+state and a subtle progress line; reduced-motion preferences disable its movement.
+Changing PDF pages preserves zoom and starts at the top of the new page.

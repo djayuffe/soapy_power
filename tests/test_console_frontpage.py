@@ -108,14 +108,15 @@ const vm=require('vm'),fs=require('fs'),assert=require('assert');
 let replacements=0;
 function element(tag){return{tag,children:[],textContent:'',dataset:{},append(...x){this.children.push(...x);},setAttribute(){},replaceChildren(...x){replacements++;this.children=x;},get childNodes(){return this.children;}};}
 const root=element('div');
-const context={console,$:()=>root,document:{createElement:element}};
+let opened=null;const context={console,$:()=>root,document:{createElement:element},setConsoleView:view=>opened=view};
 vm.createContext(context);const source=fs.readFileSync(process.argv[2],'utf8');
 vm.runInContext(source.slice(source.indexOf('function sessionsVisuals(detail)'),source.indexOf("$('session-filter').onchange")),context);
 const detail={session:{id:'test'},visuals:[{name:'analysis/test_figure.png',url:'/files/test/analysis/test_figure.png'},
 {name:'analysis/test_figure.pdf',url:'/files/test/analysis/test_figure.pdf'},{name:'analysis/index.html',url:'/files/test/analysis/index.html'},
 {name:'analysis/result.csv',url:'/files/test/analysis/result.csv'},{name:'bad.html',url:'javascript:alert(1)'}]};
 context.detail=detail;vm.runInContext('sessionsVisuals(detail)',context);
-assert.equal(root.children.length,3);assert.deepEqual(root.children.map(n=>n.children[0].textContent),['Reports','Figures','Data exports']);
+assert.equal(root.children.length,4);assert.deepEqual(root.children.slice(0,3).map(n=>n.children[0].textContent),['Reports','Figures','Data exports']);
+assert.equal(root.children[3].textContent,'Browse all report files');root.children[3].onclick();assert.equal(opened,'visuals');
 assert.equal(root.children[1].children[1].children[1].children.length,2);
 const before=replacements;vm.runInContext('sessionsVisuals(detail)',context);assert.equal(replacements,before);
 ''',

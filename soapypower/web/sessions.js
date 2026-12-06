@@ -85,13 +85,13 @@ function sessionsVisuals(detail) {
     button.onclick = () => openExpertSession(detail.session.id); root.append(button);
   }
   const groups = new Map();
-  const figureKeys = new Set((detail.visuals || []).filter(v => typeof v.name === 'string' && /\.(png|gif)$/i.test(v.name)).map(v => v.name.replace(/\.[^.]+$/, '')));
+  const figureKeys = new Set((detail.visuals || []).filter(v => typeof v.name === 'string' && /\.(png|gif|jpg|jpeg|webp|svg)$/i.test(v.name)).map(v => v.name.replace(/\.[^.]+$/, '')));
   for (const visual of detail.visuals || []) {
     if (typeof visual.name !== 'string' || typeof visual.url !== 'string' || !visual.url.startsWith('/files/') && !visual.url.startsWith('/artifacts/')) continue;
     const dot = visual.name.lastIndexOf('.'), extension = visual.name.slice(dot + 1).toLowerCase();
     const key = visual.name.slice(0, dot), name = key.split('/').pop().replaceAll('_', ' ').replaceAll('-', ' ');
     const category = extension === 'html' || extension === 'pdf' && !figureKeys.has(key) ? 'Reports'
-      : ['png', 'pdf', 'gif'].includes(extension) ? 'Figures' : 'Data exports';
+      : ['png', 'pdf', 'gif', 'jpg', 'jpeg', 'webp', 'svg'].includes(extension) ? 'Figures' : 'Data exports';
     const group = groups.get(category) || new Map();
     const row = group.get(key) || {name: name === 'index' ? key.split('/').slice(0, -1).join(' / ') + ' report' : name, files: []};
     if (!row.files.some(file => file.url === visual.url)) row.files.push({extension, url: visual.url});
@@ -106,13 +106,15 @@ function sessionsVisuals(detail) {
       item.className = 'file-row'; title.textContent = row.name; formats.className = 'file-formats';
       for (const file of row.files) {
         const link = document.createElement('a'); link.href = file.url; link.textContent = file.extension.toUpperCase();
-        link.target = '_blank'; link.rel = 'noopener'; link.setAttribute('aria-label', row.name + ' · ' + file.extension.toUpperCase()); formats.append(link);
+        link.target = '_blank'; link.rel = 'noopener'; link.setAttribute('aria-label', row.name + ' · ' + file.extension.toUpperCase());
+        link.onclick = event => { if (!event.metaKey && !event.ctrlKey && typeof openVisualization === 'function') {event.preventDefault();openVisualization(file.url);} }; formats.append(link);
       }
       item.append(title, formats); section.append(item);
     }
     root.append(section);
   }
   if (!root.childNodes.length) root.textContent = 'Report figures and exports appear here when analysis finishes.';
+  const browse=document.createElement('button');browse.textContent='Browse all report files';browse.onclick=()=>setConsoleView('visuals');root.append(browse);
 }
 $('session-filter').onchange = event => {
   sessionBrowser.filter = event.target.value; model.tableSignature = null; renderSessions(); sessionsSync();

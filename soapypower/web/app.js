@@ -35,6 +35,7 @@ function notify(message) {
 
 async function request(path, data, refreshToken = true, signal = null, requestId = null) {
   if (data && !requestId) requestId = crypto.randomUUID().replaceAll('-', '');
+  let traceId=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID().replaceAll('-', ''):null;
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, {once: true});
@@ -43,10 +44,10 @@ async function request(path, data, refreshToken = true, signal = null, requestId
   try {
     const response = await fetch(path, {
       cache: 'no-store', signal: controller.signal,
-      ...(data ? {method: 'POST', headers: {
-        'Content-Type': 'application/json', 'X-CSRF-Token': token, 'X-Request-ID': requestId
-      }, body: JSON.stringify(data)} : {})
+      headers: {...(traceId?{'X-Trace-ID':traceId}:{}),...(data?{'Content-Type':'application/json','X-CSRF-Token':token,'X-Request-ID':requestId}:{})},
+      ...(data ? {method: 'POST', body: JSON.stringify(data)} : {})
     });
+    traceId=response.headers?.get?.('X-Trace-ID')||traceId;
     if (response.status === 403 && data && refreshToken) {
       const page = await fetch('/', {cache: 'no-store', signal: controller.signal});
       const html = new DOMParser().parseFromString(await page.text(), 'text/html');
@@ -58,6 +59,7 @@ async function request(path, data, refreshToken = true, signal = null, requestId
     }
     const text = await response.text();
     let result;
+    if(!text&&response.status===503)throw new Error('Server is busy or unavailable. Refresh status before retrying.');
     try { result = JSON.parse(text); }
     catch { throw new Error(`Invalid server response (HTTP ${response.status}).`); }
     if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
@@ -65,10 +67,11 @@ async function request(path, data, refreshToken = true, signal = null, requestId
   } catch (error) {
     if (error.name === 'AbortError') {
       if (signal?.aborted) throw error;
-      throw new Error(data
+      error = new Error(data
         ? 'Request timed out. Its outcome is unknown; refresh job status before retrying.'
         : 'Server response timed out.');
     }
+    if(traceId&&/^[a-f0-9]{32}$/.test(traceId)&&!error.traceId){error.traceId=traceId;error.message+=' [trace '+traceId+']';}
     throw error;
   } finally {
     clearTimeout(timer);
@@ -79,6 +82,7 @@ async function request(path, data, refreshToken = true, signal = null, requestId
 function selectSession(id) {
   model.detailController?.abort();
   model.selected = id;
+  if(typeof visualSelectionChanged==='function')visualSelectionChanged();
   if(typeof satelliteSelectionChanged==='function')satelliteSelectionChanged();
   model.epoch += 1;
   if(typeof atlasSelectionChanged==='function')atlasSelectionChanged();
@@ -257,7 +261,7 @@ const FAILED = ['failed', 'interrupted', 'expired'];
 function renderJobs() {
   const state = model.state, jobs = state?.jobs || [], pending = state?.pending || [], runner = state?.runner || {};
   const job = jobs[0];
-  put('job-status', job ? `${job.id || job.mode || 'Job'} · ${job.state || 'unknown'}${job.exit != null ? ' · exit ' + job.exit : ''}` : 'No runner jobs recorded');
+  put('job-status', job ? `${job.id || job.mode || 'Job'} · ${job.outcome || job.state || 'unknown'}${job.exit != null ? ' · exit ' + job.exit : ''}` : 'No runner jobs recorded');
   put('runner-summary', !runner.version ? 'Runner heartbeat not seen yet (the launch agent starts the runner within 15 s).'
     : `Runner v${runner.version} · ${runner.state || 'unknown'}${runner.next_start_utc ? ' · next scheduled start ' + stamp(runner.next_start_utc) : ''}${runner.time_zone ? ' · ' + runner.time_zone : ''}`);
   const failed = jobs.find(j => FAILED.includes(j.outcome));
@@ -277,7 +281,7 @@ function renderJobs() {
     if (!j.id) continue;
     rows.push({id: j.id, kind: j.kind || j.mode || '', state: j.outcome === 'ok' ? 'completed' : j.outcome,
       time: stamp(j.finished_utc || j.started_utc || j.utc), detail: j.message, session: j.session,
-      series: !!j.series, cancel: j.state === 'running' ? (j.series || j.id) : null, running: j.state === 'running'});
+      series: !!j.series, cancel: j.state === 'running' && (j.series || !['stopping','reporting','finalizing'].includes(j.outcome)) ? (j.series || j.id) : null, running: j.state === 'running'});
   }
   const body = $('job-list'), fragment = document.createDocumentFragment();
   for (const row of rows) {
@@ -348,7 +352,8 @@ function renderEmpty() {
 }
 
 function renderDetail() {
-  const detail = model.detail, session = detail.session, live = detail.live;
+  if(typeof overviewSync==='function')overviewSync();
+  const detail = model.detail, session = detail.session, live = typeof overviewDisplayedFrame==='function'?overviewDisplayedFrame():detail.live;
   const local=model.pendingLocal;
   if(local?.session===session.id && (!active(session)||detail.pending_control||(detail.controls||[]).some(event=>event.id===local.id)||detail.stop_requested)) model.pendingLocal=null;
   put('acquisition-state', String(session.status).replaceAll('_', ' '));
@@ -429,7 +434,8 @@ function scheduleDraw() {
 function drawCharts() {
   const plot = chartContext('spectrum'), waterfall = chartContext('waterfall');
   if (!plot || !waterfall) return;
-  const live = model.detail?.live;
+  const fullFrame=typeof overviewDisplayedFrame==='function'?overviewDisplayedFrame():model.detail?.live;
+  const live=typeof overviewPlotFrame==='function'?overviewPlotFrame(fullFrame):fullFrame;
   const {context:c, width:w, height:h} = plot;
   c.fillStyle = '#121a23'; c.fillRect(0, 0, w, h);
   const values = live?.power?.filter(finite) || [];
@@ -464,10 +470,12 @@ function drawCharts() {
     c.strokeStyle = '#d8b76a'; c.lineWidth = 1.2; c.stroke();
   }
   if(typeof drawSatelliteOverlay==='function')drawSatelliteOverlay(c,{left,right,top,bottom},live);
+  if(typeof drawOverviewSpectrum==='function')drawOverviewSpectrum(c,{left,right,top,bottom,low,high},live);
+  if(typeof overviewSync==='function')overviewSync();
   if(typeof renderSatelliteFrame==='function')renderSatelliteFrame();
   const {context:a, width:ww, height:hh} = waterfall;
   a.fillStyle = '#121a23'; a.fillRect(0, 0, ww, hh);
-  const rows = (live?.history || []).filter(row => finite(Date.parse(row.start)) && finite(Date.parse(row.stop)));
+  const rows = (fullFrame?.history || []).filter(row => finite(Date.parse(row.start)) && finite(Date.parse(row.stop)));
   if (!rows.length) { put('if-label', 'IF offset · no sampled visits'); return; }
   const end = Date.parse(rows.at(-1).stop), first = Date.parse(rows[0].start), span = Math.max(1, end - first);
   for (const row of rows) {
@@ -482,8 +490,8 @@ function drawCharts() {
       a.fillRect(index / row.power.length * ww, y, ww / row.power.length + .25, height);
     });
   }
-  if(typeof drawSatelliteWaterfall==='function')drawSatelliteWaterfall(a,live,rows,ww,hh,first,span);
-  put('if-label', `IF ±${format(finite(live?.rate_hz)?live.rate_hz/2e6:null, 2)} MHz · ${rows.length} sampled visits · RF center varies`);
+  if(typeof drawSatelliteWaterfall==='function')drawSatelliteWaterfall(a,fullFrame,rows,ww,hh,first,span);
+  put('if-label', `IF ±${format(finite(fullFrame?.rate_hz)?fullFrame.rate_hz/2e6:null, 2)} MHz · ${rows.length} sampled visits · RF center varies`);
 }
 
 function rangeText() {

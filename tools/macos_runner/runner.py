@@ -11,7 +11,8 @@ Requests are XML property lists in SESSIONS/queue/<id>.json (queue.sh, the GUI).
                   repetition: when occurrence n is taken, the next is queued at the first future slot
                   not_before + k x repeat_every_s; skipped slots count toward repeat_count.
 Cancel: queue.sh cancel leaves SESSIONS/queue/cancel/<id or series>. It stops a running request (a supervised
-capture first gets stop-request.json and SPR_RUNNER_GRACE s to keep its data and report) and later occurrences.
+capture first gets stop-request.json and SPR_RUNNER_GRACE s to close acquisition; then a separate
+SPR_RUNNER_REPORT_GRACE budget to build its partial report) and later occurrences.
 Status: SESSIONS/status/<id>.json; heartbeat SESSIONS/runner.json (version, pid, state, time zone, next start).
 """
 
@@ -273,17 +274,60 @@ def queue_next(queue, value, schedule, now_s):
     return ident
 
 
-def request_stop(sessions):
-    """Ask the active supervised capture (run_session.sh writes active-session) to stop and keep its data."""
+def active_capture(sessions):
+    """Only a direct, real session folder can acknowledge the runner's stop."""
     try:
         folder = Path((sessions / 'active-session').read_text(encoding='utf-8').strip())
-        manifest = json.loads((folder / 'captures.json').read_text(encoding='utf-8'))
-    except (OSError, ValueError):
+        if folder.is_symlink() or folder.resolve().parent != sessions.resolve():
+            return None, {}
+        with (folder / 'captures.json').open('rb') as stream:
+            raw = stream.read(12 * 1024**2 + 1)
+        if len(raw) > 12 * 1024**2:
+            return None, {}
+        manifest = json.loads(raw)
+        if not isinstance(manifest, dict) or manifest.get('supports_stop_request') is not True:
+            return None, {}
+        return folder, manifest
+    except (OSError, ValueError, RuntimeError, RecursionError):
+        return None, {}
+
+
+def capture_phase(sessions):
+    folder, manifest = active_capture(sessions)
+    if folder is None:
+        return {}
+    state = manifest.get('status')
+    phase = 'paused' if state == 'paused' else 'acquiring'
+    closed = state in ('completed', 'cancelled', 'failed', 'interrupted') and not manifest.get('current_attempt')
+    if closed:
+        phase = 'finalizing'
+        for name in ('.analysis.lock', '.report.lock'):
+            try:
+                with (folder / name).open('rb') as stream:
+                    try:
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        fcntl.flock(stream, fcntl.LOCK_UN)
+                    except BlockingIOError:
+                        phase = 'reporting'
+            except OSError:
+                pass
+    return dict(
+        session=folder.name,
+        phase=phase,
+        acquisition_closed=closed,
+        stop_acknowledged=closed and state == 'cancelled',
+        credited_seconds=manifest.get('credited_seconds'),
+        requested_seconds=manifest.get('requested_seconds'),
+    )
+
+
+def request_stop(sessions):
+    """Keep accepted data and allow a separate report budget once RX is closed."""
+    folder, manifest = active_capture(sessions)
+    if folder is None:
         return False
-    if not folder.resolve().is_relative_to(sessions.resolve()) or not isinstance(manifest, dict):
-        return False
-    if manifest.get('status') not in ('running', 'paused') or manifest.get('supports_stop_request') is not True:
-        return False
+    if manifest.get('status') not in ('running', 'paused'):
+        return bool(capture_phase(sessions).get('acquisition_closed'))
     try:
         with (folder / 'stop-request.json').open('x', encoding='utf-8') as stream:
             json.dump(dict(version=1, action='stop', source='runner', requested_utc=now()), stream)
@@ -333,6 +377,9 @@ def run(repo, sessions):
         poll = float(os.environ.get('SPR_RUNNER_POLL', 5))
         wait_max = os.environ.get('SPR_RUNNER_WAIT_MAX')
         grace = float(os.environ.get('SPR_RUNNER_GRACE', 900))
+        report_grace = float(os.environ.get('SPR_RUNNER_REPORT_GRACE', 1800))
+        if not math.isfinite(report_grace) or report_grace < 0:
+            raise ValueError('SPR_RUNNER_REPORT_GRACE must be finite and nonnegative')
         cancel = queue / 'cancel'
         zone, beat, awake, waiting_since = time_zone(), [None, 0.0], None, None
 
@@ -471,17 +518,18 @@ def run(repo, sessions):
                     start_new_session=True,
                     pass_fds=(lock.fileno(),) + ((radio.fileno(),) if radio else ()),
                 )
-                publish(
-                    status,
-                    dict(
-                        head,
-                        state='running',
-                        started_utc=started,
-                        timeout_s=timeout,
-                        pid=os.getpid(),
-                        child_pid=child.pid,
-                    ),
+                running_status = dict(
+                    head,
+                    state='running',
+                    started_utc=started,
+                    timeout_s=timeout,
+                    pid=os.getpid(),
+                    child_pid=child.pid,
+                    phase='setup',
                 )
+                publish(status, running_status)
+                report_started = None
+                grace_limit = grace
                 deadline, stopping, terminated = time.monotonic() + timeout, None, None
                 while True:
                     try:
@@ -489,6 +537,20 @@ def run(repo, sessions):
                         break
                     except subprocess.TimeoutExpired:
                         pass
+                    phase = capture_phase(sessions)
+                    if stop and phase and not phase.get('acquisition_closed'):
+                        phase['phase'] = 'stopping'
+                    if stop and phase.get('acquisition_closed') and report_started is None and terminated is None:
+                        report_started = time.monotonic()
+                        stopping, grace_limit = report_started, report_grace
+                        running_status.update(report_started_utc=now(), report_timeout_s=report_grace)
+                        publish(status, running_status)
+                    if phase and any(running_status.get(k) != v for k, v in phase.items()):
+                        if running_status.get('phase') != phase['phase']:
+                            running_status['phase_started_utc'] = now()
+                        running_status.update(phase)
+                        publish(status, running_status)
+                        heartbeat('running', request=ident, phase=phase['phase'], session=phase['session'])
                     if stop is None:
                         stop = (
                             'timeout'
@@ -499,7 +561,12 @@ def run(repo, sessions):
                         )
                         if stop:  # graceful first: a supervised capture keeps accepted data and builds its report
                             stopping = time.monotonic() - (0 if request_stop(sessions) else grace)
-                    elif terminated is None and time.monotonic() - stopping >= grace:
+                            running_status.update(stop=stop, stop_requested_utc=now())
+                            if not phase.get('acquisition_closed'):
+                                running_status['phase'] = 'stopping'
+                                running_status['phase_started_utc'] = now()
+                            publish(status, running_status)
+                    elif terminated is None and time.monotonic() - stopping >= grace_limit:
                         signal_group(child, signal.SIGTERM)
                         terminated = time.monotonic()
                     elif terminated is not None and time.monotonic() - terminated >= 30:
@@ -544,6 +611,18 @@ def run(repo, sessions):
                 exit=code,
                 result=result,
             )
+            for key in (
+                'session',
+                'acquisition_closed',
+                'stop_acknowledged',
+                'credited_seconds',
+                'requested_seconds',
+                'stop_requested_utc',
+                'report_started_utc',
+                'report_timeout_s',
+            ):
+                if key in running_status:
+                    final[key] = running_status[key]
             if stop and not interrupted:
                 final.update(
                     stop=stop,

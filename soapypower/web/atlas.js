@@ -301,6 +301,7 @@ function atlasPages(S) {
   $('atlas-pages').replaceChildren(...ATLAS_PAGES.filter(([file]) => have.has(file)).map(([file, title]) => {
     const link = document.createElement('a'), label = document.createElement('span'), format = document.createElement('span');
     link.href = atlasUI.base + file; link.target = '_blank'; link.rel = 'noopener'; link.className = 'atlas-page';
+    link.onclick = event => { if (!event.metaKey && !event.ctrlKey && typeof openVisualization === 'function') {event.preventDefault();openVisualization(link.href);} };
     label.textContent = title; format.textContent = 'PNG ↗'; format.className = 'file-format';
     link.append(label, format); return link;
   }));

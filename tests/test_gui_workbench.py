@@ -266,6 +266,9 @@ def test_high_resolution_report_preserves_data_and_reports_guard_limits(tmp_path
     before = source.read_bytes()
     result = generate([source], tmp_path / 'analysis')
     assert source.read_bytes() == before
+    assert (tmp_path / 'analysis/attempt-001-waterfall.pdf').is_file()
+    generate([source], tmp_path / 'analysis')
+    assert (tmp_path / 'analysis/index.html').read_text().count('<h2>Capture guard inventory</h2>') == 1
     assert result['attempts'][0]['records'] == 5
     assert result['attempts'][0]['all_guards_passed'] == 0
     assert result['attempts'][0]['trailing_fragment']

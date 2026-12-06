@@ -44,3 +44,11 @@ include docs/SATNOGS_GUI.md
 include docs/AUTO_REPORT_AUDIT.md
 
 include docs/SESSION_LIFECYCLE_AUDIT.md
+
+include docs/OVERVIEW_AUDIT.md
+
+include docs/GUI_VISUALS_STOP_AUDIT.md
+
+include docs/VISUALIZATION_INTEGRATION_AUDIT.md
+
+include docs/RUNTIME_DIAGNOSTICS_AUDIT.md

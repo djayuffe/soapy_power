@@ -262,7 +262,9 @@ def test_waiting_runner_still_runs_immediate_requests_and_publishes_heartbeat(se
     )
     process = subprocess.Popen([sys.executable, str(ROOT / 'tools/macos_runner/runner.py')], env=env)
     try:
-        beat = wait(lambda: status(sessions / 'runner.json').get('state') == 'waiting' and status(sessions / 'runner.json'))
+        beat = wait(
+            lambda: status(sessions / 'runner.json').get('state') == 'waiting' and status(sessions / 'runner.json')
+        )
         assert beat['version'] == 2 and beat['pid'] == process.pid and beat['next_start_utc'].endswith('Z')
         queue('now')
         wait(lambda: status(sessions / 'status/now.json').get('state') == 'finished')
@@ -272,3 +274,43 @@ def test_waiting_runner_still_runs_immediate_requests_and_publishes_heartbeat(se
             process.kill()
     assert (sessions / 'queue/later.json').exists() and not (sessions / 'status/later.json').exists()
     assert (sessions / 'executed').read_text().splitlines() == ['run']
+
+
+def test_cancelled_capture_gets_separate_report_budget(setup_runner):
+    sessions, queue, start = setup_runner
+    stub(
+        sessions,
+        '''S="$SPR_SESSIONS/superscan-1"; mkdir -p "$S"; printf '%s\\n' "$S" > "$SPR_SESSIONS/active-session"
+printf '{"status":"running","supports_stop_request":true}' > "$S/captures.json"
+printf '%s\\n' "$$" > "$SPR_SESSIONS/child.pid"
+while [ ! -f "$S/stop-request.json" ];do sleep .05;done
+printf '{"status":"cancelled","supports_stop_request":true,"current_attempt":null,"credited_seconds":10}' > "$S/captures.json"
+sleep 3
+printf 'SESSION=%s\\nRESULT=superscan_stopped\\nREPORT=0\\n' "$S" > "$SPR_SESSIONS/last-run.env"
+''',
+    )
+    queue('capture')
+    env = dict(
+        os.environ,
+        SPR_REPO=str(sessions.parent / 'repo'),
+        SPR_SESSIONS=str(sessions),
+        SPR_RUNNER_GRACE='0.1',
+        SPR_RUNNER_REPORT_GRACE='10',
+    )
+    process = subprocess.Popen([sys.executable, str(ROOT / 'tools/macos_runner/runner.py')], env=env)
+    try:
+        wait(lambda: status(sessions / 'status/capture.json').get('state') == 'running')
+        (sessions / 'queue/cancel').mkdir(exist_ok=True)
+        (sessions / 'queue/cancel/capture').write_text('')
+        wait(lambda: status(sessions / 'status/capture.json').get('acquisition_closed') is True)
+        running = status(sessions / 'status/capture.json')
+        assert running['stop_acknowledged'] and running['phase'] == 'finalizing'
+        assert process.wait(timeout=15) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    final = status(sessions / 'status/capture.json')
+    assert final['exit'] == 0 and 'REPORT=0' in final['result']
+    assert final['stop_acknowledged'] and final['session'] == 'superscan-1'
+    assert final['report_timeout_s'] == 10 and final['report_started_utc']

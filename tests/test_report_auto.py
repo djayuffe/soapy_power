@@ -25,3 +25,25 @@ def test_report_auto_on_synthetic_waterfall(tmp_path):
     out = tmp_path / 'report'
     assert (out / 'wf3d_on_fullrange.png').exists() and (out / 'wf3d_off_70-300MHz.png').exists()
     assert (out / 'intermittent.png').exists() and 'error' not in (out / 'status.txt').read_text()
+
+
+def test_report_index_lists_animations_and_nested_exports_safely(tmp_path):
+    import importlib.util
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / 'tools'))
+    spec = importlib.util.spec_from_file_location('report_auto_catalog', root / 'tools/report_auto.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for name in ['plot.gif', 'plot.png', 'nested/index.html', 'nested/phase.csv', 'x&".json', '.draft/hidden.png']:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('fixture')
+    module.write_index(tmp_path, {'scope': '<measured>'}, False)
+    doc = (tmp_path / 'index.html').read_text()
+    for name in ['plot.gif', 'nested/index.html', 'nested/phase.csv']:
+        assert 'href="' + name + '"' in doc
+    assert 'x%26%22.json' in doc and 'x&amp;&quot;.json' in doc
+    assert '.draft' not in doc and '&lt;measured&gt;' in doc
+    assert 'Raw telemetry is unavailable' in doc
+    module.write_index(tmp_path, {'scope': 'again'}, True)
+    assert (tmp_path / 'index.html').read_text().count('<h1>') == 1

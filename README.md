@@ -113,7 +113,17 @@ MIT licensed. Original project: [xmikos/soapy_power](https://github.com/xmikos/s
 
 The receiver console uses bounded request workers and display buffers, streamed report downloads, fresh-state controls and typed queue validation. Runner and receiver leases prevent cooperating jobs from overlapping after a process failure. Read the [GUI/runner audit](docs/GUI_AUDIT.md) for findings, runtime bounds and recovery limits. Update legacy launch-agent installations with `bash tools/macos_runner/install.sh --no-probe` while idle.
 
+**Diagnostics** in the footer adds a bounded request trace, error/latency filtering,
+job and operation correlation, and report build metadata. Failed requests carry
+trace IDs; copying the diagnostic snapshot omits request bodies, tokens and
+observer coordinates. See [diagnostic controls and limits](docs/GUI.md#execution-diagnostics-and-tracing).
+
 The receiver console includes an [expert measurement workbench](docs/GUI_WORKBENCH.md) for custom acquisition, calibration, telemetry, phase/noise and non-destructive spur diagnostics. CLI-derived controls, plan preflight, partitioned pause/retry and automatic high-resolution reports share the local runner.
+
+The **Visuals** workspace browses published figures, animations, interactive reports,
+PDF pages and data exports across scan modes. Search covers the indexed catalog;
+fit, zoom, page controls and original downloads load on demand. PDF page previews
+use optional Poppler. See [visualization controls and bounds](docs/GUI.md).
 
 The [session atlas](docs/GUI.md#session-atlas) shows the selected run's synthesis in the console: heads-up result tiles, a zoomable timeline of every finding with a crosshair readout, the sky at the cursor time, and the satellites heard.
 

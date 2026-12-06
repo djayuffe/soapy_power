@@ -95,7 +95,12 @@ def test_schedule_arguments_are_typed_and_bounded():
             'Acquisition ended with exit 2',
         ),
         (
-            {'state': 'finished', 'exit': -13, 'stop': 'cancelled', 'result': 'SESSION=/x/s;RESULT=terminated;PHASE=report;'},
+            {
+                'state': 'finished',
+                'exit': -13,
+                'stop': 'cancelled',
+                'result': 'SESSION=/x/s;RESULT=terminated;PHASE=report;',
+            },
             'cancelled',
             'accepted data kept, report incomplete (use Generate report)',
         ),
@@ -105,16 +110,28 @@ def test_schedule_arguments_are_typed_and_bounded():
             'gain backed off from 60 to 48 dB after headroom rejections',
         ),
         (
-            {'state': 'finished', 'exit': 1, 'result': 'SESSION=/x/f;RESULT=partial: features-on;GAIN_REQUESTED=60;GAIN_USED=20;'},
+            {
+                'state': 'finished',
+                'exit': 1,
+                'result': 'SESSION=/x/f;RESULT=partial: features-on;GAIN_REQUESTED=60;GAIN_USED=20;',
+            },
             'failed',
             'Incomplete (features-on failed); gain backed off from 60 to 20 dB',
         ),
         (
-            {'state': 'finished', 'exit': 2, 'result': 'SESSION=/x/expert-1;RESULT=expert_failed;REASON=incomplete measurement: partial_deadline;'},
+            {
+                'state': 'finished',
+                'exit': 2,
+                'result': 'SESSION=/x/expert-1;RESULT=expert_failed;REASON=incomplete measurement: partial_deadline;',
+            },
             'failed',
             'Workbench capture failed: incomplete measurement: partial_deadline (the time limit cut the last record; the records before it are kept',
         ),
-        ({'state': 'finished', 'exit': 0, 'result': 'SESSION=/x/expert-1;RESULT=expert_finished;'}, 'ok', 'Workbench job finished'),
+        (
+            {'state': 'finished', 'exit': 0, 'result': 'SESSION=/x/expert-1;RESULT=expert_finished;'},
+            'ok',
+            'Workbench job finished',
+        ),
         ({'state': 'expired', 'reason': 'started too late (90 s late, 60 s allowed)'}, 'expired', 'too late'),
         ({'state': 'interrupted', 'exit': None}, 'interrupted', 'Interrupted'),
         ({'state': 'rejected', 'reason': 'bad input'}, 'rejected', 'bad input'),
@@ -232,19 +249,27 @@ def test_an_older_workbench_failure_is_explained_from_its_own_log(tmp_path):
     # expert-20261130-191152: the runner result said only 'expert failed'; the reason was in the job's log
     folder = tmp_path / 'expert-20261130-191152-9880b0d7'
     folder.mkdir()
-    (folder / 'job.log').write_text('usage: soapy_power ...\n   [--receiver-profile RECEIVER_PROFILE]\n'
-                                    'soapy_power: error: Measurement failed: incomplete measurement: partial_deadline\n')
+    (folder / 'job.log').write_text(
+        'usage: soapy_power ...\n   [--receiver-profile RECEIVER_PROFILE]\n'
+        'soapy_power: error: Measurement failed: incomplete measurement: partial_deadline\n'
+    )
     (folder / 'job.json').write_text(json.dumps(dict(state='failed', exit=2)))
     (tmp_path / 'status').mkdir()
-    (tmp_path / 'status' / (folder.name + '.json')).write_text(json.dumps(dict(
-        id=folder.name, state='finished', exit=2, result='SESSION={};RESULT=expert_failed;'.format(folder))))
+    (tmp_path / 'status' / (folder.name + '.json')).write_text(
+        json.dumps(
+            dict(id=folder.name, state='finished', exit=2, result='SESSION={};RESULT=expert_failed;'.format(folder))
+        )
+    )
     job = gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()[0]
     assert job['outcome'] == 'failed' and job['session'] == folder.name
-    assert job['message'].startswith('Workbench capture failed: incomplete measurement: partial_deadline (the time limit')
+    assert job['message'].startswith(
+        'Workbench capture failed: incomplete measurement: partial_deadline (the time limit'
+    )
     from soapypower import gui_jobs
+
     assert gui_jobs.failure_reason(folder) == 'incomplete measurement: partial_deadline'
     (folder / 'job.log').write_text('x=1; y\nsoapy_power: error: Measurement failed: a=b; c\n')
-    assert gui_jobs.failure_reason(folder) == 'a:b, c'                     # cannot break the runner's result fields
+    assert gui_jobs.failure_reason(folder) == 'a:b, c'  # cannot break the runner's result fields
     assert gui_jobs.failure_reason(tmp_path / 'missing') is None
 
 
@@ -255,14 +280,61 @@ def test_dismissed_job_alerts_survive_a_reload():
     if node is None:
         pytest.skip('node is not installed')
     start = script.index('function loadDismissed()')
-    body = script[start:script.index('\n}\n', start) + 3]
+    body = script[start : script.index('\n}\n', start) + 3]
     probe = (
         'let store = {soapyDismissedJobs: JSON.stringify(["expert-1", 7, "scan-2"])};'
         'globalThis.localStorage = {getItem: k => store[k] ?? null};'
-        + body + 'console.log(JSON.stringify([...loadDismissed()]));'
+        + body
+        + 'console.log(JSON.stringify([...loadDismissed()]));'
         'globalThis.localStorage = {getItem: () => { throw new Error("blocked"); }};'
         'console.log(JSON.stringify([...loadDismissed()]));'
     )
     out = subprocess.run([node, '-e', probe], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split() == ['["expert-1","scan-2"]', '[]']
+
+
+def test_running_stop_is_shown_as_report_after_acknowledgement(tmp_path):
+    from soapypower.gui_service import file_lock
+
+    ident = 'scan-test'
+    folder = tmp_path / 'superscan-20261202-225755'
+    folder.mkdir()
+    taken = tmp_path / 'queue/taken'
+    taken.mkdir(parents=True)
+    request = plistlib.dumps(dict(mode='scan', superscan=1))
+    (taken / (ident + '-1.json')).write_bytes(request)
+    (folder / 'request.plist').write_bytes(request)
+    (tmp_path / 'active-session').write_text(str(folder), encoding='utf-8')
+    (tmp_path / 'runner.json').write_text(json.dumps(dict(pid=os.getpid(), request=ident)), encoding='utf-8')
+    (folder / 'captures.json').write_text(
+        json.dumps(dict(status='cancelled', supports_stop_request=True, current_attempt=None, credited_seconds=1739)),
+        encoding='utf-8',
+    )
+    (folder / 'stop-request.json').write_text('{}', encoding='utf-8')
+    statuses = tmp_path / 'status'
+    statuses.mkdir()
+    (statuses / (ident + '.json')).write_text(
+        json.dumps(dict(id=ident, state='running', pid=os.getpid())), encoding='utf-8'
+    )
+    c = gui.Control(ROOT, tmp_path, queue=lambda args: 'test')
+    with file_lock(folder / '.analysis.lock'):
+        job = c.jobs()[0]
+    assert job['outcome'] == 'reporting' and job['session'] == folder.name
+    assert job['stop_acknowledged'] and 'RX stopped' in job['message'] and 'partial report' in job['message']
+    assert json.loads((statuses / (ident + '.json')).read_text())['state'] == 'running'  # no invented completion
+    (folder / 'captures.json').write_text(
+        json.dumps(dict(status='running', supports_stop_request=True)), encoding='utf-8'
+    )
+    assert c.jobs()[0]['outcome'] == 'stopping'
+    (tmp_path / 'runner.json').write_text(json.dumps(dict(pid=os.getpid(), request='different-job')), encoding='utf-8')
+    assert c.jobs()[0]['session'] is None
+
+
+def test_phase_summaries_do_not_confuse_report_with_receiver_activity():
+    for phase in ('reporting', 'finalizing', 'stopping', 'paused'):
+        outcome, message = gui.job_summary(
+            dict(state='running', phase=phase, stop_acknowledged=True, credited_seconds=120)
+        )
+        assert outcome == phase
+    assert 'RX stopped' in gui.job_summary(dict(state='running', phase='reporting', stop_acknowledged=True))[1]

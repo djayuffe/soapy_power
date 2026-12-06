@@ -60,6 +60,8 @@ GEOQFH_FILES = frozenset(
     ]
 )
 LOG = logging.getLogger('soapypower.gui')
+VISUAL_VISIT_LIMIT = 50000
+VISUAL_DEPTH_LIMIT = 64
 ATLAS_FILES = ('atlas.json', 'atlas.html')  # session synthesis outputs, newest format first
 AUDITED = frozenset(
     '/api/' + x
@@ -444,11 +446,34 @@ def failure_hint(reason):
 
 def job_summary(job):
     """(outcome, message) for a runner status: ok | failed | running | cancelled | expired | interrupted | rejected."""
-    state = job.get('state')
+    state = job.get('state') if isinstance(job.get('state'), str) else 'invalid'
     fields = result_fields(job.get('result'))
     result = fields.get('RESULT', '')
     if state == 'running':
-        return 'running', 'Running'
+        phase = job.get('phase')
+        if phase == 'stopping':
+            return 'stopping', 'Stopping RX; preserving accepted records before report generation'
+        if phase in ('reporting', 'finalizing'):
+            kept = job.get('credited_seconds')
+            prefix = 'RX stopped; ' if job.get('stop_acknowledged') else 'RX closed; '
+            credit = ('{:.1f} min accepted; '.format(kept / 60)) if finite(kept) else ''
+            return phase, prefix + credit + (
+                'building partial report'
+                if phase == 'reporting' and job.get('stop_acknowledged')
+                else 'building report'
+                if phase == 'reporting'
+                else 'finalizing saved results'
+            )
+        if phase == 'paused':
+            return 'paused', 'RX paused; runner reservation retained'
+        return (
+            'running',
+            'Preparing receiver / calibration'
+            if phase == 'setup'
+            else 'Receiving'
+            if phase == 'acquiring'
+            else 'Running',
+        )
     if state != 'finished':
         default = {
             'rejected': 'Request rejected',
@@ -587,6 +612,9 @@ class Control:
         self.snapshot_lock = threading.Lock()
         self.snapshot_cache = (0, None)
         self.instance_id = uuid.uuid4().hex
+        from soapypower.gui_trace import TraceLog
+
+        self.traces = TraceLog()
         from soapypower.satellites import SatelliteService
 
         self.satellites = SatelliteService(self.repo, self.sessions)
@@ -618,7 +646,16 @@ class Control:
                     if first <= frame_time:
                         frame_time = (first + frame_time) / 2
         value = self.satellites.snapshot(
-            dict(session=name, lo_hz=low, hi_hz=high, seconds=seconds, frame_time=frame_time, norad=focus)
+            dict(
+                session=name,
+                lo_hz=low,
+                hi_hz=high,
+                seconds=seconds,
+                frame_time=frame_time,
+                norad=focus,
+                frame_lo_hz=1e6,
+                frame_hi_hz=10e9,
+            )
         )
         value['refresh'] = self.satellites.refresh_status()
         return value
@@ -734,6 +771,66 @@ class Control:
         p = folder / str(name)
         return p if p.resolve().parent == folder.resolve() else None
 
+    def report_revision(self, folder):
+        """Cheap publication identity: report replacement must invalidate an open viewer."""
+        stamps = []
+        names = ('.',) if folder.name.startswith('expert-') else ()
+        for name in names + (
+            'analysis',
+            'report',
+            'analysis/bundle-manifest.json',
+            'report/bundle-manifest.json',
+            'analysis/index.html',
+            'report/index.html',
+            'analysis/capture-summary.json',
+        ):
+            path = folder / name
+            try:
+                resolved = path.resolve()
+                if resolved.is_relative_to(folder.resolve()):
+                    stat = path.stat()
+                    stamps.append((name, str(resolved), stat.st_mtime_ns, stat.st_size))
+            except (OSError, RuntimeError):
+                continue
+        return hashlib.sha256(json.dumps(stamps).encode()).hexdigest()[:20]
+
+    def report_publication(self, name):
+        folder = self.session(name)
+        for directory in ('analysis', 'report'):
+            path = folder / directory / 'bundle-manifest.json'
+            try:
+                if not path.resolve().is_relative_to(folder.resolve()):
+                    continue
+                stat = path.stat()
+                signature = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+                key = 'publication:' + str(path)
+                with self.lock:
+                    cached = self.report_cache.get(key)
+                    if cached is None or cached[0] != signature:
+                        manifest = json_file(path, {}) or {}
+                        public = {
+                            key: manifest[key]
+                            for key in (
+                                'version',
+                                'status',
+                                'generation_id',
+                                'started_utc',
+                                'created_utc',
+                                'build_duration_s',
+                                'output_files',
+                                'output_bytes',
+                            )
+                            if key in manifest
+                        }
+                        cached = (signature, public)
+                        self.report_cache[key] = cached
+                        while len(self.report_cache) > 32:
+                            self.report_cache.popitem(last=False)
+                return dict(session=name, directory=directory, **cached[1])
+            except (OSError, RuntimeError):
+                continue
+        return dict(session=name, status='unavailable')
+
     def report_link(self, folder):
         for rel in (
             'analysis/index.html',
@@ -773,6 +870,7 @@ class Control:
                 attempts=len(job.get('attempts', [])),
                 recoveries=0,
                 report_url=self.report_link(folder),
+                report_revision=self.report_revision(folder),
                 rate_hz=None,
                 centers=None,
                 modified=folder.stat().st_mtime,
@@ -838,6 +936,7 @@ class Control:
             attempts=len(objects(capture.get('attempts'))),
             recoveries=sum(x.get('failure_class') == 'transport' for x in objects(capture.get('attempts'))),
             report_url=link,
+            report_revision=self.report_revision(folder),
             rate_hz=cfg.get('sample_rate_hz', report.get('sample_rate_hz')),
             centers=len(cfg.get('centers_hz') or []) if isinstance(cfg.get('centers_hz'), list) else 0 or None,
             modified=folder.stat().st_mtime,
@@ -1003,12 +1102,70 @@ class Control:
         jobs = [x for _, p in sorted(files, reverse=True)[:30] if isinstance((x := json_file(p)), dict)]
         for job in jobs if enrich else ():
             self.expert_reason(job)
+            self.job_phase(job)
             job['outcome'], job['message'] = job_summary(job)
             job['kind'] = self.request_kind_of(job.get('id'))
             session = result_fields(job.get('result')).get('SESSION', '')
-            name = session.replace('\\', '/').rsplit('/', 1)[-1]
-            job['session'] = name if NAME.fullmatch(name or '-') and (self.sessions / name).is_dir() else None
+            name = job.get('session') or session.replace('\\', '/').rsplit('/', 1)[-1]
+            job['session'] = (
+                name
+                if isinstance(name, str) and bool(name) and NAME.fullmatch(name) and (self.sessions / name).is_dir()
+                else None
+            )
         return jobs
+
+    def job_phase(self, job):
+        """Reconcile old runner records with durable capture state; never fake job completion."""
+        if job.get('state') != 'running' or not isinstance(job.get('id'), str) or not NAME.fullmatch(job['id']):
+            return
+        name = job.get('session')
+        if not name:
+            heartbeat = json_file(self.sessions / 'runner.json', {}) or {}
+            if heartbeat.get('request') != job.get('id') or heartbeat.get('pid') != job.get('pid'):
+                return
+            try:
+                hint = Path((self.sessions / 'active-session').read_text(encoding='utf-8').strip()).resolve()
+                folder = self.session(hint.name)
+                if folder.resolve() != hint:
+                    return
+                request = folder / 'request.plist'
+                if request.is_symlink() or request.stat().st_size > 16384:
+                    return
+                raw = request.read_bytes()
+                if not any(
+                    not p.is_symlink() and p.stat().st_size <= 16384 and p.read_bytes() == raw
+                    for p in (self.sessions / 'queue/taken').glob(str(job['id']) + '-*.json')
+                ):
+                    return
+                name = folder.name
+            except (OSError, ValueError):
+                return
+        try:
+            folder = self.session(name)
+        except ValueError:
+            return
+        manifest = json_file(folder / 'captures.json', {}) or {}
+        if manifest.get('supports_stop_request') is not True:
+            return
+        closed = manifest.get('status') in ('completed', 'cancelled', 'failed', 'interrupted') and not manifest.get(
+            'current_attempt'
+        )
+        requested = (folder / 'stop-request.json').exists()
+        job.update(
+            session=folder.name,
+            acquisition_closed=closed,
+            stop_acknowledged=closed and manifest.get('status') == 'cancelled',
+            credited_seconds=manifest.get('credited_seconds'),
+            requested_seconds=manifest.get('requested_seconds'),
+        )
+        if closed:
+            job['phase'] = 'reporting' if self.building(folder) else 'finalizing'
+        elif requested or job.get('stop') in ('cancelled', 'timeout'):
+            job['phase'] = 'stopping'
+        elif manifest.get('status') == 'paused':
+            job['phase'] = 'paused'
+        else:
+            job['phase'] = 'acquiring'
 
     def expert_reason(self, job):
         """Workbench failures recorded before REASON was written: take it from the job's own record or log."""
@@ -1515,49 +1672,150 @@ class Control:
             raise ValueError('Original supported scan settings are unavailable; configure a new scan')
         return self.enqueue(scan_arguments(payload))
 
-    def visuals(self, folder):
-        """Published assets of every mode, without serving raw captures or external links."""
+    def visuals(self, folder, limit=200):
+        """Published aliases only: hidden report generations are not duplicate gallery entries."""
         stamp = time.monotonic()
-        signature = tuple(str((folder / name).resolve()) for name in ('analysis', 'report'))
+        roots = [folder / name for name in ('analysis', 'report')]
+        if folder.name.startswith('expert-'):
+            roots = [folder]
+        signature = self.report_revision(folder)
+        key = (folder.name, limit)
         with self.lock:
-            cached = self.visual_cache.get(folder.name)
+            cached = self.visual_cache.get(key)
             if cached and cached[0] == signature and stamp - cached[1] < 10:
                 return cached[2]
+        allowed = {
+            '.html',
+            '.png',
+            '.pdf',
+            '.gif',
+            '.jpg',
+            '.jpeg',
+            '.webp',
+            '.svg',
+            '.csv',
+            '.json',
+            '.jsonl',
+            '.txt',
+            '.log',
+            '.npz',
+            '.npy',
+        }
         result = []
-        for name in ('analysis', 'report'):
-            root = folder / name
-            if not root.is_dir() or not root.resolve().is_relative_to(folder.resolve()):
-                continue
-            for path in root.rglob('*'):
-                if len(result) >= 200:
-                    break
-                if (
-                    path.is_file()
-                    and path.suffix.lower() in ('.png', '.pdf', '.html', '.gif', '.csv')
-                    and path.resolve().is_relative_to(root.resolve())
-                ):
-                    relative = path.relative_to(folder)
-                    result.append(
-                        dict(
-                            name=str(relative),
-                            url='/files/' + quote(folder.name) + '/' + quote(relative.as_posix(), safe='/'),
-                        )
-                    )
-        if folder.name.startswith('expert-'):
-            from soapypower.gui_jobs import job_detail
+        visited = [0]
+        truncated = [False]
 
-            for name in job_detail(self.sessions, folder.name).get('files', []):
-                if len(result) >= 200:
+        def walk(directory, root, ancestors):
+            if len(result) >= limit:
+                return
+            if visited[0] >= VISUAL_VISIT_LIMIT or len(ancestors) >= VISUAL_DEPTH_LIMIT:
+                truncated[0] = True
+                return
+            real = directory.resolve()
+            if real in ancestors or not real.is_relative_to(root.resolve()):
+                return
+            try:
+                from itertools import islice
+
+                remaining = VISUAL_VISIT_LIMIT - visited[0]
+                with os.scandir(directory) as scanner:
+                    entries = list(islice(scanner, remaining + 1))
+                if len(entries) > remaining:
+                    truncated[0] = True
+                    entries = entries[:remaining]
+                children = sorted((directory / entry.name for entry in entries), key=lambda p: p.name)
+            except OSError:
+                return
+            for path in children:
+                if len(result) >= limit:
                     break
-                if Path(name).suffix.lower() in ('.html', '.png', '.pdf', '.gif', '.csv', '.json', '.npz', '.npy'):
-                    result.append(dict(name=name, url='/artifacts/' + quote(folder.name) + '/' + quote(name, safe='/')))
-        result = sorted({row['url']: row for row in result}.values(), key=lambda x: x['name'])
+                if visited[0] >= VISUAL_VISIT_LIMIT:
+                    truncated[0] = True
+                    break
+                visited[0] += 1
+                if path.name.startswith('.') or path.name in ('__pycache__', 'node_modules'):
+                    continue
+                try:
+                    target = path.resolve()
+                    if not target.is_relative_to(root.resolve()):
+                        continue
+                    if path.is_dir():
+                        walk(path, root, ancestors | {real})
+                    elif path.is_file() and path.suffix.lower() in allowed:
+                        relative = path.relative_to(folder)
+                        prefix = '/artifacts/' if folder.name.startswith('expert-') else '/files/'
+                        result.append(
+                            dict(
+                                name=str(relative),
+                                size_bytes=target.stat().st_size,
+                                modified_ns=target.stat().st_mtime_ns,
+                                url=prefix + quote(folder.name) + '/' + quote(relative.as_posix(), safe='/'),
+                            )
+                        )
+                except (OSError, RuntimeError):
+                    continue
+
+        for root in roots:
+            if root.is_dir() and root.resolve().is_relative_to(folder.resolve()):
+                walk(root, root, set())
+        primary = {'index.html', 'atlas.html', 'full-analysis.pdf', 'report.pdf', 'synthesis.pdf'}
+        result = sorted(
+            {row['url']: row for row in result}.values(),
+            key=lambda x: (Path(x['name']).name not in primary, x['name'].count('/'), x['name']),
+        )
         with self.lock:
-            self.visual_cache[folder.name] = (signature, stamp, result)
-            self.visual_cache.move_to_end(folder.name)
+            self.visual_cache[key] = (signature, stamp, result, truncated[0])
+            self.visual_cache.move_to_end(key)
             while len(self.visual_cache) > 32:
                 self.visual_cache.popitem(last=False)
         return result
+
+    def visual_catalog(self, name, offset=0, limit=200, query='', kind='all'):
+        folder = self.session(name)
+        offset = number(offset, 0, 5000, 'Visual offset', True)
+        limit = number(limit, 1, 1000, 'Visual page size', True)
+        if not isinstance(query, str) or len(query) > 200 or kind not in ('all', 'image', 'pdf', 'html', 'data'):
+            raise ValueError('Invalid visual filter')
+        found = self.visuals(folder, limit=5001)
+        items = found[:5000]
+        with self.lock:
+            cached = self.visual_cache.get((folder.name, 5001))
+            traversal_limited = bool(cached and cached[3])
+
+        def category(item):
+            ext = Path(item['name']).suffix.lower()
+            return (
+                'image'
+                if ext in ('.png', '.gif', '.jpg', '.jpeg', '.webp', '.svg')
+                else 'pdf'
+                if ext == '.pdf'
+                else 'html'
+                if ext == '.html'
+                else 'data'
+            )
+
+        filtered = [
+            item
+            for item in items
+            if query.casefold() in item['name'].casefold() and (kind == 'all' or category(item) == kind)
+        ]
+        offset = min(offset, ((len(filtered) - 1) // limit) * limit) if filtered else 0
+        return dict(
+            session=folder.name,
+            revision=self.report_revision(folder),
+            items=filtered[offset : offset + limit],
+            total=len(filtered),
+            available=len(items),
+            offset=offset,
+            limit=limit,
+            truncated=len(found) > 5000 or traversal_limited,
+            truncation_reason='Catalog traversal or depth limit reached'
+            if traversal_limited
+            else 'Catalog file limit reached'
+            if len(found) > 5000
+            else None,
+            report_url=self.report_link(folder),
+        )
 
     def detail(self, name):
         folder = self.session(name)
@@ -1596,6 +1854,8 @@ class Control:
                 if type(index) is int and 0 <= index < len(power):
                     power[index] = None
             frequencies = []
+            peak_frequencies = []
+            masked_groups = []
             stride = max(1, math.ceil(len(power) / 600))
             values = []
             for i in range(0, len(power), stride):
@@ -1606,7 +1866,13 @@ class Control:
                 frequencies.append(
                     first + (i + (len(block) - 1) / 2) * step if finite(first) and finite(step) else None
                 )
-                values.append(max(valid) if len(valid) == len(block) and valid else None)
+                accepted = len(valid) == len(block) and bool(valid)
+                values.append(max(valid) if accepted else None)
+                masked_groups.append(not accepted)
+                peak_index = i + max(range(len(block)), key=lambda j: block[j]) if accepted else None
+                peak_frequencies.append(
+                    first + peak_index * step if peak_index is not None and finite(first) and finite(step) else None
+                )
             gains = mapping(ctx.get('gains'))
             lock = mapping(mapping(rf.get('telemetry')).get('rx:lo_locked'))  # a stale reading is shown as unknown
             live = dict(
@@ -1618,6 +1884,11 @@ class Control:
                 first_hz=row.get('first_bin_center_hz'),
                 step_hz=row.get('step_hz', 0) * stride if finite(row.get('step_hz')) else None,
                 frequencies_hz=frequencies,
+                peak_frequencies_hz=peak_frequencies,
+                preview_mask=masked_groups,
+                raw_step_hz=row.get('step_hz'),
+                preview_stride=stride,
+                source_file=path.name,
                 qualified=meta.get('measurement_status') == 'complete'
                 and meta.get('continuity') == 'verified'
                 and hr.get('accepted') is True
@@ -1658,12 +1929,14 @@ class Control:
             signature = (
                 live['rate_hz'],
                 live['bins'],
+                live['unit'],
                 json.dumps(stable_context, sort_keys=True),
                 row.get('step_hz'),
                 (row.get('first_bin_center_hz') - live['center_hz'])
                 if finite(row.get('first_bin_center_hz')) and finite(live['center_hz'])
                 else None,
             )
+            live['context_id'] = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()[:20]
             now = live['stop']
             with self.lock:
                 state = self.history.setdefault(name, dict(signature=signature, rows=[]))
@@ -1724,9 +1997,17 @@ class Server(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
+            trace_id = uuid.uuid4().hex
+            began = time.monotonic()
             try:
                 request.settimeout(0.2)
-                request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                request.sendall(
+                    (
+                        'HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nX-Trace-ID: '
+                        + trace_id
+                        + '\r\nConnection: close\r\n\r\n'
+                    ).encode('ascii')
+                )
                 request.shutdown(socket.SHUT_WR)
                 # Drain the unread request first: closing with pending input makes Windows reset the
                 # connection, which discards the 503 before the client has read it.
@@ -1735,6 +2016,14 @@ class Server(ThreadingHTTPServer):
                     pass
             except OSError:
                 pass
+            self.control.traces.record(
+                trace_id=trace_id,
+                operation_id=None,
+                method='OTHER',
+                path='server-capacity',
+                status=503,
+                elapsed_ms=1000 * (time.monotonic() - began),
+            )
             self.shutdown_request(request)
             return
         try:
@@ -1751,6 +2040,58 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        self.trace_id = uuid.uuid4().hex
+        self.trace_started = time.monotonic()
+        self.trace_status = None
+        self.trace_disconnected = False
+        self.trace_operation = None
+        self.trace_job = None
+        try:
+            super().handle_one_request()
+        except Exception:
+            LOG.exception('Unhandled GUI request; trace %s', self.trace_id)
+            if self.trace_status is None:
+                self.send(
+                    500,
+                    {
+                        'error': 'Unexpected server error; use the trace ID in Diagnostics.'
+                        if getattr(self, 'command', None) != 'POST'
+                        else 'Unexpected server error; outcome is unknown. Refresh job status before retrying; use the trace ID in Diagnostics.'
+                    },
+                )
+            else:
+                self.trace_disconnected = True
+            self.close_connection = True
+        finally:
+            if self.trace_status is not None:
+                event = self.server.control.traces.record(
+                    trace_id=self.trace_id,
+                    job_id=self.trace_job,
+                    operation_id=self.trace_operation,
+                    method=getattr(self, 'command', ''),
+                    path=getattr(self, 'path', ''),
+                    status=self.trace_status,
+                    elapsed_ms=1000 * (time.monotonic() - self.trace_started),
+                    disconnected=self.trace_disconnected,
+                )
+                if event and (event['status'] >= 400 or event['elapsed_ms'] >= 1000 or event['method'] == 'POST'):
+                    LOG.info('http_trace %s', json.dumps(event, sort_keys=True))
+
+    def parse_request(self):
+        from soapypower.gui_trace import valid_id
+
+        accepted = super().parse_request()
+        if accepted:
+            self.trace_id = valid_id(self.headers.get('X-Trace-ID')) or self.trace_id
+            self.trace_operation = valid_id(self.headers.get('X-Request-ID'))
+        return accepted
+
+    def send_response(self, code, message=None):
+        self.trace_status = code
+        super().send_response(code, message)
+        self.send_header('X-Trace-ID', self.trace_id)
+
     def setup(self):
         super().setup()
         self.connection.settimeout(8)
@@ -1762,6 +2103,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def send(self, code, body, kind='application/json; charset=utf-8', extra=None):
+        if isinstance(body, dict) and self.command == 'POST' and code < 400:
+            self.trace_job = body.get('job_id') or body.get('maintenance_id')
         if isinstance(body, (dict, list)):
             body = json.dumps(clean_json(body), allow_nan=False).encode()
         if isinstance(body, str):
@@ -1779,7 +2122,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, socket.timeout):
-                pass
+                self.trace_disconnected = True
 
     def send_file(self, path, kind, extra):
         with path.open('rb') as stream:
@@ -1826,7 +2169,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                     left -= len(chunk)
             except (BrokenPipeError, ConnectionResetError, socket.timeout):
-                pass
+                self.trace_disconnected = True
 
     def trusted(self):
         port = self.server.server_port
@@ -1847,7 +2190,7 @@ class Handler(BaseHTTPRequestHandler):
                     body,
                     'text/html; charset=utf-8',
                     {
-                        'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+                        'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'"
                     },
                 )
             elif url.path in (
@@ -1861,6 +2204,9 @@ class Handler(BaseHTTPRequestHandler):
                 '/atlas.js',
                 '/sessions.js',
                 '/console.js',
+                '/overview.js',
+                '/visuals.js',
+                '/diagnostics.js',
                 '/style.css',
             ):
                 p = ASSETS / url.path[1:]
@@ -1923,6 +2269,14 @@ class Handler(BaseHTTPRequestHandler):
                 from soapypower.gui_jobs import job_detail
 
                 self.send(200, job_detail(control.sessions, parse_qs(url.query).get('id', [''])[0]))
+            elif url.path == '/api/diagnostics':
+                query = parse_qs(url.query)
+                result = dict(
+                    instance_id=control.instance_id, **control.traces.snapshot(int(query.get('limit', ['50'])[0]))
+                )
+                if query.get('session'):
+                    result['report'] = control.report_publication(query['session'][0])
+                self.send(200, result)
             elif url.path == '/api/health':
                 self.send(
                     200,
@@ -1938,6 +2292,36 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_file(
                     path, 'application/zip', {'Content-Disposition': 'attachment; filename="session-' + ident + '.zip"'}
                 )
+            elif url.path == '/api/visual-page':
+                from soapypower.gui_visuals import pdf_page
+
+                query = parse_qs(url.query)
+                folder = control.session(query.get('id', [''])[0])
+                relative = query.get('path', [''])[0]
+                # Only published catalog entries may invoke the PDF parser.
+                if relative not in {row['name'] for row in control.visuals(folder, limit=5001)}:
+                    raise ValueError('Published PDF not found')
+                path = (folder / relative).resolve()
+                if not path.is_relative_to(folder.resolve()):
+                    raise ValueError('Published PDF not found')
+                data, pages = pdf_page(path, int(query.get('page', ['1'])[0]))
+                self.send(200, data, 'image/png', {'X-PDF-Pages': str(pages)})
+            elif url.path == '/api/visuals':
+                query = parse_qs(url.query)
+                name = query.get('id', [''])[0]
+                if query.get('refresh') == ['1']:
+                    with control.lock:
+                        control.visual_cache.pop((name, 5001), None)
+                self.send(
+                    200,
+                    control.visual_catalog(
+                        name,
+                        int(query.get('offset', ['0'])[0]),
+                        int(query.get('limit', ['200'])[0]),
+                        query.get('q', [''])[0],
+                        query.get('kind', ['all'])[0],
+                    ),
+                )
             elif url.path == '/api/atlas':
                 self.send(200, control.atlas(parse_qs(url.query).get('id', [''])[0]))
             elif url.path.startswith('/artifacts/'):
@@ -1951,6 +2335,10 @@ class Handler(BaseHTTPRequestHandler):
                         '.pdf',
                         '.png',
                         '.gif',
+                        '.jpg',
+                        '.jpeg',
+                        '.webp',
+                        '.svg',
                         '.json',
                         '.jsonl',
                         '.npz',
@@ -1980,7 +2368,24 @@ class Handler(BaseHTTPRequestHandler):
                     or parts[3] not in ('analysis', 'report')
                     or not (folder / parts[3]).resolve().is_relative_to(folder.resolve())
                     or not p.is_relative_to((folder / parts[3]).resolve())
-                    or p.suffix.lower() not in ('.html', '.pdf', '.png', '.gif', '.json', '.csv', '.txt')
+                    or p.suffix.lower()
+                    not in (
+                        '.html',
+                        '.pdf',
+                        '.png',
+                        '.gif',
+                        '.jpg',
+                        '.jpeg',
+                        '.webp',
+                        '.svg',
+                        '.json',
+                        '.csv',
+                        '.txt',
+                        '.jsonl',
+                        '.log',
+                        '.npz',
+                        '.npy',
+                    )
                     or not p.is_file()
                 ):
                     raise ValueError('Report file not found')
@@ -1989,7 +2394,11 @@ class Handler(BaseHTTPRequestHandler):
                     {
                         'Content-Security-Policy': "sandbox allow-scripts allow-downloads; default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'"
                     }
-                    if p.suffix == '.html'
+                    if p.suffix.lower() == '.html'
+                    else {
+                        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"
+                    }
+                    if p.suffix.lower() == '.svg'
                     else {}
                 )
                 self.send_file(p, kind, extra)
