@@ -48,6 +48,7 @@ import superscan_id as sid                       # noqa: E402  identification (S
 import doppler_post as dp                         # noqa: E402  Doppler post-analysis, az/el traces, extreme Doppler
 import deep_search as ds                          # noqa: E402  below the noise floor: integration, drift search, limits
 import sat_locate as satloc                       # noqa: E402  unknown downlinks: pass inversion and catalogue search
+from soapypower.report_layout import figure_text
 from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
 import matplotlib.pyplot as plt                   # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages   # noqa: E402
@@ -137,13 +138,17 @@ def default_bands(centers, dc, usable):
 
 
 # --------------------------------------------------------------------------------------------- residual
-def residual(P):
+def residual(P, step_hz=244.140625):
     """Per hop: floor = 30th-percentile filter (50 kHz) of the 20th time-percentile spectrum; each record levelled."""
+    if not np.isfinite(step_hz) or step_hz <= 0:
+        raise ValueError('Residual bin spacing must be positive')
+    floor_bins=max(1,int(round(50e3/step_hz))) | 1
+    smooth_bins=max(1,int(round(10e3/step_hz))) | 1
     nsw, nh, n = P.shape; R = np.empty_like(P); F = np.zeros((nh, n), np.float32)
     for h in range(nh):
         q = np.nanpercentile(P[:, h], 20, axis=0)
         q = np.where(np.isfinite(q), q, np.nanmedian(q))
-        F[h] = uniform_filter(percentile_filter(q, 30, size=205), 41)
+        F[h] = uniform_filter(percentile_filter(q, 30, size=floor_bins), smooth_bins)
         R[:, h] = P[:, h] - F[h]
     return R, F
 
@@ -167,7 +172,17 @@ def stitch(R, T0, T1, centers, step, band, dc, usable):
     return dict(f=f,fsrc=fsrc,hop=hop,col=col,B=B,T=T,hops=hops_used,T0=T0[:,hops_used],T1=T1[:,hops_used],step_hz=step)
 
 
-def smooth_f(B, nb=3):
+def smooth_f(B, nb=3, groups=None):
+    if groups is not None:
+        groups=np.asarray(groups)
+        if groups.shape != (B.shape[1],):
+            raise ValueError('Smoothing hop grid differs from spectrum')
+        result=np.full_like(B,np.nan)
+        cuts=np.r_[0,np.flatnonzero(groups[1:] != groups[:-1])+1,len(groups)]
+        for a,b in zip(cuts[:-1],cuts[1:]):
+            if groups[a] >= 0:
+                result[:,a:b]=smooth_f(B[:,a:b],nb)
+        return result
     fin = np.isfinite(B); L = np.where(fin, 10 ** (B / 10), 0.0)
     num = uniform_filter(L, (1, nb), mode='constant'); den = uniform_filter(fin.astype(float), (1, nb), mode='constant')
     return np.where(fin & (den > 0.5), 10 * np.log10(np.maximum(num, 1e-30) / np.maximum(den, 1e-30)), np.nan)
@@ -421,9 +436,11 @@ def line_origin(lines, Rr, centers, step, dc, usable):
             if not (dc <= abs(off) <= usable):
                 continue
             j = int(round(off / step)) + n // 2
-            seg = Rr[:, h, max(0, j - 30):j + 31].astype(float)
+            start=max(0,j-30)
+            seg = Rr[:, h, start:j + 31].astype(float)
             prof = 10 * np.log10(np.nanmean(10 ** (seg / 10), 0)); base = np.nanmedian(prof)
-            ex = float(np.nanmax(prof[27:34]) - base) if prof.size >= 34 else float('nan')
+            local=j-start
+            ex = float(np.nanmax(prof[max(0,local-3):local+4]) - base) if 0 <= local < prof.size else float('nan')
             seen.append(dict(lo_mhz=float(c / 1e6), offset_khz=float(off / 1e3), excess_db=ex))
         L['views'] = seen
         L['origin_confidence']='diagnostic_only'
@@ -452,13 +469,13 @@ def analyse(path, bands_cfg):
     P, T0, T1, centers, io, info = load(path)
     step = info['step_hz']; dc = bands_cfg.get('dc_exclude_hz', 1e5); usable = bands_cfg.get('usable_halfwidth_hz', 8.5e5)
     bands = bands_cfg.get('bands') or default_bands(centers, dc, usable)
-    Rr, F = residual(P); t_ref = float(np.nanmin(T0))
+    Rr, F = residual(P,step); t_ref = float(np.nanmin(T0))
     out = []
     for bd in bands:
         S = stitch(Rr, T0, T1, centers, step, bd, dc, usable)
         if not S['hops']:
             continue
-        S['D'] = smooth_f(S['B'], 3)
+        S['D'] = smooth_f(S['B'],3,groups=S['hop'])
         _, sig = mad(S['B']); dm, dsig = mad(S['D'])
         thr = max(dm + 5 * dsig, 0.8)
         trs = []
@@ -516,11 +533,13 @@ def band_figure(A, Bd, out, tag):
     fig = plt.figure(figsize=(24, 13.5), dpi=150)
     nd = sum(t['kind'] == 'doppler' for t in Bd['tracks'])
     fig.text(0.035, 0.965, name, fontsize=28, fontweight='bold', va='top')
-    fig.text(0.035, 0.925, f"{A['info']['sweeps']} sweeps · revisit {A['timing']['sweep_period_s']:.2f} s · start {A['start']} · native {A['info']['step_hz']:.0f} Hz bins · "
+    caption = figure_text(fig, 0.035, 0.925, f"{A['info']['sweeps']} sweeps · revisit {A['timing']['sweep_period_s']:.2f} s · start {A['start']} · native {A['info']['step_hz']:.0f} Hz bins · "
              f"residual (3-bin power average, no time smoothing so Doppler is not smeared), max per pixel\n"
              f"{len(Bd['lines'])} persistent lines · {nd} LEO-Doppler-like tracks · {len(Bd['events'])} intermittent emissions · {len(Bd['wideband'])} wideband transients · "
              "hops " + ', '.join(f"{A['centers'][h] / 1e6:.2f}" for h in S['hops']) + " MHz", fontsize=12.5, color='#8fa0bd', va='top', linespacing=1.5)
-    ax0 = fig.add_axes([0.05, 0.745, 0.895, 0.13])
+    caption_bottom = caption.get_window_extent(fig.canvas.get_renderer()).y0 / fig.bbox.height
+    mean_top = min(.875, caption_bottom - .015)
+    ax0 = fig.add_axes([0.05, 0.745, 0.895, max(.05, mean_top - .745)])
     ax0.plot(f, Bd['mres'], color=ah.C4, lw=.6); ax0.axhline(0, color='#8fa0bd', lw=.5)
     ax0.set_xlim(f[0], f[-1]); ax0.tick_params(labelbottom=False); ax0.set_ylabel('dB, run\nmean', fontsize=12)
     ax0.set_ylim(-0.4, max(2.0, np.nanpercentile(Bd['mres'], 99.99) + 0.6))
@@ -536,15 +555,16 @@ def band_figure(A, Bd, out, tag):
             ax.plot(s_curve(tt, tr['f0_hz'], tr['A_hz'], tr['tca_s'], tr['tau_s']) / 1e6, tt, '--', color=col, lw=1.1, alpha=.75)
         else:
             ax.plot(fx / 1e6, t, '-', color=col, lw=1.0, alpha=.6)
-        ax.annotate(f"{tr['f_median_hz'] / 1e6:.4f} {tr['kind']} {tr['shift_hz'] / 1e3:+.2f} kHz", (fx[0] / 1e6, t[0]), xytext=(6, -10), textcoords='offset points',
-                    fontsize=10.5, color=col, bbox=dict(fc='#070b14cc', ec='none', pad=1.5))
+        ax.annotate(f"{tr['f_median_hz'] / 1e6:.4f} {tr['kind']} {tr['shift_hz'] / 1e3:+.2f} kHz", (fx[0] / 1e6, t[0]), xytext=(-6 if fx[0] > f[0]*1e6 + .7*(f[-1]-f[0])*1e6 else 6, -10), textcoords='offset points',
+                    ha='right' if fx[0] > f[0]*1e6 + .7*(f[-1]-f[0])*1e6 else 'left', fontsize=10.5, color=col, bbox=dict(fc='#070b14cc', ec='none', pad=1.5))
     (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim(); pos = ax.get_position(); W, H = fig.get_size_inches() * 72
     mhz_pt, s_pt = (x1 - x0) / (pos.width * W), abs(y1 - y0) / (pos.height * H); placed = []
     for q, (lab, tt, ff, heard) in enumerate(sid.predicted_curves(A, Bd['band'])):
         ax.plot(ff / 1e6, tt, ls='-' if heard else ':', color=C_PRED, lw=1.0 if heard else 1.3, alpha=.9)
         if q >= 12 and not heard:                   # label the highest passes only (list on the passes page)
             continue
-        lab = lab[:26]; lx = ff[-1] / 1e6 + 3 * mhz_pt; w = (len(lab) * 5.6 + 4) * mhz_pt
+        lab = lab[:26]; w = (len(lab) * 5.6 + 4) * mhz_pt
+        lx = min(max(ff[-1] / 1e6 + 3 * mhz_pt, x0 + 2 * mhz_pt), x1 - w - 2 * mhz_pt)
         for row in range(5):                        # next free row below the curve's end, else no label
             ly = tt[-1] - row * 13 * s_pt
             if not any(abs(ly - py) < 12 * s_pt and lx < px1 and px0 < lx + w for px0, px1, py in placed):
@@ -552,11 +572,12 @@ def band_figure(A, Bd, out, tag):
         else:
             continue
         placed.append((lx, lx + w, ly))
-        ax.annotate(lab, (ff[-1] / 1e6, ly), xytext=(3, -2), textcoords='offset points', fontsize=9.5, color=C_PRED, va='top',
+        ax.annotate(lab, (ff[-1] / 1e6, ly), xytext=((lx - ff[-1] / 1e6) / mhz_pt, -2), textcoords='offset points', fontsize=9.5, color=C_PRED, va='top',
                     bbox=dict(fc='#070b14cc', ec='none', pad=1))
     for w in Bd['wideband']:
         ax.plot([w['f_lo_mhz'], w['f_hi_mhz']], [w['t_s'] + 3.5] * 2, color=C_EVENT, lw=1.6, alpha=.9)
-        ax.annotate(f"wideband {w['bins_over_3sigma_pct']:.0f}% bins >3σ", (w['f_hi_mhz'], w['t_s'] + 3.5), xytext=(4, 0), textcoords='offset points', va='center',
+        ax.annotate(f"wideband {w['bins_over_3sigma_pct']:.0f}% bins >3σ", (w['f_hi_mhz'], w['t_s'] + 3.5), xytext=(-4 if w['f_hi_mhz'] > x0 + .7*(x1-x0) else 4, 0), textcoords='offset points', va='center',
+                    ha='right' if w['f_hi_mhz'] > x0 + .7*(x1-x0) else 'left',
                     fontsize=10, color=C_EVENT, bbox=dict(fc='#070b14cc', ec='none', pad=1))
     for e in Bd['events']:
         if not e['on_track']:
@@ -564,8 +585,8 @@ def band_figure(A, Bd, out, tag):
     ax.set_xlabel('MHz', fontsize=14); ax.set_ylabel('seconds since start', fontsize=14); ax.tick_params(labelsize=12)
     ax.set_ylim(0, A['timing']['span_s'])
     cb = fig.colorbar(mm, cax=fig.add_axes([0.952, 0.075, 0.01, 0.655])); cb.set_label(f'dB above floor (3-bin average, σ {s0:.3f} dB)', fontsize=12)
-    fig.text(0.05, 0.01, f"cyan = LEO-Doppler-like track (dashed: S-curve fit) · red = drifting · green = intermittent / wideband · yellow = predicted Doppler of satellites above the horizon (solid: candidate match) · "
-             f"levels {A['info']['unit']}, uncalibrated · grey = not covered (DC exclusion ±{A['cfg'].get('dc_exclude_hz', 1e5) / 1e3:.0f} kHz handled by hop choice)", fontsize=11, color='#8fa0bd')
+    figure_text(fig, 0.05, 0.01, f"cyan = LEO-Doppler-like track (dashed: S-curve fit) · red = drifting · green = intermittent / wideband · yellow = predicted Doppler of satellites above the horizon (solid: candidate match) · "
+             f"levels {A['info']['unit']}, uncalibrated · grey = not covered (DC exclusion ±{A['cfg'].get('dc_exclude_hz', 1e5) / 1e3:.0f} kHz handled by hop choice)", fontsize=10, color='#8fa0bd', va='bottom')
     name_ = f'{tag}_waterfall_{slug(name)}.png'; fig.savefig(out / name_, dpi=150); return fig, name_
 
 
@@ -575,7 +596,7 @@ def doppler_figure(A, out, tag):
     trs = trs[:8]
     fig = plt.figure(figsize=(24, 13.5), dpi=130)
     fig.text(0.035, 0.965, 'Doppler and drift tracks', fontsize=28, fontweight='bold', va='top')
-    fig.text(0.035, 0.92, 'native-resolution residual around each track (244 Hz × one sweep) with the fitted model dashed; a LEO pass falls in frequency along an S-curve '
+    fig.text(0.035, 0.92, f"native-resolution residual around each track ({A['info']['step_hz']:.3g} Hz × one sweep) with the fitted model dashed; a LEO pass falls in frequency along an S-curve "
              'f0 − A·tanh((t − tca)/τ); bounds from v = 8 km/s and r ≥ 300 km for the carrier', fontsize=12.5, color='#8fa0bd', va='top')
     if not trs:
         fig.text(0.5, 0.5, 'No drifting or Doppler-like track in this run.\nEvery linked track kept its frequency within 2.5 bins.', ha='center', va='center', fontsize=22, color='#8fa0bd')
@@ -1017,7 +1038,7 @@ def main():
     # Acquisition evidence and generated reports must have separate destinations.
     if src.resolve().is_relative_to(dest.resolve()):
         raise ValueError('report destination contains raw input; choose a separate analysis directory')
-    inputs = [src] + list(Path(__file__).parent.glob('*.py')) + [Path(__file__).resolve().parents[1] / 'soapypower' / 'bandplan.py']
+    inputs = [src] + list(Path(__file__).parent.glob('*.py')) + [Path(__file__).resolve().parents[1] / 'soapypower' / 'bandplan.py', Path(__file__).resolve().parents[1] / 'soapypower' / 'report_layout.py']
     for name in ('bands.json','gaincal.json','gaincal.png','reference'):
         if (src.parent/name).exists(): inputs.append(src.parent/name)
     if (src.parent.parent/'catalog'/'catalog.json').exists(): inputs.append(src.parent.parent/'catalog'/'catalog.json')   # the locator's live catalogue

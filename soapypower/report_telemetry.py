@@ -100,7 +100,8 @@ def generate(paths, output, max_points=1024):
                 ax.grid(alpha=.2)
             for ax in list(axs.flat)[len(varying[page:page+6]):]:
                 ax.set_visible(False)
-            fig.suptitle('Recorded telemetry · all-record inventory, bounded display samples')
+            fig.suptitle('Recorded telemetry · all-record inventory, bounded display samples', y=.985, va='top')
+            fig.get_layout_engine().set(rect=(0, 0, 1, .95))
             filename=f'telemetry-{page//6+1:02d}.png'
             fig.savefig(output/filename, dpi=180)
             fig.savefig((output/filename).with_suffix('.pdf'))

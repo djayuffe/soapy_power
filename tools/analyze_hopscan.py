@@ -160,8 +160,9 @@ def analyse(path, out, tag):
 
 def page(pdf, title, sub=None):
     fig = plt.figure(figsize=(16, 9), dpi=110)
-    fig.text(0.04, 0.955, title, fontsize=20, fontweight='bold', va='top')
-    if sub: fig.text(0.04, 0.915, sub, fontsize=11, color='#8fa0bd', va='top')
+    from soapypower.report_layout import figure_text
+    figure_text(fig, 0.04, 0.955, title, wrap=False, fontsize=20, fontweight='bold', va='top')
+    if sub: figure_text(fig, 0.04, 0.915, sub, fontsize=11, color='#8fa0bd', va='top')
     return fig
 
 

@@ -380,7 +380,14 @@ class DopplerPostReportTests(unittest.TestCase):
         k = next(k for k in X['candidates'] if k['norad'] == 99001)
         self.assertAlmostEqual(k['dt_best'], F['time_offset']['dt_s'], delta=0.05)
         self.assertAlmostEqual(k['drift'], F['drift_hz_s'], delta=0.01)
-        self.assertNotIn('qth', html.lower()); self.assertNotIn('"lat', html)       # sky track only, no observer position
+        # Check exported field names, not random substrings in encoded spectral data.
+        def keys(value):
+            if isinstance(value, dict):
+                return set(value).union(*(keys(v) for v in value.values()))
+            if isinstance(value, list):
+                return set().union(*(keys(v) for v in value))
+            return set()
+        self.assertFalse(keys(X) & {'qth', 'latitude', 'longitude', 'lat', 'lon', 'lat_deg', 'lon_deg', 'alt_m'})
         trace = list(csv.DictReader((out / 't_doppler_trace.csv').open()))
         self.assertEqual(len([r for r in trace if r['source'] == 'detected']), F['points'])
         self.assertLess(np.median([abs(float(r['residual_hz'])) for r in trace]), 60)

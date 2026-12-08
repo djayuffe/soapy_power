@@ -454,7 +454,7 @@ def analyse_candidate(A, item):
         threshold_db=_f(thr, 3),
         sigma=EXT_SIGMA,
         rms_hz=_f(np.sqrt(np.mean((fe - model(te)) ** 2)), 1) if len(te) else None,
-        tca_distance_s=_f(np.min(np.abs(te - fp['tca']['t'])), 1) if len(te) else None,
+        tca_distance_s=_f(np.min(np.abs(te - (fp['tca']['t']-dt_used))), 1) if len(te) else None,
     )
     out['extremes'] = _candidate_extremes(A, fp, f_ref, offset, out, period)
     lvr = None
@@ -472,7 +472,7 @@ def analyse_candidate(A, item):
         drift=drift,
         dt=dt_used,
         dt_best=dt_fit['dt_s'] if dt_fit else 0.0,
-        free=3 if dt_fit else (2 if len(t) >= 4 and np.ptp(t) > 0 else 1),
+        free=3 if dt_fit and dt_fit['constrained'] else (2 if len(t) >= 4 and np.ptp(t) > 0 else 1),
     )
     return out, fp
 

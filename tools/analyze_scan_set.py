@@ -548,6 +548,7 @@ def cover_pdf(report, output):
         for pg in PdfReader(path).pages:
             w.add_page(pg)
         w.add_outline_item(title=label, page_number=start)
+    w.add_metadata({'/Title': 'Complete SDR analysis - ' + ' + '.join(s['session'] for s in report.get('supervision',[])), '/Creator': 'soapy_power', '/Subject': 'All-record spectral analysis, telemetry, satellite geometry and retained-IQ diagnostics; relative uncalibrated measurements'})
     w.write(output / 'full-analysis.pdf')
 
 
@@ -608,7 +609,7 @@ def synthesis_section(S, stage):
 
 
 def generate(output, sessions, *, render_pdf=True):
-    inputs = list(HERE.glob('*.py'))
+    inputs = list(HERE.glob('*.py')) + [HERE.parent / 'soapypower' / name for name in ('report_layout.py', 'report_telemetry.py')]
     paths = []
     supervision = []
     for session in sessions:

@@ -212,6 +212,8 @@ def collect(stage, parts):
                     name=q['name'],
                     max_el=q.get('max_el'),
                     t_max=t0 + (q.get('t_max_el_s') or 0),
+                    t_rise=t0 + q['t_rise_s'] if q.get('t_rise_s') is not None else None,
+                    t_set=t0 + q['t_set_s'] if q.get('t_set_s') is not None else None,
                     heard=bool(q.get('heard')),
                     age_days=q.get('tle_age_days_at_scan_midpoint'),
                     f_mhz=[
@@ -351,7 +353,7 @@ def _profile(x, h, edges):
 
 
 def sky_detection(D):
-    """Every in-scan sample above the horizon of a satellite heard at least once (its transmitter was on): was it found
+    """Every in-scan sample above the horizon of a satellite heard at least once (activity at other times is unknown): was it found
     by the sweep that passed within half a sweep period? 'detected' = above the detection threshold; 'weak' adds the
     per-sweep peaks along the fitted Doppler curve (lower threshold, only where a curve was fitted)."""
     strong, weak = {}, {}
@@ -416,7 +418,8 @@ def _pass_fit(P):
         m = (x >= lo) & (x < lo + 10)
         p, a, b = wilson(int(y[m].sum()), int(m.sum()))
         bins.append(dict(el_lo=lo, n=int(m.sum()), k=int(y[m].sum()), p=p, lo=a, hi=b))
-    r = dict(passes=len(P), heard=int(y.sum()), bins=bins)
+    r = dict(passes=len(P), heard=int(y.sum()), bins=bins,
+             scope='sampled mask-visible windows; peak elevation within recorded interval; group by first listed live downlink')
     fit = logistic(x, y)
     if fit:
         a, b, cov = fit
@@ -426,21 +429,64 @@ def _pass_fit(P):
     return r
 
 
+def visibility_windows(D):
+    """Merge continuous sampled visibility across adjacent capture boundaries.
+
+    Peak times of a truncated pass need not land in the same rounding bucket.
+    Gaps over 30 s remain separate observed windows: visibility during the gap
+    is unknown. A sampled mask-visible window is not a full AOS-to-LOS orbit pass.
+    """
+    parts = {p['n']: p for p in D['parts']}
+    result, legacy = [], {}
+    rows = sorted(D['passes'], key=lambda q: (q['norad'], _f(q.get('t_rise'), q['t_max'])))
+    for q in rows:
+        if q['max_el'] is None or not q['f_mhz']:
+            continue
+        start, stop = q.get('t_rise'), q.get('t_set')
+        if start is None or stop is None or not np.isfinite([start, stop]).all() or stop < start:
+            # Older external summaries may have no visibility intervals. Preserve
+            # their historical grouping, explicitly without implying exact deduplication.
+            key = (q['norad'], round(q['t_max']/120))
+            previous = legacy.get(key)
+            if previous is None:
+                previous = dict(q, interval_basis='legacy peak-time grouping')
+                legacy[key] = previous
+            else:
+                previous['heard'] = previous['heard'] or q['heard']
+                if q['max_el'] > previous['max_el']:
+                    previous.update(max_el=q['max_el'], t_max=q['t_max'])
+            continue
+        current = dict(q, parts=[q['part']], interval_basis='sampled visibility')
+        old = result[-1] if result and result[-1]['norad'] == q['norad'] else None
+        merge = False
+        if old is not None:
+            prev = parts.get(old['parts'][-1]); new = parts.get(q['part'])
+            merge = start <= old['t_set']
+            if not merge and prev and new and new['n'] == prev['n']+1:
+                gap = max(0., new['t0']-prev['t1'])
+                merge = (gap <= 30 and old['t_set'] >= prev['t1']-10
+                         and start <= new['t0']+10 and start-old['t_set'] <= gap+20)
+        if merge:
+            old['t_set'] = max(old['t_set'], stop)
+            old['heard'] = old['heard'] or q['heard']
+            old['f_mhz'] = sorted(set(old['f_mhz']) | set(q['f_mhz']))
+            old['parts'].append(q['part'])
+            if q['max_el'] > old['max_el']:
+                old.update(max_el=q['max_el'], t_max=q['t_max'])
+        else:
+            result.append(current)
+    return result + list(legacy.values())
+
+
 def pass_detection(D):
     """Per predicted pass with a listed live downlink: heard against maximum elevation, per band group; once for every
     such pass ('all': many listed transmitters are silent or too weak) and once for satellites heard in this run
-    ('active': their transmitter was on, so a miss is the receive chain's)."""
-    seen = {}
-    for q in D['passes']:
-        if q['max_el'] is None or not q['f_mhz']:
-            continue
-        key = (q['norad'], round(q['t_max'] / 120))  # one pass split over two partitions counts once
-        old = seen.get(key)
-        seen[key] = dict(q, heard=q['heard'] or (old or {}).get('heard', False))
+    ('active': heard at some point in the run; transmitter activity at each missed pass remains unknown)."""
+    seen = visibility_windows(D)
     active = {p['norad'] for p in _trusted(D) if p['source'] == 'detected'}
     out = {}
     for g in ('VHF', 'UHF', 'L/S'):
-        P = [q for q in seen.values() if band_group(q['f_mhz'][0] * 1e6) == g]
+        P = [q for q in seen if band_group(q['f_mhz'][0] * 1e6) == g]
         if not P:
             continue
         out[g] = dict(all=_pass_fit(P))
@@ -454,8 +500,10 @@ def snr_db(level_db):
     """Level over the floor (signal + noise over noise, dB) to SNR in the detection bin: 10·log10(10^(L/10) − 1).
     The level saturates towards 0 dB for weak signals, so range trends must be read in SNR, not in level."""
     L = np.asarray(level_db, float)
-    with np.errstate(invalid='ignore', divide='ignore'):
-        return np.where(L > 0.02, 10 * np.log10(np.maximum(10 ** (L / 10) - 1, 1e-6)), np.nan)
+    # log(exp(x)-1) = x + log(1-exp(-x)): stable for both tiny
+    # positive excess and large levels, without overflow or a clipping floor.
+    with np.errstate(invalid='ignore', divide='ignore', over='ignore'):
+        return np.where(np.isfinite(L) & (L > 0), L + 10 / np.log(10) * np.log(-np.expm1(-L * np.log(10) / 10)), np.nan)
 
 
 def link_budget(D):
@@ -487,7 +535,9 @@ def link_budget(D):
         if m.sum() >= 4 and np.ptp(x[m]) >= 0.15:
             xs.append(x[m] - x[m].mean())
             ys.append(y[m] - y[m].mean())
-    out = dict(points=len(P), satellites=int(len(np.unique(norad))))
+    out = dict(points=len(P), satellites=int(len(np.unique(norad))),
+               snr_basis='proxy from level over estimated residual floor, not independently measured noise',
+               interpretation='range-adjusted received-bin strength; not calibrated antenna gain or satellite EIRP')
     if xs:
         xd, yd = np.concatenate(xs), np.concatenate(ys)
         b = float(xd @ yd / (xd @ xd))
@@ -991,8 +1041,8 @@ def sky_page(D, R, pdf, out):
     fig = ah.page(
         pdf,
         'Where in the sky are satellites heard?',
-        'satellites detected at least once in the run (their transmitter was on): fraction of their in-scan sweeps above the horizon that found them '
-        '(bursty transmitters cap this below 1)\nper pass: heard against maximum elevation with a logistic fit · Wilson 95 % intervals throughout · '
+        'satellites detected at least once (transmission at missed times is unknown): fraction of their in-scan sweeps above the horizon that found them '
+        '(bursty transmitters cap this below 1)\nper sampled visibility span: heard vs recorded peak elevation; first live-downlink band · conditional logistic / Wilson 95 % intervals · '
         'not heard is not proof of silence',
     )
     if not S.get('samples'):
@@ -1077,7 +1127,7 @@ def sky_page(D, R, pdf, out):
         r = G['all']
         if 'b' in r:
             ax.plot(xx, 1 / (1 + np.exp(-(r['a'] + r['b'] * xx))), color=col, lw=1.0, ls=':', alpha=0.8)
-        lines.append((f"{g}, every listed live downlink: {r['heard']} of {r['passes']} passes", col, 0.75))
+        lines.append((f"{g}, every listed live downlink: {r['heard']} of {r['passes']} spans", col, 0.75))
         r = G.get('active')
         if r:
             bins = [x for x in r['bins'] if x['n'] > 0]
@@ -1093,13 +1143,13 @@ def sky_page(D, R, pdf, out):
             if 'b' in r:
                 ax.plot(xx, 1 / (1 + np.exp(-(r['a'] + r['b'] * xx))), color=col, lw=1.6)
             el50 = f", 50 % at {r['el50_deg']:.0f}°" if r.get('el50_deg') is not None else ''
-            lines.append((f"{g}, satellites heard in the run: {r['heard']} of {r['passes']} passes{el50}", col, 1.0))
+            lines.append((f"{g}, satellites heard in the run: {r['heard']} of {r['passes']} spans{el50}", col, 1.0))
     ax.set_xlim(0, 90)
     ax.set_ylim(0, 1.02)
-    ax.set_xlabel('maximum elevation of the pass (°)', fontsize=8.5)
+    ax.set_xlabel('recorded peak elevation (°)', fontsize=8.5)
     ax.set_ylabel('passes heard (95 % Wilson)', fontsize=8.5)
     ax.tick_params(labelsize=7.5)
-    ax.set_title('Per pass, by band', fontsize=9.5, loc='left')
+    ax.set_title('Recorded visibility spans, by band', fontsize=9.5, loc='left')
     fig.text(
         0.72,
         0.165,
@@ -1128,10 +1178,10 @@ def link_page(D, R, pdf, out):
     )
     fig = ah.page(
         pdf,
-        'Link budget and receive pattern from satellite signals',
-        f"SNR in the detection bin (from the level over the band floor) against slant range, one offset per satellite: free space predicts −20 dB per decade, "
+        'Relative link strength and sky residuals from satellite candidates',
+        f"Bin SNR proxy (estimated residual-floor assumption) against slant range, one offset per satellite: free space predicts −20 dB per decade, "
         f"{slope}\nthe fit runs shallow when weak far points go undetected or the antenna favours low elevation (range and elevation move together on a pass) · "
-        'with free space fixed, the rest is the receive pattern up to a constant',
+        'range-adjusted residual also includes noise, transmitter activity and propagation; not calibrated antenna gain',
     )
     if '_x' not in L:
         fig.text(
@@ -1169,7 +1219,7 @@ def link_page(D, R, pdf, out):
         ax.set_xticks(ticks, [str(t) for t in ticks])
         ax.xaxis.set_minor_formatter(plt.NullFormatter())
         ax.set_xlabel('slant range (km)', fontsize=8.5)
-        ax.set_ylabel('SNR in the detection bin, aligned per satellite (dB)', fontsize=8.5)
+        ax.set_ylabel('Bin SNR proxy, aligned per satellite (dB)', fontsize=8.5)
         ax.legend(fontsize=7.5, framealpha=0.3)
         ax.tick_params(labelsize=7.5)
         ax.set_title(
@@ -1191,8 +1241,8 @@ def link_page(D, R, pdf, out):
         ax.axhline(0, color='#ffffff44', lw=0.7)
         ax.set_xlim(0, 90)
         ax.set_xlabel('elevation (°)', fontsize=8.5)
-        ax.set_ylabel('receive pattern (dB, relative)', fontsize=8.5)
-        ax.set_title('Receive pattern against elevation (median per 10°)', fontsize=9.5, loc='left')
+        ax.set_ylabel('relative sky residual (dB)', fontsize=8.5)
+        ax.set_title('Relative residual against elevation (median per 10°)', fontsize=9.5, loc='left')
         ax.tick_params(labelsize=7.5)
         # relative EIRP
         ax = fig.add_axes([0.42, 0.12, 0.25, 0.32])
@@ -1206,7 +1256,7 @@ def link_page(D, R, pdf, out):
         ax.tick_params(labelsize=7)
         ax.set_title('How loud each satellite is (detections; 4 or more)', fontsize=9.5, loc='left')
         # sky map of the receive pattern
-        ax = _polar(fig, [0.71, 0.14, 0.26, 0.62], 'Receive pattern on the sky (dB)')
+        ax = _polar(fig, [0.71, 0.14, 0.26, 0.62], 'Relative sky residual (dB)')
         G = L['G']
         lim = max(3.0, float(np.nanmax(np.abs(G))) if np.isfinite(G).any() else 3.0)
         m = ax.pcolormesh(
