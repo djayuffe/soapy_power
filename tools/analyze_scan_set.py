@@ -102,6 +102,7 @@ def telemetry(source, writer):
     fixed = None
     previous = None
     credit = dwell = excluded = 0.0
+    sample_spans = []
     spectral_bins = masked = 0
     with source.open('rb') as f:
         for i, line in enumerate(f):
@@ -141,6 +142,8 @@ def telemetry(source, writer):
                 excluded += gap
             credit += b - a
             dwell += b - a
+            from soapypower.doppler_evidence import sample_duration
+            sample_spans.append(sample_duration(r))
             previous = b
             counts['headroom_pass'] += hr.get('accepted') is True
             counts['rf_validity_pass'] += validity.get('passed') is True
@@ -186,7 +189,10 @@ def telemetry(source, writer):
         masked_or_estimated_bins=masked,
         record_span_s=records[-1]['stop_unix'] - records[0]['start_unix'],
         credited_scan_s=credit,
-        rf_dwell_s=dwell,
+        rf_dwell_s=dwell,  # compatibility alias; basis is explicit below
+        record_interval_sum_s=dwell,
+        rf_dwell_basis='deprecated alias of stored host/read intervals; not RF integration',
+        rf_sample_duration_s=sum(sample_spans) if all(x is not None for x in sample_spans) else None,
         excluded_gap_s=excluded,
         first_unix=records[0]['start_unix'],
         last_unix=records[-1]['stop_unix'],
@@ -446,7 +452,7 @@ def evidence_findings(supervision, rejected):
     return stops + [
         f'Observed source evidence: {len(supervision)} supervisor manifests, {len(attempts)} attempts, {transport} transport-failure attempts in those manifests; {len(rejected)} retained evidence acquisitions ({retained_transport} transport, {headroom} headroom). Original reasons and sample qualification are retained in the evidence appendix. A timeout alone does not establish host sleep, physical disconnect or bandwidth overload.',
         'Recovery policy: scan-scoped sleep prevention, bounded retries for recognized transport failures, a file-growth watchdog and bounded gain backoff only after hash-verified headroom evidence. Automatic gain selection supports a 12 dB pilot reserve; a manually selected gain does not imply this calibration was performed.',
-        'Duration accounting: setup, inter-attempt downtime and within-attempt gaps above five seconds do not consume the scan budget. Qualified sequential scan span includes normal retune gaps; summed RF dwell is reported separately.',
+        'Duration accounting: setup, inter-attempt downtime and within-attempt gaps above five seconds do not consume the scan budget. Qualified sequential scan span includes normal retune gaps; summed stored record intervals are reported separately.',
     ]
 
 
@@ -466,12 +472,12 @@ def cover_pdf(report, output):
 
     para('Complete partitioned SDR scan analysis', 'Title')
     para(
-        f"{report['records']:,} accepted records; {report['spectral_bins']:,} recorded spectral bins processed by the native-resolution analyses. {report['credited_scan_s'] / 60:.3f} minutes of credited sequential scan time, {report['rf_dwell_s'] / 60:.3f} minutes summed RF dwell."
+        f"{report['records']:,} accepted records; {report['spectral_bins']:,} recorded spectral bins processed by the native-resolution analyses. {report['credited_scan_s'] / 60:.3f} minutes of credited sequential scan time, {report['rf_dwell_s'] / 60:.3f} minutes summed stored record intervals."
     )
     para(
         'Gain and sample-rate contexts remain separate. This is accumulated coverage with interruptions, not one continuous coherent observation. Levels are relative; no absolute RF calibration or decoded identity is claimed.'
     )
-    table = [['Part', 'Records', 'Rate MS/s', 'Gain dB', 'Scan span s', 'RF dwell s']]
+    table = [['Part', 'Records', 'Rate MS/s', 'Gain dB', 'Scan span s', 'Record intervals s']]
     for n, p in enumerate(report['parts']):
         table.append(
             [
@@ -513,7 +519,7 @@ def cover_pdf(report, output):
         ids = s.get('identification', {}).get('ids', [])
         for item in ids:
             para(
-                f"Candidate: {item.get('name')} at {item.get('f_mhz')} MHz; {item.get('confidence')}; decoded identity = false."
+                f"Candidate: {item.get('name')} at {item.get('f_mhz')} MHz; historical label {item.get('confidence')} (uncalibrated); decoded identity = false."
             )
     for text in report['limits']:
         para(text)
@@ -550,6 +556,8 @@ def cover_pdf(report, output):
         w.add_outline_item(title=label, page_number=start)
     w.add_metadata({'/Title': 'Complete SDR analysis - ' + ' + '.join(s['session'] for s in report.get('supervision',[])), '/Creator': 'soapy_power', '/Subject': 'All-record spectral analysis, telemetry, satellite geometry and retained-IQ diagnostics; relative uncalibrated measurements'})
     w.write(output / 'full-analysis.pdf')
+    from soapypower.report_navigation import finish_pdf
+    report['pdf_navigation'] = finish_pdf(output / 'full-analysis.pdf', contents=True)
 
 
 SYNTHESIS_CAPTIONS = {
@@ -609,7 +617,7 @@ def synthesis_section(S, stage):
 
 
 def generate(output, sessions, *, render_pdf=True):
-    inputs = list(HERE.glob('*.py')) + [HERE.parent / 'soapypower' / name for name in ('report_layout.py', 'report_telemetry.py')]
+    inputs = list(HERE.glob('*.py')) + [HERE.parent / 'soapypower' / name for name in ('report_layout.py', 'report_telemetry.py', 'doppler_evidence.py', 'report_navigation.py')]
     paths = []
     supervision = []
     for session in sessions:
@@ -689,6 +697,9 @@ def generate(output, sessions, *, render_pdf=True):
             spectral_bins=sum(p['spectral_bins'] for p in parts),
             credited_scan_s=sum(p['credited_scan_s'] for p in parts),
             rf_dwell_s=sum(p['rf_dwell_s'] for p in parts),
+            record_interval_sum_s=sum(p['record_interval_sum_s'] for p in parts),
+            rf_dwell_basis='deprecated alias of stored host/read intervals; not RF integration',
+            rf_sample_duration_s=sum(p['rf_sample_duration_s'] for p in parts) if all(p['rf_sample_duration_s'] is not None for p in parts) else None,
             parts=parts,
             feature_telemetry=dict(
                 records=feature_inventory['records'],
@@ -727,6 +738,7 @@ def generate(output, sessions, *, render_pdf=True):
         (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
         if render_pdf:
             cover_pdf(report, stage)
+            (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
         esc = html.escape
         sections = ''
         for n, p in enumerate(parts):
@@ -757,10 +769,10 @@ def generate(output, sessions, *, render_pdf=True):
                     f'{(L.get("catalogue") or {}).get("objects", 0):,} orbits, {esc(L.get("basis", ""))}. '
                     f'<a href="{folder}/superscan_locator.csv">Locator CSV</a></p>'
                 )
-            sections += f'<section><h2>Part {n + 1}: {p["sample_rate_hz"] / 1e6:g} MS/s / {esc(str(p["gain"]))}</h2><p>{p["records"]:,} records; {p["credited_scan_s"]:.2f} s credited scan time; {p["rf_dwell_s"]:.2f} s summed dwell. SHA-256 <code>{p["sha256"]}</code></p><p><a href="{folder}/superscan_analysis.pdf">Full partition PDF</a> · <a href="{folder}/superscan_summary.json">Complete signal/pass inventory</a> · <a href="{folder}/superscan_tracks.csv">Tracks CSV</a> · <a href="{folder}/superscan_lines.csv">Lines CSV</a> · <a href="{folder}/superscan_events.csv">Events CSV</a> · <a href="{folder}/superscan_plan.csv">Plan and coverage CSV</a> · <a href="{folder}/superscan_doppler_trace.csv">Doppler trace CSV</a> · <a href="{folder}/superscan_pass_azel.csv">Pass az/el CSV</a> · <a href="{folder}/superscan_doppler_extremes.csv">Doppler extremes CSV</a> · <a href="{folder}/superscan_subnoise.csv">Below-noise-floor CSV</a></p><img loading="lazy" src="{folder}/superscan_p1_summary.png"><img loading="lazy" src="{folder}/superscan_p2_plan.png" alt="Plan and coverage">{post_imgs}<details><summary>Native-resolution interactive waterfalls</summary><ul>{links}</ul></details></section>'
+            sections += f'<section><h2>Part {n + 1}: {p["sample_rate_hz"] / 1e6:g} MS/s / {esc(str(p["gain"]))}</h2><p>{p["records"]:,} records; {p["credited_scan_s"]:.2f} s credited scan time; {p["rf_dwell_s"]:.2f} s summed stored record intervals. SHA-256 <code>{p["sha256"]}</code></p><p><a href="{folder}/superscan_analysis.pdf">Full partition PDF</a> · <a href="{folder}/superscan_summary.json">Complete signal/pass inventory</a> · <a href="{folder}/superscan_tracks.csv">Tracks CSV</a> · <a href="{folder}/superscan_lines.csv">Lines CSV</a> · <a href="{folder}/superscan_events.csv">Events CSV</a> · <a href="{folder}/superscan_plan.csv">Plan and coverage CSV</a> · <a href="{folder}/superscan_doppler_trace.csv">Doppler trace CSV</a> · <a href="{folder}/superscan_doppler_candidates.csv">Candidate evidence CSV</a> · <a href="{folder}/superscan_doppler_controls.csv">Eligible time-shift controls CSV</a> · <a href="{folder}/superscan_pass_azel.csv">Pass az/el CSV</a> · <a href="{folder}/superscan_doppler_extremes.csv">Doppler extremes CSV</a> · <a href="{folder}/superscan_subnoise.csv">Below-noise-floor CSV</a></p><img loading="lazy" src="{folder}/superscan_p1_summary.png"><img loading="lazy" src="{folder}/superscan_p2_plan.png" alt="Plan and coverage">{post_imgs}<details><summary>Native-resolution interactive waterfalls</summary><ul>{links}</ul></details></section>'
         (stage / 'index.html').write_text(
             '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Full partitioned SDR analysis</title><style>body{max-width:1280px;margin:auto;padding:32px;background:#0b1422;color:#e4eefc;font:16px/1.6 system-ui}h1{font-size:42px}h2{color:#70ddce}a{color:#7bd8ff}section{margin:25px 0;padding:22px;background:#14243a}img{width:100%;border-radius:6px}figure{margin:22px 0}figcaption{color:#8fa0bd;font-size:14px;margin-top:6px}.btn{display:inline-block;padding:9px 16px;margin:6px 0;border:1px solid #2e6f8e;border-radius:8px;background:#0f2a3d;font-weight:600;text-decoration:none}.btn:hover{background:#163a54}.hint{color:#8fa0bd;font-size:14px}code{overflow-wrap:anywhere;font-size:12px}p,li{color:#c0d0e4}summary{cursor:pointer}</style>'
-            + f'<h1>Complete partitioned SDR scan analysis</h1><p>{report["records"]:,} accepted records · {report["spectral_bins"]:,} recorded spectral bins processed · {report["credited_scan_s"] / 60:.3f} minutes credited sequential scan time · {report["rf_dwell_s"] / 60:.3f} minutes summed RF dwell.</p><p>Gain/rate contexts and interruptions are preserved. Levels remain relative. All accepted records are processed; graphical pixel grids and thumbnails are display representations.</p><p><a href="full-analysis.pdf">Multipage full analysis</a> · <a href="summary.json">Complete analysis JSON</a> · <a href="telemetry.csv">Every-record telemetry CSV</a> · <a href="feature-telemetry/index.html">All telemetry and feature evidence</a> · <a href="bundle-manifest.json">Input/output hashes</a></p><img src="telemetry.png"><section><h2>Failure findings and fixes</h2><ul>'
+            + f'<h1>Complete partitioned SDR scan analysis</h1><p>{report["records"]:,} accepted records · {report["spectral_bins"]:,} recorded spectral bins processed · {report["credited_scan_s"] / 60:.3f} minutes credited sequential scan time · {report["rf_dwell_s"] / 60:.3f} minutes summed stored record intervals.</p><p>Gain/rate contexts and interruptions are preserved. Levels remain relative. All accepted records are processed; graphical pixel grids and thumbnails are display representations.</p><p><a href="full-analysis.pdf">Multipage full analysis</a> · <a href="summary.json">Complete analysis JSON</a> · <a href="telemetry.csv">Every-record telemetry CSV</a> · <a href="feature-telemetry/index.html">All telemetry and feature evidence</a> · <a href="bundle-manifest.json">Input/output hashes</a></p><img src="telemetry.png"><section><h2>Failure findings and fixes</h2><ul>'
             + ''.join('<li>' + esc(x) + '</li>' for x in report['findings'])
             + '</ul></section>'
             + synthesis_section(report.get('synthesis') or {}, stage)

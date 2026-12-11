@@ -533,3 +533,11 @@ structured file's digest would let someone confirm a guessed location. Do not co
 Install the analysis dependencies with
 `python -m pip install numpy scipy matplotlib sgp4 reportlab pypdf`. The runner installs them into its
 own virtual environment.
+
+
+## Evidence audit and automatic-report navigation
+
+See [Doppler evidence](DOPPLER_EVIDENCE.md) for trace tiers, same-data corroboration,
+time-shift eligibility, uncalibrated label provenance, below-horizon warnings,
+sample versus host timing, strict JSON and linked PDF navigation. These checks
+run in the native analyzer and automatic report pipeline.

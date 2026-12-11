@@ -53,6 +53,9 @@ class SuperscanTests(unittest.TestCase):
             self.assertEqual(an.main(), 0)
         finally:
             sys.argv = argv
+        manifest=json.loads((out / 'bundle-manifest.json').read_text())
+        for helper in ('doppler_evidence.py','report_navigation.py'):
+            self.assertTrue(any(path.endswith('/'+helper) for path in manifest['inputs']), helper)
         return out, json.loads((out / 't_summary.json').read_text())
 
     def test_leo_pass_is_tracked_fitted_and_stable_and_rising_lines_are_not_doppler(self):

@@ -32,6 +32,7 @@ import numpy as np
 
 import satdb as sd
 import superscan_id as sid
+from soapypower import doppler_evidence as de
 
 C = sd.C
 V_LEO, R_MIN = 7.6e3, 300e3  # rate bound f v^2 / (c r_min), as analyze_superscan.classify
@@ -58,7 +59,9 @@ def _f(x, digits=3):
 
 def evidence(c):
     """Kind and confidence without repeating the kind ('guided (4 sweeps)', 'track strong')."""
-    conf = str(c.get('confidence') or '')
+    if 'evidence_tier' in c:
+        return f"{c['kind']} / {c['evidence_tier']}" + (' / below-horizon model' if c.get('geometry_warning') else '')
+    conf = str(c.get('historical_confidence_label', c.get('confidence')) or '')
     return conf if conf.startswith(c['kind']) else f"{c['kind']} {conf}".strip()
 
 
@@ -313,7 +316,8 @@ def analyse_candidate(A, item):
         norad=item['norad'],
         name=item['name'],
         kind=item['kind'],
-        confidence=item['confidence'],
+        historical_confidence_label=item['confidence'],
+        confidence_basis=de.CONFIDENCE_BASIS,
         band=item['band'],
         transmitter=item.get('transmitter'),
         mode=item.get('mode'),
@@ -658,6 +662,12 @@ def run(A):
             continue
         r, _ = analyse_candidate(A, item)
         res['candidates'].append(r)
+    tracks = [dict(t, points=(np.asarray(t['points'][0])+A['t_ref'], t['points'][1])) for b in A['bands'] for t in b.get('tracks', []) if t.get('points') is not None]
+    for c in res['candidates']:
+        c.update(de.assess_candidate(c, tracks, A['info']['step_hz']))
+    res['evidence_gates'] = dict(de.GATES)
+    res['control_scope'] = 'dependent time-shift checks; eligible comparisons only; no calibrated p-value or FDR'
+    res['evidence_tiers'] = {tier: sum(c['evidence_tier']==tier for c in res['candidates']) for tier in sorted({c['evidence_tier'] for c in res['candidates']})}
     res['extremes'] = extremes(A)
     return res
 
@@ -677,7 +687,7 @@ def _sky(ax, qth, fp, A, points, extension, cmap, vmin, vmax):
 
     ax.set_theta_zero_location('N')
     ax.set_theta_direction(-1)
-    ax.set_ylim(0, 90)
+    ax.set_ylim(*de.elevation_limits(fp['el'], (points or {}).get('el', []), (extension or {}).get('el', []), polar=True))
     ax.set_yticks([0, 30, 60, 90])
     ax.set_yticklabels(['90°', '60°', '30°', '0°'], fontsize=8, color='#8fa0bd')
     ax.set_xticks(np.radians([0, 45, 90, 135, 180, 225, 270, 315]))
@@ -828,7 +838,8 @@ def candidate_page(A, c, pdf, out, tag, index):
     ag = fig.add_axes([0.06, 0.08, 0.5, 0.21], sharex=ax)
     ag.plot(ts, fp['el'], color=ah.C2, lw=1.3, label='elevation')
     ag.plot(ts, fp['mask'], color=ah.C2, lw=0.8, ls=':', label='mask')
-    ag.set_ylim(0, 90)
+    ag.set_ylim(*de.elevation_limits(fp['el'], pts['el'] if pts else [], ext['el'] if ext else []))
+    ag.axhline(0, color='#ff9f43', lw=.8)
     ag.set_ylabel('elevation (°)')
     ag.set_xlabel('seconds since scan start (shaded: scan window)')
     az2 = ag.twinx()
@@ -844,6 +855,7 @@ def candidate_page(A, c, pdf, out, tag, index):
     T = F.get('time_offset') or {}
     X = c['extremes']
     lines = [
+        f"Evidence: {c.get('evidence_tier','unassessed')} | {c.get('geometry_warning') or 'stored geometry; no identity verification'}",
         f"{_plural(F.get('points', 0), 'point')} detected · {c['along_prediction']['points']} along the prediction (≥{EXT_SIGMA}σ)"
     ]
     if 'offset_hz' in F:
@@ -1045,7 +1057,7 @@ def overview_page(A, res, pdf, out, tag):
         sky = fig.add_axes([0.03, 0.05, 0.36, sky_h], projection='polar')
         sky.set_theta_zero_location('N')
         sky.set_theta_direction(-1)
-        sky.set_ylim(0, 90)
+        sky.set_ylim(*de.elevation_limits(*[(c.get('_points') or {}).get('el', []) for c in C_], polar=True))
         sky.set_yticks([0, 30, 60, 90])
         sky.set_yticklabels(['90°', '60°', '30°', '0°'], fontsize=7, color='#8fa0bd')
         sky.set_xticks(np.radians([0, 90, 180, 270]))
@@ -1334,6 +1346,25 @@ def pages(A, res, pdf, out, tag, limit=8):
 def write_csvs(A, res, out, tag):
     import csv
 
+    fields = ['norad','name','kind','historical_confidence_label','confidence_basis','evidence_tier',
+              'measured_points','residual_points','fitted_parameters','residual_scale_hz','residual_scale_bins',
+              'observed_frequency_span_bins','below_horizon_prediction_points','minimum_predicted_elevation_deg',
+              'geometry_warning','raw_corroboration','time_shift_controls']
+    with open(out / f'{tag}_doppler_candidates.csv', 'w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for c in res['candidates']:
+            row = {k:c.get(k) for k in fields}
+            import json
+            for key in ('raw_corroboration','time_shift_controls'):
+                row[key] = json.dumps(row[key], allow_nan=False)
+            writer.writerow(row)
+    with open(out / f'{tag}_doppler_controls.csv', 'w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=['norad','name','offset_s','matched','temporal_opportunity','points','fraction','rms_hz','rms_bins','track_index','span_s'], extrasaction='ignore')
+        writer.writeheader()
+        for c in res['candidates']:
+            for control in c.get('time_shift_controls',[]):
+                writer.writerow(dict(norad=c['norad'], name=c['name'], **control))
     t_ref = A['t_ref']
     with open(out / f'{tag}_doppler_trace.csv', 'w', newline='') as fh:
         w = csv.writer(fh)
@@ -1357,6 +1388,8 @@ def write_csvs(A, res, out, tag):
                 'range_km',
                 'range_rate_m_s',
                 'level_db',
+                'historical_confidence_label', 'confidence_basis', 'evidence_tier',
+                'below_horizon_prediction_points', 'geometry_warning',
             ]
         )
         for c in res['candidates']:
@@ -1385,6 +1418,8 @@ def write_csvs(A, res, out, tag):
                             f"{P['rng'][k] / 1e3:.3f}",
                             f"{P['rr'][k]:.3f}",
                             '' if not np.isfinite(P['level'][k]) else f"{P['level'][k]:.3f}",
+                            c.get('historical_confidence_label', c.get('confidence')), de.CONFIDENCE_BASIS,
+                            c.get('evidence_tier'), c.get('below_horizon_prediction_points'), c.get('geometry_warning'),
                         ]
                     )
     with open(out / f'{tag}_pass_azel.csv', 'w', newline='') as fh:

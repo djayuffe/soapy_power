@@ -309,6 +309,7 @@ def _generate(out, options):
                     indent=1,
                 )
             )
+        navigation = dict(available=False, reason='PDF disabled explicitly')
         try:
             if options.no_pdf:
                 raise ImportError('PDF disabled explicitly')
@@ -339,7 +340,10 @@ def _generate(out, options):
                 raise RuntimeError('No PDF pages were produced; publication refused')
             if len(wr.pages):
                 wr.write(str(out / 'report.pdf'))
-                status.append(f'pdf {len(wr.pages)} pages')
+                from soapypower.report_navigation import finish_pdf
+                navigation = finish_pdf(out / 'report.pdf', contents=True)
+                status.append('PDF navigation ' + ('ok' if navigation['available'] else navigation['reason']))
+                status.append(f"pdf {navigation.get('pages', len(wr.pages))} pages")
         except ImportError:
             if not options.no_pdf:
                 raise RuntimeError('PDF generation requires pypdf; install it or use --no-pdf explicitly')
@@ -349,6 +353,7 @@ def _generate(out, options):
                 json.dumps(dict(status='no comparison data', orbital_status=orbital['status']))
             )
         summary = json.loads((out / 'summary.json').read_text())
+        summary['pdf_navigation'] = navigation
         summary['report_features'] = dict(
             orbital_status=orbital['status'],
             orbital_reference=orbital['reference'],
@@ -419,6 +424,8 @@ def main(argv=None):
     inputs += [
         HERE.parent / 'soapypower' / name
         for name in (
+            'doppler_evidence.py',
+            'report_navigation.py',
             'report_telemetry.py',
             'report_spectrum.py',
             'scan_report.py',

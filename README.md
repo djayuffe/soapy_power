@@ -153,6 +153,12 @@ telemetry plots and measured-dwell waterfall previews. Full-range sessions suppo
 GUI report regeneration without reception. See [automatic report and waterfall
 behavior](docs/AUTO_REPORT_AUDIT.md).
 
+Native and automatic reports use shared Doppler evidence checks: receiver-state
+and shared-look common-motion gates, gap-bounded trajectory corroboration,
+explicit trace tiers and time-shift control eligibility. Below-horizon predictions
+remain visible and flagged. Merged PDFs have linked contents and global page
+numbers. See [evidence fields, timing and report navigation](docs/DOPPLER_EVIDENCE.md).
+
 Automatic 3D reports add acquisition-time satellite azimuth/elevation trajectories,
 predicted downlink overlays and CSV exports from verified archived references.
 See [orbital context and limits](docs/AUTO_REPORT_AUDIT.md#orbital-azimuthelevation-in-3d-reports).

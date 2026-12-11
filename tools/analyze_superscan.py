@@ -49,6 +49,7 @@ import doppler_post as dp                         # noqa: E402  Doppler post-ana
 import deep_search as ds                          # noqa: E402  below the noise floor: integration, drift search, limits
 import sat_locate as satloc                       # noqa: E402  unknown downlinks: pass inversion and catalogue search
 from soapypower.report_layout import figure_text
+from soapypower import doppler_evidence as de
 from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
 import matplotlib.pyplot as plt                   # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages   # noqa: E402
@@ -79,7 +80,7 @@ def fit_heading(fig, x, y, text, **kwargs):
 
 # ---------------------------------------------------------------------------------------------- loading
 def load(path):
-    order, recs, io = [], [], []; meta0 = None; capture_signature = None; statuses = set(); conts = set(); last_h = None; sw = 0
+    order, recs, io = [], [], []; meta0 = None; capture_signature = None; statuses = set(); conts = set(); last_h = None; sw = 0; sample_spans = []
     with open(path) as fh:
         for line in fh:
             if not line.strip():
@@ -111,6 +112,7 @@ def load(path):
                 if not isinstance(index,int) or isinstance(index,bool) or not 0<=index<n:raise ValueError('invalid masked/estimated bin index')
                 p[index]=np.nan
             if np.isinf(p).any():raise ValueError('infinite superscan power')
+            sample_spans.append(de.sample_duration(r))
             recs.append((sw, k, p, datetime.datetime.fromisoformat(r['time_start']).timestamp(), datetime.datetime.fromisoformat(r['time_stop']).timestamp()))
             io.append((sw, k, m.get('host_io', {})))
             statuses.add(str(m.get('measurement_status'))); conts.add(str(m.get('continuity')))
@@ -126,6 +128,12 @@ def load(path):
     info = dict(step_hz=float(r0['step_hz']), bins=n, hops=nh, sweeps=int(nsw), complete_sweeps=int(np.isfinite(T0).all(axis=1).sum()), partial_sweeps=int((~np.isfinite(T0).all(axis=1)).sum()), records=len(recs), centers_hz=[float(c) for c in order],
                 sample_rate_hz=m.get('sample_rate_hz'), window=m.get('window'), segments=m.get('segment_count'), unit=r0['unit'],
                 statuses=sorted(statuses), continuity=sorted(conts), gain=(m.get('context') or {}).get('gains'))
+    info['receiver_state'] = m.get('context') or {}
+    info['record_interval_median_s'] = float(np.nanmedian(T1-T0))
+    known = [v for v in sample_spans if v is not None]
+    info['sample_duration_records'] = len(known)
+    info['rf_sample_duration_median_s'] = float(np.median(known)) if len(known)==len(recs) else None
+    info['rf_sample_duration_s'] = float(sum(known)) if len(known)==len(recs) else None
     return P, T0, T1, np.array(order), io, info
 
 
@@ -271,6 +279,7 @@ def classify(tr, step, t_ref):
                              bounds=([f.min() - shift_max, 0.0, t.min() - 900, 15.0], [f.max() + shift_max, shift_max, t.max() + 900, 900.0]), maxfev=8000)
             rss2 = float(np.sum((f - s_curve(t, *p)) ** 2))
             if rss2 < 0.8 * best_rss:
+                best_rss = rss2
                 fit = dict(model='s-curve', f0=float(p[0]), A=float(p[1]), tca=float(p[2]), tau=float(p[3]), slope=float(-p[1] / p[3]), rms=math.sqrt(rss2 / n))
         except Exception:
             pass
@@ -305,18 +314,7 @@ def classify(tr, step, t_ref):
 
 
 def common_mode(tracks):
-    """Receiver LO drift moves every line of a hop together: mark drift that the hop's stable-length tracks share."""
-    by_hop = {}
-    for tr in tracks:
-        by_hop.setdefault(tr['hop'], []).append(tr)
-    for h, trs in by_hop.items():
-        long_ = [t for t in trs if t['t_end_s'] - t['t_start_s'] > 120]
-        if len(long_) >= 3:
-            med = float(np.median([t['rate_peak_hz_s'] for t in long_]))
-            for t in trs:
-                if t['kind'] != 'stable' and abs(med) > 0.5 and abs(t['rate_peak_hz_s'] - med) < 0.3 * abs(med):
-                    t['kind'] = 'common-mode drift'
-    return tracks
+    return de.common_motion(tracks)
 
 
 # -------------------------------------------------------------------------------------------- lines/events
@@ -482,6 +480,7 @@ def analyse(path, bands_cfg):
         for tr in refine_wide(track(S, thr, dsig), S, sig, step, t_ref):
             c = classify(tr, step, t_ref); c['hop'] = int(S['hop'][int(np.median(tr['i']))]); c['points'] = (np.array(tr['t']) - t_ref, np.array(tr['f']))
             c['levels'] = np.array(tr['p'], float)
+            c['step_hz'] = step; c['receiver_state'] = info['receiver_state']
             c['band'] = bd['name']; c['centroid'] = bool(tr.get('centroid')); c['bw_hz'] = tr.get('bw_hz'); trs.append(c)
         trs = common_mode(trs)
         moving = [(min(t['points'][1]), max(t['points'][1])) for t in trs if t['kind'] != 'stable']
@@ -490,7 +489,10 @@ def analyse(path, bands_cfg):
         ev = events(S, sig, lines, [t for t in trs if t['kind'] == 'doppler'], t_ref)
         out.append(dict(band=bd, S=S, sig=sig, dsig=dsig, thr=thr, tracks=trs, lines=lines, mres=mres, events=ev, wideband=wideband(S, sig, t_ref)))
     dwell = (T1 - T0); gaps = T0[:, 1:] - T1[:, :-1]; wrap = T0[1:, 0] - T1[:-1, -1]
-    timing = dict(sweep_period_s=float(np.nanmedian(np.diff(T0[:, 0]))), dwell_s=float(np.nanmedian(dwell)),
+    timing = dict(sweep_period_s=float(np.nanmedian(np.diff(T0[:, 0]))),
+                  dwell_s=info['rf_sample_duration_median_s'] if info['rf_sample_duration_median_s'] is not None else float(np.nanmedian(dwell)),
+                  dwell_basis='acquired samples / sample rate' if info['rf_sample_duration_median_s'] is not None else 'host/read interval fallback; RF integration unknown',
+                  record_interval_median_s=float(np.nanmedian(dwell)),
                   retune_gap_s={f"{centers[h] / 1e6:.2f}->{centers[h + 1] / 1e6:.2f}": float(np.nanmedian(gaps[:, h])) for h in range(len(centers) - 1)},
                   span_s=float(np.nanmax(T1) - t_ref), wrap_gap_s=float(np.nanmedian(wrap)) if len(wrap) else None,
                   max_read_latency_ms=float(max([x.get('read_latency_max_ms', 0) or 0 for _, _, x in io] + [0])))
@@ -669,7 +671,7 @@ def summary_page(A, pdf, out, tag):
         body = [f"false-alarm controls: off-curve {ct.get('false_detections', 0)}/{ct.get('searches', 0)} on noise"
                 + (f" ({ct['on_detected_signal']} crossed a detected signal)" if ct.get('on_detected_signal') else '')
                 + f", stack {I.get('stack_control', {}).get('false_detections', 0)}/{I.get('stack_control', {}).get('searches', 0)}"]
-        body += [f"{x['name']} ({x['norad']}) {x['mode']} {int(x['baud'] or 0)} Bd at {x['f_mhz']:.4f} MHz: {x['confidence']}, offset {x['offset_hz'] / 1e3:+.1f} kHz"
+        body += [f"{x['name']} ({x['norad']}) {x['mode']} {int(x['baud'] or 0)} Bd at {x['f_mhz']:.4f} MHz: historical label {x['confidence']} (uncalibrated), offset {x['offset_hz'] / 1e3:+.1f} kHz"
                  + (f", rms {x['rms_hz']:.0f} Hz" if x.get('rms_hz') is not None else '') + f", format {x['format_check']}" for x in conf[:3]]
         if cand:
             cn = collections.Counter(f"{x['name']} {x['f_tx_hz'] / 1e6:.3f}" for x in cand)
@@ -707,7 +709,7 @@ def id_pages(A, pdf, out, tag):
     fig = ah.page(pdf, 'Identification and signal format', 'observed tracks/events matched to predicted downlinks (SatNOGS transmitters, SGP4 Doppler) · observed format from the Doppler-aligned spectrum')
     if not I.get('available'):
         fig.text(0.5, 0.5, f"Identification not available: {I.get('reason', '')}", ha='center', fontsize=18, color='#8fa0bd')
-    rows = [['band', 'f MHz', 'time s', 'observed format', 'BW kHz', 'satellite', 'mode / baud', 'offset kHz', 'rms Hz', 'confidence', 'format check']]
+    rows = [['band', 'f MHz', 'time s', 'observed format', 'BW kHz', 'satellite', 'mode / baud', 'offset kHz', 'rms Hz', 'historical label', 'format check']]
     for Bd in A['bands']:
         for t in Bd['tracks']:
             if t['kind'] == 'stable' and 'id' not in t:
@@ -860,7 +862,7 @@ def timing_page(A, pdf, out, tag):
         ax.text(v, i, f' {v:.0f} ms', va='center', fontsize=10)
     ax2 = fig.add_axes([0.64, 0.12, 0.32, 0.7]); ax2.axis('off')
     rows = [('records', A['info']['records']), ('complete / partial sweeps', str(A['info'].get('complete_sweeps',A['info']['sweeps']))+' / '+str(A['info'].get('partial_sweeps',0))), ('statuses', ', '.join(A['info']['statuses'])),
-            ('continuity', ', '.join(A['info']['continuity'])), ('sweep period', f"{tm['sweep_period_s']:.3f} s"), ('dwell', f"{tm['dwell_s']:.3f} s"),
+            ('continuity', ', '.join(A['info']['continuity'])), ('sweep period', f"{tm['sweep_period_s']:.3f} s"), ('sample/record span', f"{tm['dwell_s']:.3f} s ({tm.get('dwell_basis', 'legacy interval')})"),
             ('span', f"{tm['span_s']:.0f} s"), ('max read latency', f"{tm['max_read_latency_ms']:.1f} ms")]
     for i, (k, v) in enumerate(rows):
         ax2.text(0, 0.95 - i * 0.08, k, fontsize=12, va='top', color='#8fa0bd'); ax2.text(0.45, 0.95 - i * 0.08, str(v), fontsize=12, va='top')
@@ -879,7 +881,7 @@ def viewer(A, Bd, out, tag):
         if t['kind'] == 'stable':
             continue
         tt, fx = t['points']; rows = [int(np.argmin(np.abs(S['T0'][:, hops.index(t['hop'])] - A['t_ref'] - x))) for x in tt]
-        lab = f"{t['f_median_hz'] / 1e6:.4f} {t['kind']} {t['shift_hz'] / 1e3:+.2f} kHz" + (f" = {t['id']['name']} ({t['id']['confidence']})" if 'id' in t else '')
+        lab = f"{t['f_median_hz'] / 1e6:.4f} {t['kind']} {t['shift_hz'] / 1e3:+.2f} kHz" + (f" = {t['id']['name']} (historical: {t['id']['confidence']})" if 'id' in t else '')
         tr_meta.append(dict(kind=t['kind'], f=[round(float(x) / 1e6, 6) for x in fx], r=rows, label=lab))
     T0b = S['T0'][:, 0] - A['t_ref']
     for lab, tt, ff, heard in sid.predicted_curves(A, Bd['band']):
@@ -960,6 +962,8 @@ def _generate(output_override=None):
                             gain_selection=dict(used=A['info'].get('gain'), calibration={k: v for k, v in (A.get('gaincal') or {}).items() if k != 'rows'} or None),
                             passes=[{k: v for k, v in p.items() if not k.startswith('curve_')} for p in A['id'].get('passes', [])])
     s['doppler_post'] = dp.public(dpost)
+    s['evidence_scope'] = 'PSD shape and same-data corroboration; historical labels are not calibrated identity probabilities'
+    s['evidence_gates'] = dict(de.GATES)
     s["locator"] = satloc.public(loc, A["t_ref"])
     s['subnoise'] = dict(ds.public(deep), totals=ds.totals(deep))
     A['plan'] = plan_coverage(A)
@@ -988,13 +992,17 @@ def _generate(output_override=None):
             import traceback
             traceback.print_exc()
     timing_page(A, pdf, out, tag); pdf.close()
+    from soapypower.report_navigation import finish_pdf
+    s['pdf_navigation'] = finish_pdf(out / f'{tag}_analysis.pdf')
     if dpost.get('available'):
         dp.write_csvs(A, dpost, out, tag)
+        s['doppler_post']['candidate_csv'] = f'{tag}_doppler_candidates.csv'
+        s['doppler_post']['controls_csv'] = f'{tag}_doppler_controls.csv'
     views = [viewer(A, Bd, out, tag) for Bd in A['bands']]
-    (out / f'{tag}_summary.json').write_text(json.dumps(s, indent=1, default=float))
+    (out / f'{tag}_summary.json').write_text(json.dumps(de.json_ready(s), indent=1, allow_nan=False))
     with open(out / f'{tag}_tracks.csv', 'w', newline='') as fh:
         w = csv.writer(fh); w.writerow(['band', 'kind', 'model', 'f_median_mhz', 't_start_s', 't_end_s', 'points', 'shift_hz', 'rate_peak_hz_s', 'rms_hz', 'tca_s', 'f0_mhz', 'mean_level_db',
-                                        'observed_format', 'observed_bw_hz', 'id_name', 'id_norad', 'id_mode', 'id_baud', 'id_offset_hz', 'id_rms_hz', 'id_confidence', 'format_check'])
+                                        'observed_format', 'observed_bw_hz', 'id_name', 'id_norad', 'id_mode', 'id_baud', 'id_offset_hz', 'id_rms_hz', 'historical_id_confidence_label', 'format_check'])
         for t in sorted(allt, key=lambda t: (t['kind'] != 'doppler', t['f_median_hz'])):
             i = t.get('id', {})
             w.writerow([t['band'], t['kind'], t['model'], f"{t['f_median_hz'] / 1e6:.6f}", f"{t['t_start_s']:.1f}", f"{t['t_end_s']:.1f}", t['n'], f"{t['shift_hz']:.0f}",
@@ -1039,6 +1047,7 @@ def main():
     if src.resolve().is_relative_to(dest.resolve()):
         raise ValueError('report destination contains raw input; choose a separate analysis directory')
     inputs = [src] + list(Path(__file__).parent.glob('*.py')) + [Path(__file__).resolve().parents[1] / 'soapypower' / 'bandplan.py', Path(__file__).resolve().parents[1] / 'soapypower' / 'report_layout.py']
+    inputs += [Path(__file__).resolve().parents[1] / 'soapypower' / name for name in ('doppler_evidence.py', 'report_navigation.py')]
     for name in ('bands.json','gaincal.json','gaincal.png','reference'):
         if (src.parent/name).exists(): inputs.append(src.parent/name)
     if (src.parent.parent/'catalog'/'catalog.json').exists(): inputs.append(src.parent.parent/'catalog'/'catalog.json')   # the locator's live catalogue

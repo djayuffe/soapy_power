@@ -27,6 +27,7 @@ import json
 import math
 
 import numpy as np
+from soapypower import doppler_evidence as de
 
 C = 299792458.0
 DCHI2 = (2.30, 6.18, 11.83)  # joint 68.3 / 95.4 / 99.73 % for two parameters
@@ -541,6 +542,10 @@ def explorer_data(A, res):
                 dt=X['dt'],
                 dt_best=X['dt_best'],
                 rms=(c.get('fit') or {}).get('rms_hz'),
+                evidence_tier=c.get('evidence_tier','unassessed'),
+                geometry_warning=c.get('geometry_warning'),
+                historical_confidence_label=c.get('historical_confidence_label', c.get('confidence')),
+                below_horizon_prediction_points=c.get('below_horizon_prediction_points',0),
                 grid=dict(
                     t=(fp['t'][g] - t_ref).tolist(),
                     rr=fp['rr'][g].tolist(),
@@ -549,7 +554,8 @@ def explorer_data(A, res):
                     mask=np.round(fp['mask'][g], 1).tolist(),
                 ),
                 tca=fp['tca']['t'] - t_ref,
-                points=dict(t=np.round(P['t'] - t_ref, 2).tolist(), f=np.round(P['f'] - X['f_ref'], 1).tolist()),
+                points=dict(t=np.round(P['t'] - t_ref, 2).tolist(), f=np.round(P['f'] - X['f_ref'], 1).tolist(),
+                            az=np.asarray(P.get('az',[])).tolist(), el=np.asarray(P.get('el',[])).tolist()),
                 ext=dict(
                     t=np.round(np.asarray(E.get('t', [])) - t_ref, 2).tolist(),
                     f=np.round(np.asarray(E.get('f', [])) - X['f_ref'], 1).tolist(),
@@ -637,6 +643,7 @@ const LUT = (() => { const out = []; const stops = [[0,0,4],[40,11,84],[101,21,1
 let cand = null, img = null;
 function interp(x, xs, ys) { if (x < xs[0] || x > xs[xs.length - 1]) return NaN; let lo = 0, hi = xs.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+  if (!Number.isFinite(ys[lo]) || !Number.isFinite(ys[hi])) return NaN;
   const u = (x - xs[lo]) / (xs[hi] - xs[lo] || 1); return ys[lo] + (ys[hi] - ys[lo]) * u; }
 function params() { return {dt: +$('dt').value, off: +$('off').value, dr: +$('dr').value}; }
 function model(t, p) { return cand.f_ref * (1 - interp(t + p.dt, cand.grid.t, cand.grid.rr) / C) - cand.f_ref + p.off + p.dr * (t - cand.t_mid); }
@@ -646,7 +653,7 @@ function setup(c) {
   const bytes = Uint8Array.from(atob(W.data), ch => ch.charCodeAt(0)), raw = new Uint16Array(bytes.buffer); img = {raw, nt, nf: W.nf};
   const w = Math.max(3 * (c.rms || 300), 1500); $('off').min = Math.round(c.offset - w); $('off').max = Math.round(c.offset + w);
   reset(true); $('wf-title').textContent = `Waterfall around the predicted curve · ${c.name} (${c.norad}) · f_ref ${(c.f_ref / 1e6).toFixed(6)} MHz`;
-  $('note').textContent = `Fitted: Δf ${c.offset.toFixed(0)} Hz, ḟ ${c.drift.toFixed(3)} Hz/s, Δt used ${c.dt.toFixed(2)} s (best ${c.dt_best.toFixed(2)} s). Predicted TCA ${c.tca.toFixed(0)} s; model-aligned TCA ${(c.tca-c.dt).toFixed(0)} s.`;
+  $('note').textContent = `Evidence: ${c.evidence_tier}. ${c.geometry_warning||''} Historical label: ${c.historical_confidence_label||'unavailable'} (uncalibrated). White sky points retain capture-time model geometry. Fitted: Δf ${c.offset.toFixed(0)} Hz, ḟ ${c.drift.toFixed(3)} Hz/s, Δt used ${c.dt.toFixed(2)} s (best ${c.dt_best.toFixed(2)} s). Predicted TCA ${c.tca.toFixed(0)} s; model-aligned TCA ${(c.tca-c.dt).toFixed(0)} s.`;
 }
 function reset(fit) { $('dt').value = fit ? cand.dt : 0; $('off').value = cand.offset; $('dr').value = cand.drift; draw(); }
 function canvas(id) {   // the CSS height is read once: setting cv.height rewrites the attribute, which would compound on HiDPI screens
@@ -689,7 +696,7 @@ function drawWaterfall(p) {
   }
   g.imageSmoothingEnabled = false; g.drawImage(img.cache, A.L, A.T, iw, ih);
   g.strokeStyle = '#7fd1ff'; g.setLineDash([5, 4]); g.lineWidth = 1.4; g.beginPath(); let on = false;
-  for (let i = 0; i <= 400; i++) { const tt = t0 + (t1 - t0) * i / 400, f = model(tt, p) / 1e3; if (!isFinite(f)) { on = false; continue; } const x = A.X(tt), y = A.Y(f); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }
+  for (let i = 0; i <= 400; i++) { const tt = t0 + (t1 - t0) * i / 400, f = model(tt, p) / 1e3; if (!Number.isFinite(f)) { on = false; continue; } const x = A.X(tt), y = A.Y(f); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }
   g.stroke(); g.setLineDash([]);
   g.strokeStyle = '#fff'; cand.points.t.forEach((t, i) => { g.beginPath(); g.arc(A.X(t), A.Y(cand.points.f[i] / 1e3), 4, 0, 7); g.stroke(); });
   g.strokeStyle = '#ffd166'; cand.ext.t.forEach((t, i) => { const x = A.X(t), y = A.Y(cand.ext.f[i] / 1e3); g.strokeRect(x - 3.5, y - 3.5, 7, 7); });
@@ -697,7 +704,7 @@ function drawWaterfall(p) {
     const tt = t0 + (x - A.L) / (w - A.L - A.R) * (t1 - t0), ff = f0 + (h - A.B - y) / (h - A.B - A.T) * (f1 - f0); let k = 0; while (k < img.nt - 1 && Math.abs(W.t[k + 1] - tt) <= Math.abs(W.t[k] - tt)) k++;
     const fi = Math.round((ff - f0) / (f1 - f0) * (W.nf - 1)), v = img.raw[k * W.nf + fi], lv = v ? db(v) : NaN;
     const el = interp(tt + p.dt, cand.grid.t, cand.grid.el), az = ((interp(tt + p.dt, cand.grid.t, cand.grid.azu) % 360) + 360) % 360;
-    tip(e, `t ${tt.toFixed(0)} s · f−f_ref ${ff.toFixed(2)} kHz<br>level ${isFinite(lv) ? lv.toFixed(2) + ' dB' : '—'} · model ${(model(tt, p) / 1e3).toFixed(2)} kHz<br>el ${isFinite(el) ? el.toFixed(1) : '—'}° az ${isFinite(az) ? az.toFixed(1) : '—'}°`); hover = tt; drawSky(p); };
+    tip(e, `t ${tt.toFixed(0)} s · f−f_ref ${ff.toFixed(2)} kHz<br>level ${Number.isFinite(lv) ? lv.toFixed(2) + ' dB' : '—'} · model ${(model(tt, p) / 1e3).toFixed(2)} kHz<br>el ${Number.isFinite(el) ? el.toFixed(1) : '—'}° az ${Number.isFinite(az) ? az.toFixed(1) : '—'}°`); hover = tt; drawSky(p); };
   $('wf').onmouseleave = () => { hide(); hover = null; drawSky(p); };
 }
 let hover = null;
@@ -720,7 +727,7 @@ function dedop(p) {
     rows.push(row);
   }
   const prof = Array.from(lin, (s, d) => cnt[d] >= 3 ? 10 * Math.log10(s / cnt[d]) : NaN);
-  const off = prof.filter((v, d) => isFinite(v) && Math.abs(-half + d * W.df) > Math.max(1500, 2.5 * (cand.rms || 300))).sort((a, b) => a - b);
+  const off = prof.filter((v, d) => Number.isFinite(v) && Math.abs(-half + d * W.df) > Math.max(1500, 2.5 * (cand.rms || 300))).sort((a, b) => a - b);
   const median = a => a.length ? (a[(a.length-1)>>1] + a[a.length>>1]) / 2 : NaN;
   const med = median(off), mad = 1.4826 * median(off.map(v => Math.abs(v-med)).sort((a,b) => a-b));
   let peak = -Infinity; prof.forEach((v, d) => { if (Math.abs(-half + d * W.df) <= Math.max(2 * W.df, 0.5 * (cand.rms || 300)) && v > peak) peak = v; });
@@ -733,41 +740,41 @@ function drawDedop(p) {
   for (let k = 0; k < img.nt; k++) { const x0 = A.X(k-.5), wd = iw / img.nt;
     for (let d = 0; d < D.nd; d++) { const v = D.rows[k][d]; if (!v) continue; const c = lut(v); g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; g.fillRect(x0, A.Y(-D.half + (d + .5) * W.df), wd, Math.max(1, ih / D.nd + 0.5)); } }
   g.strokeStyle = '#7fd1ff'; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(A.L, A.Y(0)); g.lineTo(w * 0.78 - A.R, A.Y(0)); g.stroke(); g.setLineDash([]);
-  const fin = D.prof.filter(isFinite), lo = Math.min(...fin), hi = Math.max(...fin), X0 = w * 0.8, X1 = w - 6;
+  const fin = D.prof.filter(Number.isFinite), lo = Math.min(...fin), hi = Math.max(...fin), X0 = w * 0.8, X1 = w - 6;
   g.strokeStyle = '#ffd166'; g.lineWidth = 1.3; g.beginPath(); let on = false;
-  D.prof.forEach((v, d) => { if (!isFinite(v)) { on = false; return; } const x = X0 + (v - lo) / (hi - lo || 1) * (X1 - X0), y = A.Y(-D.half + d * W.df); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }); g.stroke();
-  g.fillStyle = '#8fa0bd'; g.fillText('stack', X0, h - 12); $('s-z').textContent = isFinite(D.z) ? D.z.toFixed(1) : '—';
+  D.prof.forEach((v, d) => { if (!Number.isFinite(v)) { on = false; return; } const x = X0 + (v - lo) / (hi - lo || 1) * (X1 - X0), y = A.Y(-D.half + d * W.df); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }); g.stroke();
+  g.fillStyle = '#8fa0bd'; g.fillText('stack', X0, h - 12); $('s-z').textContent = Number.isFinite(D.z) ? D.z.toFixed(1) : '—';
 }
 function drawResid(p) {
-  const [g, w, h] = canvas('res'), P = cand.points, r = P.t.map((t, i) => P.f[i] - model(t, p)), ok = r.filter(isFinite);
+  const [g, w, h] = canvas('res'), P = cand.points, r = P.t.map((t, i) => P.f[i] - model(t, p)), ok = r.filter(Number.isFinite);
   const rms = Math.sqrt(ok.reduce((s, v) => s + v * v, 0) / Math.max(ok.length, 1)), lim = Math.max(3 * rms, ...ok.map(Math.abs), 50) * 1.1;
   const t0 = Math.min(...P.t), t1 = Math.max(...P.t) + 1e-6, A = axes(g, w, h, t0, t1, -lim, lim, 'seconds since scan start', 'measured − model (Hz)');
   g.strokeStyle = '#ffffff44'; g.beginPath(); g.moveTo(A.L, A.Y(0)); g.lineTo(w - A.R, A.Y(0)); g.stroke(); g.fillStyle = '#06d6a0';
-  P.t.forEach((t, i) => { if (isFinite(r[i])) { g.beginPath(); g.arc(A.X(t), A.Y(r[i]), 3.5, 0, 7); g.fill(); } });
+  P.t.forEach((t, i) => { if (Number.isFinite(r[i])) { g.beginPath(); g.arc(A.X(t), A.Y(r[i]), 3.5, 0, 7); g.fill(); } });
   $('s-rms').textContent = rms.toFixed(1); $('s-n').textContent = ok.length;
-  const s0 = Math.max(cand.rms || rms, 1); const chi = ok.reduce((s, v) => s + (v / s0) ** 2, 0), chiFit = P.t.map((t, i) => P.f[i] - model(t, {dt: cand.dt, off: cand.offset, dr: cand.drift})).filter(isFinite).reduce((s, v) => s + (v / s0) ** 2, 0);
+  const s0 = Math.max(cand.rms || rms, 1); const chi = ok.reduce((s, v) => s + (v / s0) ** 2, 0), chiFit = P.t.map((t, i) => P.f[i] - model(t, {dt: cand.dt, off: cand.offset, dr: cand.drift})).filter(Number.isFinite).reduce((s, v) => s + (v / s0) ** 2, 0);
   $('s-chi').textContent = (chi - chiFit).toFixed(2);
 }
 function drawVr(p) {
   const [g, w, h] = canvas('vr'), G = cand.grid, P = cand.points, t0 = cand.wf.t[0], t1 = cand.wf.t[cand.wf.t.length - 1];
-  const vr = P.t.map((t, i) => -C * (P.f[i] - p.off - p.dr * (t - cand.t_mid)) / cand.f_ref / 1e3), sg = G.rr.map(v => v / 1e3), all = vr.concat(sg).filter(isFinite);
+  const vr = P.t.map((t, i) => -C * (P.f[i] - p.off - p.dr * (t - cand.t_mid)) / cand.f_ref / 1e3), sg = G.rr.map(v => v / 1e3), all = vr.concat(sg).filter(Number.isFinite);
   const lim = Math.max(...all.map(Math.abs)) * 1.05, A = axes(g, w, h, t0, t1, -lim, lim, 'seconds since scan start', 'v_r (km/s)');
   g.strokeStyle = '#8fa0bd'; g.lineWidth = 1.2; g.beginPath(); let on = false;
   G.t.forEach((t, i) => { const x = t - p.dt; if (x < t0 || x > t1) { on = false; return; } on ? g.lineTo(A.X(x), A.Y(sg[i])) : g.moveTo(A.X(x), A.Y(sg[i])); on = true; }); g.stroke();
   g.fillStyle = '#ffd166'; P.t.forEach((t, i) => { g.beginPath(); g.arc(A.X(t), A.Y(vr[i]), 3.5, 0, 7); g.fill(); });
 }
 function drawSky(p) {
-  const [g, w, h] = canvas('sky'), G = cand.grid, cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 18, P = (az, el) => [cx + R * (90 - el) / 90 * Math.sin(az * Math.PI / 180), cy - R * (90 - el) / 90 * Math.cos(az * Math.PI / 180)];
-  g.strokeStyle = '#24324f'; [0, 30, 60].forEach(e => { g.beginPath(); g.arc(cx, cy, R * (90 - e) / 90, 0, 7); g.stroke(); }); g.fillStyle = '#8fa0bd'; g.fillText('N', cx - 4, cy - R - 4); g.fillText('E', cx + R + 4, cy + 4);
+  const [g, w, h] = canvas('sky'), G = cand.grid, cx = w / 2, cy = h / 2, lower = Math.min(0,...G.el.filter(Number.isFinite),...(cand.points.el||[]).filter(Number.isFinite))-3, extent = 90-lower, R = (Math.min(w,h)/2-18)*90/extent, P = (az, el) => [cx + R * (90 - el) / 90 * Math.sin(az * Math.PI / 180), cy - R * (90 - el) / 90 * Math.cos(az * Math.PI / 180)];
+  g.strokeStyle = '#24324f'; [0, 30, 60].forEach(e => { g.beginPath(); g.arc(cx, cy, R * (90 - e) / 90, 0, 7); g.stroke(); }); g.fillStyle = '#8fa0bd'; g.fillText(cand.geometry_warning || 'Predicted geometry; historical identity labels are uncalibrated', 8, h-5); g.fillText('N', cx - 4, cy - R - 4); g.fillText('E', cx + R + 4, cy + 4);
   g.strokeStyle = '#ffd16699'; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); G.az.forEach((a, i) => { const [x, y] = P(a, Math.max(G.mask[i], 0)); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.setLineDash([]);
-  g.strokeStyle = '#7fd1ff'; g.lineWidth = 2; g.beginPath(); G.az.forEach((a, i) => { const [x, y] = P(a, Math.max(G.el[i], 0)); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
-  g.fillStyle = '#fff'; cand.points.t.forEach(t => { const az = interp(t + p.dt, G.t, G.azu), el = interp(t + p.dt, G.t, G.el); if (!isFinite(el)) return; const [x, y] = P(az, Math.max(el, 0)); g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); });
-  if (hover !== null) { const az = interp(hover + p.dt, G.t, G.azu), el = interp(hover + p.dt, G.t, G.el); if (isFinite(el)) { const [x, y] = P(az, Math.max(el, 0)); g.strokeStyle = '#ffd166'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke(); } }
+  g.strokeStyle = '#7fd1ff'; g.lineWidth = 2; g.beginPath(); G.az.forEach((a, i) => { const [x, y] = P(a, G.el[i]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  g.fillStyle = '#fff'; cand.points.t.forEach((t,i) => { const az = cand.points.az?.[i] ?? interp(t + p.dt, G.t, G.azu), el = cand.points.el?.[i] ?? interp(t + p.dt, G.t, G.el); if (!Number.isFinite(el)) return; const [x, y] = P(az, el); g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); });
+  if (hover !== null) { const i = cand.points.t.findIndex(t=>Math.abs(t-hover)<.01), az = cand.points.az?.[i] ?? interp(hover + p.dt, G.t, G.azu), el = cand.points.el?.[i] ?? interp(hover + p.dt, G.t, G.el); if (Number.isFinite(el)) { const [x, y] = P(az, el); g.strokeStyle = '#ffd166'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke(); } }
 }
 function chiCurve(lo, hi, step) {   // Δf and ḟ solved by least squares at every Δt
   const P = cand.points, n = P.t.length, s0 = Math.max(cand.rms || 1, 1), xs = [], ys = [];
   for (let dt = lo; dt <= hi + 1e-9; dt += step) { let ok = true, S0 = 0, S1 = 0, S11 = 0, Y0 = 0, Y1 = 0; const d = [];
-    for (let i = 0; i < n; i++) { const pr = cand.f_ref * (1 - interp(P.t[i] + dt, cand.grid.t, cand.grid.rr) / C) - cand.f_ref; if (!isFinite(pr)) { ok = false; break; }
+    for (let i = 0; i < n; i++) { const pr = cand.f_ref * (1 - interp(P.t[i] + dt, cand.grid.t, cand.grid.rr) / C) - cand.f_ref; if (!Number.isFinite(pr)) { ok = false; break; }
       const x = P.t[i] - cand.t_mid, y = P.f[i] - pr; d.push([x, y]); S0++; S1 += x; S11 += x * x; Y0 += y; Y1 += x * y; }
     if (!ok) continue; const det = S0 * S11 - S1 * S1, b = det ? (S0 * Y1 - S1 * Y0) / det : 0, a = (Y0 - b * S1) / S0;
     xs.push(dt); ys.push(d.reduce((s, [x, y]) => s + ((y - a - b * x) / s0) ** 2, 0)); }
@@ -806,6 +813,6 @@ def explorer(A, res, out, tag):
         return None
     name = f'{tag}_doppler_explorer.html'
     # '<\/' keeps a satellite name from ever closing the script element; JSON reads it back as '</'
-    blob = json.dumps(data, separators=(',', ':')).replace('</', '<\\/')
+    blob = json.dumps(de.json_ready(data), separators=(',', ':'), allow_nan=False).replace('</', '<\\/')
     (out / name).write_text(EXPLORER.replace('__DATA__', blob), encoding='utf-8')
     return name

@@ -25,6 +25,11 @@ def test_report_auto_on_synthetic_waterfall(tmp_path):
     out = tmp_path / 'report'
     assert (out / 'wf3d_on_fullrange.png').exists() and (out / 'wf3d_off_70-300MHz.png').exists()
     assert (out / 'intermittent.png').exists() and 'error' not in (out / 'status.txt').read_text()
+    from pypdf import PdfReader
+    pages=len(PdfReader(out/'report.pdf').pages)
+    assert json.loads((out/'summary.json').read_text())['pdf_navigation']['pages']==pages
+    assert f'pdf {pages} pages' in (out/'status.txt').read_text()
+
 
 
 def test_report_index_lists_animations_and_nested_exports_safely(tmp_path):
