@@ -8,12 +8,14 @@ import datetime
 import gzip
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import numpy as np
 
 ASSETS = Path(__file__).parent / 'web' / 'observatory'
 SOURCE = 'observatory-source.json'
+
 
 
 def assets():
@@ -23,6 +25,11 @@ def assets():
 def clean(value):
     from soapypower.doppler_evidence import json_ready
     return json_ready(value)
+
+
+def public_metadata(value, exclude=()):
+    """Preserve public recorded fields; numeric payloads and private model objects stay separate."""
+    return {k: clean(v) for k, v in value.items() if not k.startswith('_') and k not in exclude}
 
 
 def source(meta, values, output):
@@ -36,11 +43,13 @@ def analysis_source(analysis, path, output):
     t0 = float(a['t_ref'])
     scan = dict(source=Path(path).name, session=Path(path).parent.name,
                 sha256=_digest(path), receiver=a.get('info', {}).get('receiver_state', {}).get('driver', 'unknown'),
-                role='measurement', first_unix=float(np.nanmin(a['T0'])), last_unix=float(np.nanmax(a['T1'])),
+                role='measurement', context=a.get('info', {}).get('receiver_state', {}), analysis_info=public_metadata(a.get('info', {})), analysis_timing=clean(a.get('timing')),  first_unix=float(np.nanmin(a['T0'])), last_unix=float(np.nanmax(a['T1'])),
                 rf_start_hz=None, rf_stop_hz=None)
-    tracks, values = [], []
+    tracks, values, native_track_ids = [], [], []
     for band in a['bands']:
         for q in band['tracks']:
+            if q.get('points') is not None:
+                native_track_ids.append(None)
             if q['kind'] not in ('doppler', 'drift', 'common-mode drift'):
                 continue
             t, f = map(np.asarray, q['points'])
@@ -54,7 +63,10 @@ def analysis_source(analysis, path, output):
             tracks.append(dict(id='trace-' + str(len(tracks) + 1), s=0, o=len(values), n=len(triples),
                                kind=q['kind'], role='measurement', quality='descriptive retained linkage; no decoded identity',
                                ref=float(np.median(f[ok])), step=float(q['step_hz']), shift=q.get('shift_hz'),
-                               rate=q.get('rate_peak_hz_s'), rms=q.get('rms_hz'), peers=q.get('common_motion_partners', 0)))
+                               rate=q.get('rate_peak_hz_s'), rms=q.get('rms_hz'), peers=q.get('common_motion_partners', 0),
+                               metadata=public_metadata(q, ('points', 'levels', 'times_unix', 'frequency_hz', 'excess_db', 'context'))))
+            if q.get('points') is not None:
+                native_track_ids[-1] = tracks[-1]['id']
             values.extend(triples)
     native = []
     for i, q in enumerate(a.get('doppler_post', {}).get('candidates', [])):
@@ -64,9 +76,16 @@ def analysis_source(analysis, path, output):
         n = len(p['t'])
         keys = ('t', 'f', 'f_model', 'resid_drift', 'az', 'el', 'rng', 'level')
         pts = [[p[k][j] if k in p else None for k in keys] for j in range(n)]
+        match = q.get('raw_corroboration') or {}
+        index = match.get('track_index')
+        linked = native_track_ids[index] if match.get('matched') and type(index) is int and 0 <= index < len(native_track_ids) else None
+        candidate_metadata = public_metadata(q, ('points',))
+        candidate_metadata['additional_point_attributes'] = public_metadata(p, ('t', 'f', 'f_model', 'resid_drift', 'az', 'el', 'rng', 'level'))
         native.append(dict(id='candidate-' + str(i + 1), name=q.get('name', 'Conditional candidate'),
                            norad=q.get('norad'), tier=q.get('evidence_tier', 'conditional'),
-                           warning=q.get('geometry_warning'), support=False, points=pts))
+                           warning=q.get('geometry_warning'), support=bool(linked), source_sha256=scan['sha256'],
+                           linked_track_id=linked, match=match if linked else {},
+                           metadata=candidate_metadata, points=pts))
     if values:
         scan.update(rf_start_hz=min(v[1] for v in values), rf_stop_hz=max(v[1] for v in values))
     source(dict(tracks=tracks, scans=[scan], native=native, phase=[], spectra=[]), values, output)
@@ -133,7 +152,7 @@ def psd_source(paths, row_budget=512, bins=128):
                 spectra.append(dict(id='spectrum-' + str(len(spectra) + 1), s=scan_index, o=len(values),
                                     n=len(triples), ref=first, step=step, role='measurement', kind='spectrum',
                                     quality='Systematic PSD display samples; level relative to median of finite unmasked row bins',
-                                    floor=floor, unit=r.get('unit', 'unknown'), record=i + 1))
+                                    floor=floor, unit=r.get('unit', 'unknown'), record=i + 1, metadata=public_metadata(r, ('power',))))
                 values.extend(triples)
                 low, high = min(v[1] for v in triples), max(v[1] for v in triples)
                 scan['rf_start_hz'] = low if scan['rf_start_hz'] is None else min(low, scan['rf_start_hz'])
@@ -156,6 +175,14 @@ def render(meta, values, output):
         meta.setdefault(key, [])
     times = [s[k] for s in meta['scans'] for k in ('first_unix', 'last_unix') if s.get(k) is not None]
     frequencies = [s[k] for s in meta['scans'] for k in ('rf_start_hz', 'rf_stop_hz') if s.get(k) is not None and s[k] > 0]
+    for candidate in meta['native']:
+        for point in candidate.get('points', []):
+            if len(point) >= 2:
+                if isinstance(point[0], (int, float)) and math.isfinite(point[0]):
+                    times.append(point[0])
+                for frequency in point[1:3]:
+                    if isinstance(frequency, (int, float)) and not isinstance(frequency, bool) and math.isfinite(frequency) and frequency > 0:
+                        frequencies.append(frequency)
     if len(values):
         times += [float(values[:, 0].min()), float(values[:, 0].max())]
         frequencies += [float(values[:, 1].min()), float(values[:, 1].max())]
@@ -180,6 +207,19 @@ def render(meta, values, output):
         cursor = end
     if cursor != len(values):
         raise ValueError('unreferenced evidence points')
+    tracks_by_id = {q['id']: q for q in meta['tracks']}
+    for q in meta['native']:
+        linked = q.get('linked_track_id')
+        if linked:
+            track = tracks_by_id.get(linked)
+            if track is None or q.get('source_sha256') != meta['scans'][track['s']].get('sha256'):
+                raise ValueError('candidate link must resolve to retained evidence in the same source capture')
+    meta.setdefault('contexts', [])
+    meta.setdefault('native_reports', [])
+    for q in meta['tracks']:
+        ref = q.get('context_ref')
+        if ref is not None and (type(ref) is not int or not 0 <= ref < len(meta['contexts'])):
+            raise ValueError('object metadata context reference is invalid')
     meta.setdefault('telemetry', dict(fields={}))
     meta.setdefault('summary', {})
     packed_values = values.copy()
@@ -187,6 +227,8 @@ def render(meta, values, output):
     if not np.array_equal(packed_values[:, 0] + meta['t0'], values[:, 0]):
         raise ValueError('elapsed timestamp encoding is not lossless')
     packed = gzip.compress(packed_values.tobytes(), compresslevel=6, mtime=0)
+    meta['packedCoordinatesSHA256'] = hashlib.sha256(packed).hexdigest()
+    meta['metadata_scope'] = 'Public recorded object fields, shared source contexts, native report descriptors and full local-IQ statistical/format ledgers are embedded. Retained RF/time/excess coordinates use the lossless payload; native point records remain in metadata. Waveform IQ arrays, private runtime model objects and unrecorded per-point telemetry are not reconstructed.'
     encoded = json.dumps(meta, separators=(',', ':'), allow_nan=False).replace('<', '\\u003c')
     document = (ASSETS / 'template.html').read_text(encoding='utf-8')
     # Replace the script last so data cannot introduce new template substitutions.
@@ -199,6 +241,11 @@ def render(meta, values, output):
                     encoding='gzip / little-endian float64 triples: elapsed UTC seconds, frequency Hz, local excess dB',
                     scope='Retained traces and/or bounded PSD display samples; no inferred phase or decoded identity',
                     renderer_sha256={p.name: _digest(p) for p in assets()})
+    manifest['satellite_metadata_candidates'] = sum(bool(q.get('metadata')) for q in meta['native'])
+    native_points = [p for q in meta['native'] for p in q.get('points', [])]
+    finite = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    manifest['doppler_observed_samples'] = sum(len(p) >= 2 and finite(p[0]) and finite(p[1]) and p[1] > 0 for p in native_points)
+    manifest['doppler_model_samples'] = sum(len(p) >= 3 and finite(p[0]) and finite(p[1]) and finite(p[2]) and p[1] > 0 and p[2] > 0 for p in native_points)
     (output / 'data-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     return manifest
 
@@ -224,6 +271,8 @@ def integrate_report(output, inputs=()):
                 q = dict(q)
                 if key == 'native':
                     q['id'] = path.parent.name + '-' + q['id']
+                    if q.get('linked_track_id'):
+                        q['linked_track_id'] = path.parent.name + '-' + q['linked_track_id']
                 meta[key].append(q)
         values.extend(item['values'])
     if not meta['tracks'] and not meta['spectra']:
@@ -280,28 +329,37 @@ def archive_report(root, output):
     raw = json.loads((root / 'raw-results.json').read_text())
     scans = raw['scans']
     source_ids = {q['sha256']: i for i, q in enumerate(scans)}
-    tracks, values = [], []
+    tracks, values, contexts, context_ids = [], [], [], {}
     for q in raw['tracks']:
+        context = clean(q.get('context'))
+        context_key = json.dumps(context, sort_keys=True, allow_nan=False)
+        if context_key not in context_ids:
+            context_ids[context_key] = len(contexts)
+            contexts.append(context)
+        context_ref = context_ids[context_key]
         triples = np.column_stack((q['times_unix'], q['frequency_hz'], q['excess_db'])).tolist()
         tracks.append(dict(id=q['track_id'], s=source_ids[q['source_sha256']], o=len(values), n=len(triples),
                            kind=q['kind'], role=q['source_role'], quality=q['screen_quality'], ref=q['f_median_hz'],
                            step=q['step_hz'], shift=q['shift_hz'], rate=q['rate_peak_hz_s'], rms=q['rms_hz'],
-                           peers=q['state_consistent_common_peers']))
+                           peers=q['state_consistent_common_peers'], context_ref=context_ref,
+                           metadata=public_metadata(q, ('points', 'levels', 'times_unix', 'frequency_hz', 'excess_db', 'context'))))
         values.extend(triples)
     native_path = root / 'native-catalog.json'
     native = []
     if native_path.is_file():
         for q in json.loads(native_path.read_text())['candidates']:
+            candidate_metadata = public_metadata(q, ('points',))
+            candidate_metadata['additional_point_attributes'] = [public_metadata(v, ('t', 'f', 'model', 'resid', 'az', 'el', 'range_km', 'level')) for v in q['points']]
             native.append(dict(id=q['candidate_id'], name=q['name'], norad=q['norad'], tier=q['evidence_tier'],
                                warning=q['geometry_warning'], support=q['audit_match']['matched'],
+                               source_sha256=q['source_sha256'], linked_track_id=q['audit_match'].get('track_id') if q['audit_match']['matched'] else None,
+                               match=q['audit_match'], metadata=candidate_metadata,
                                points=[[v.get(k) for k in ('t', 'f', 'model', 'resid', 'az', 'el', 'range_km', 'level')] for v in q['points']]))
     ledger = root / 'local-iq-ledger.json'
-    phase = [{k: q.get(k) for k in ('path', 'role', 'samples', 'duration_s', 'sample_rate_hz',
-                'noncircularity', 'r1', 'r2', 'ellipse_axis_deg', 'median_iq_coherence',
-                'median_complementary_coherence', 'reason', 'metadata_sha_matches')}
-             for q in json.loads(ledger.read_text()).get('npz', [])] if ledger.is_file() else []
+    phase = json.loads(ledger.read_text()).get('npz', []) if ledger.is_file() else []
     inventory = root / 'feature-telemetry' / 'inventory.json'
-    meta = dict(tracks=tracks, scans=scans, native=native, phase=phase,
+    meta = dict(tracks=tracks, scans=scans, native=native, phase=phase, contexts=contexts,
+                native_reports=json.loads(native_path.read_text()).get('reports', []) if native_path.is_file() else [],
                 telemetry=json.loads(inventory.read_text()) if inventory.is_file() else dict(fields={}))
     result = render(meta, values, output)
     result['input_sha256'] = {p.name: _digest(p) for p in (root / 'raw-results.json', native_path, ledger, inventory) if p.is_file()}
