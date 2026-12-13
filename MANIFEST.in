@@ -52,3 +52,6 @@ include docs/GUI_VISUALS_STOP_AUDIT.md
 include docs/VISUALIZATION_INTEGRATION_AUDIT.md
 
 include docs/RUNTIME_DIAGNOSTICS_AUDIT.md
+
+include docs/OBSERVATORY.md
+recursive-include tools *.cjs

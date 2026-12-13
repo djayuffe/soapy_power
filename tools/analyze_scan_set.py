@@ -655,7 +655,7 @@ def generate(output, sessions, *, render_pdf=True):
     inputs += paths
     if any(p.is_relative_to(Path(output).resolve()) for p in paths):
         raise ValueError('output directory contains acquisition input')
-    with bundle(output, inputs) as stage:
+    with bundle(output, inputs, observatory=True) as stage:
         parts = []
         all_rows = []
         with (stage / 'telemetry.csv').open('w', newline='') as f:

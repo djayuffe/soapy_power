@@ -2,7 +2,7 @@
 
 // Only the selected asset is loaded. Polling does not reconstruct the viewer or reset its zoom.
 const visualBrowser = {session:null,key:null,items:[],total:0,offset:0,limit:200,selected:null,
-  loading:false,searchTimer:null,controller:null,previewController:null,serial:0,node:null,zoom:1,fit:true,requested:null,pdfPage:1,pdfPages:1,objectURL:null,revision:null,pdfReady:false,lastCatalog:0,previewTimer:null};
+  loading:false,searchTimer:null,controller:null,previewController:null,serial:0,node:null,zoom:1,fit:true,requested:null,pdfPage:1,pdfPages:1,objectURL:null,revision:null,observatoryURL:null,pdfReady:false,lastCatalog:0,previewTimer:null};
 const visualMath = {
   extension(name) {return String(name).split('.').pop().toLowerCase();},
   kind(name) {const ext=this.extension(name);return ['png','jpg','jpeg','webp','gif','svg'].includes(ext)?'image':ext==='pdf'?'pdf':ext==='html'?'html':'data';},
@@ -39,7 +39,7 @@ async function visualLoad(session,offset=0,force=false) {
     if(document.body.dataset.view!=='visuals'){visualBrowser.key=null;return;}
     visualBrowser.items=(reply.items||[]).filter(item=>typeof item.name==='string'&&visualMath.path(item.url,session));
     visualBrowser.lastCatalog=Date.now();
-    visualBrowser.total=reply.total;visualBrowser.offset=reply.offset??offset;visualBrowser.truncated=reply.truncated;visualBrowser.revision=reply.revision??null;
+    visualBrowser.observatoryURL=visualMath.path(reply.observatory_url,session);visualBrowser.total=reply.total;visualBrowser.offset=reply.offset??offset;visualBrowser.truncated=reply.truncated;visualBrowser.revision=reply.revision??null;
     put('visual-subtitle',`${session} · ${reply.total} matching / ${reply.available??reply.total}${reply.truncated?'+':''} available report files${reply.truncation_reason?' · '+reply.truncation_reason:''}`);
     visualList();
     const requested=visualBrowser.requested;visualBrowser.requested=null;
@@ -67,7 +67,7 @@ function visualSuspend() {
 }
 function visualSelectionChanged() {
   if(visualBrowser.session===model.selected)return;
-  visualSuspend();visualBrowser.requested=null;visualBrowser.session=null;visualBrowser.selected=null;visualBrowser.revision=null;
+  visualSuspend();visualBrowser.requested=null;visualBrowser.session=null;visualBrowser.observatoryURL=null;visualBrowser.selected=null;visualBrowser.revision=null;
   visualBrowser.items=[];visualBrowser.total=0;visualBrowser.offset=0;visualClear('Select Visuals to load this session’s report files.');visualList();
 }
 function visualFailure(message,item,page) {
@@ -92,6 +92,7 @@ function visualList() {
   visualControls();
 }
 function visualControls() {
+  $('visual-observatory').disabled=!visualBrowser.observatoryURL||visualBrowser.session!==model.selected;
   const index=visualFiltered().findIndex(item=>item.url===visualBrowser.selected?.url),n=visualFiltered().length;
   $('visual-prev').disabled=index<=0;$('visual-next').disabled=index<0||index>=n-1;
   const image=!!visualBrowser.selected&&['image','pdf'].includes(visualMath.kind(visualBrowser.selected.name));
@@ -185,6 +186,7 @@ function openVisualization(value) {
 // Binding follows pure helpers so validation can exercise filtering without a browser.
 $('visual-search').oninput=()=>{clearTimeout(visualBrowser.searchTimer);visualBrowser.searchTimer=setTimeout(()=>{if(model.selected)visualLoad(model.selected,0);},200);};
 $('visual-type').onchange=()=>{clearTimeout(visualBrowser.searchTimer);if(model.selected)visualLoad(model.selected,0);};
+$('visual-observatory').onclick=()=>{if(visualBrowser.observatoryURL)openVisualization(visualBrowser.observatoryURL);};
 $('visual-reload').onclick=()=>visualBrowserSync(true);$('visual-sessions').onclick=()=>setConsoleView('sessions');
 $('visual-page-prev').onclick=()=>visualLoad(model.selected,Math.max(0,visualBrowser.offset-visualBrowser.limit));
 $('visual-page-next').onclick=()=>visualLoad(model.selected,visualBrowser.offset+visualBrowser.limit);

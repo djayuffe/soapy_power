@@ -1,0 +1,329 @@
+"""Portable, lossless retained-evidence 3D reports; no network or browser dependency.
+
+PSD fallback is a bounded display sample, never a moving-track inference. Report
+builders call this inside their existing atomic publication transaction.
+"""
+import base64
+import datetime
+import gzip
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+ASSETS = Path(__file__).parent / 'web' / 'observatory'
+SOURCE = 'observatory-source.json'
+
+
+def assets():
+    return [Path(__file__), ASSETS / 'viewer.js', ASSETS / 'template.html']
+
+
+def clean(value):
+    from soapypower.doppler_evidence import json_ready
+    return json_ready(value)
+
+
+def source(meta, values, output):
+    """Intermediate coordinates remain absolute UTC doubles until packing."""
+    Path(output, SOURCE).write_text(json.dumps(clean(dict(meta=meta, values=values)), allow_nan=False), encoding='utf-8')
+
+
+def analysis_source(analysis, path, output):
+    """Export native in-memory estimates before summaries discard trace samples."""
+    a = analysis
+    t0 = float(a['t_ref'])
+    scan = dict(source=Path(path).name, session=Path(path).parent.name,
+                sha256=_digest(path), receiver=a.get('info', {}).get('receiver_state', {}).get('driver', 'unknown'),
+                role='measurement', first_unix=float(np.nanmin(a['T0'])), last_unix=float(np.nanmax(a['T1'])),
+                rf_start_hz=None, rf_stop_hz=None)
+    tracks, values = [], []
+    for band in a['bands']:
+        for q in band['tracks']:
+            if q['kind'] not in ('doppler', 'drift', 'common-mode drift'):
+                continue
+            t, f = map(np.asarray, q['points'])
+            levels = np.asarray(q['levels'])
+            if not (len(t) == len(f) == len(levels)):
+                raise ValueError('unaligned retained trace')
+            ok = np.isfinite(t) & np.isfinite(f) & (f > 0) & np.isfinite(levels)
+            triples = np.column_stack((t[ok] + t0, f[ok], levels[ok])).tolist()
+            if not triples:
+                continue
+            tracks.append(dict(id='trace-' + str(len(tracks) + 1), s=0, o=len(values), n=len(triples),
+                               kind=q['kind'], role='measurement', quality='descriptive retained linkage; no decoded identity',
+                               ref=float(np.median(f[ok])), step=float(q['step_hz']), shift=q.get('shift_hz'),
+                               rate=q.get('rate_peak_hz_s'), rms=q.get('rms_hz'), peers=q.get('common_motion_partners', 0)))
+            values.extend(triples)
+    native = []
+    for i, q in enumerate(a.get('doppler_post', {}).get('candidates', [])):
+        p = q.get('_points')
+        if not p:
+            continue
+        n = len(p['t'])
+        keys = ('t', 'f', 'f_model', 'resid_drift', 'az', 'el', 'rng', 'level')
+        pts = [[p[k][j] if k in p else None for k in keys] for j in range(n)]
+        native.append(dict(id='candidate-' + str(i + 1), name=q.get('name', 'Conditional candidate'),
+                           norad=q.get('norad'), tier=q.get('evidence_tier', 'conditional'),
+                           warning=q.get('geometry_warning'), support=False, points=pts))
+    if values:
+        scan.update(rf_start_hz=min(v[1] for v in values), rf_stop_hz=max(v[1] for v in values))
+    source(dict(tracks=tracks, scans=[scan], native=native, phase=[], spectra=[]), values, output)
+
+
+def _digest(path):
+    h = hashlib.sha256()
+    with Path(path).open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _epoch(value):
+    t = datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    return t.timestamp() if t.tzinfo is not None else float('nan')
+
+
+def psd_source(paths, row_budget=512, bins=128):
+    """Systematic rows/bins, no pooling, interpolation or mask reconstruction."""
+    values, spectra, scans = [], [], []
+    rows_per_file = max(1, row_budget // max(1, len(paths)))
+    for path in paths:
+        with Path(path).open('rb') as f:
+            count = sum(1 for line in f if line.endswith(b'\n'))
+        stride = max(1, int(np.ceil(count / rows_per_file)))
+        scan_index = len(scans)
+        scan = dict(source=Path(path).name, session=Path(path).parent.name, sha256=_digest(path),
+                    receiver='unknown', role='measurement', first_unix=None, last_unix=None,
+                    rf_start_hz=None, rf_stop_hz=None)
+        with Path(path).open('rb') as f:
+            for i, line in enumerate(f):
+                if not line.endswith(b'\n'):
+                    continue
+                r = json.loads(line)
+                try:
+                    start, stop = _epoch(r['time_start']), _epoch(r['time_stop'])
+                    step = float(r['step_hz'])
+                    first = float(r.get('first_bin_center_hz', r.get('start_hz')))
+                except (KeyError, ValueError, TypeError):
+                    continue
+                if not np.isfinite([start, stop, step, first]).all() or stop < start or step <= 0:
+                    continue
+                scan['first_unix'] = start if scan['first_unix'] is None else min(scan['first_unix'], start)
+                scan['last_unix'] = stop if scan['last_unix'] is None else max(scan['last_unix'], stop)
+                if i % stride:
+                    continue
+                power = np.asarray([np.nan if v is None else v for v in r['power']], float)
+                for k in set(r.get('masked_bins', [])) | set(r.get('estimated_bins', [])):
+                    if type(k) is not int or not 0 <= k < len(power):
+                        raise ValueError('invalid masked or estimated bin')
+                    power[k] = np.nan
+                if not str(r.get('unit', '')).startswith('dB'):
+                    power = 10 * np.log10(np.where(power > 0, power, np.nan))
+                finite = power[np.isfinite(power)]
+                if not len(finite):
+                    continue
+                floor = float(np.median(finite))
+                chosen = np.arange(0, len(power), max(1, int(np.ceil(len(power) / bins))))
+                triples = [[(start + stop) / 2, first + int(k) * step, float(power[k] - floor)]
+                           for k in chosen if np.isfinite(power[k]) and first + int(k) * step > 0]
+                if not triples:
+                    continue
+                spectra.append(dict(id='spectrum-' + str(len(spectra) + 1), s=scan_index, o=len(values),
+                                    n=len(triples), ref=first, step=step, role='measurement', kind='spectrum',
+                                    quality='Systematic PSD display samples; level relative to median of finite unmasked row bins',
+                                    floor=floor, unit=r.get('unit', 'unknown'), record=i + 1))
+                values.extend(triples)
+                low, high = min(v[1] for v in triples), max(v[1] for v in triples)
+                scan['rf_start_hz'] = low if scan['rf_start_hz'] is None else min(low, scan['rf_start_hz'])
+                scan['rf_stop_hz'] = high if scan['rf_stop_hz'] is None else max(high, scan['rf_stop_hz'])
+        if scan['first_unix'] is not None:
+            scans.append(scan)
+        elif any(q['s'] == scan_index for q in spectra):
+            raise ValueError('PSD samples have no valid UTC extent')
+    return dict(meta=dict(tracks=[], scans=scans, native=[], phase=[], spectra=spectra), values=values)
+
+
+def render(meta, values, output):
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    values = np.asarray(values, dtype='<f8').reshape(-1, 3)
+    if not np.isfinite(values).all() or (len(values) and np.any(values[:, 1] <= 0)):
+        raise ValueError('3D source coordinates must be finite with positive RF')
+    meta = clean(dict(meta))
+    for key in ('tracks', 'scans', 'native', 'phase', 'spectra'):
+        meta.setdefault(key, [])
+    times = [s[k] for s in meta['scans'] for k in ('first_unix', 'last_unix') if s.get(k) is not None]
+    frequencies = [s[k] for s in meta['scans'] for k in ('rf_start_hz', 'rf_stop_hz') if s.get(k) is not None and s[k] > 0]
+    if len(values):
+        times += [float(values[:, 0].min()), float(values[:, 0].max())]
+        frequencies += [float(values[:, 1].min()), float(values[:, 1].max())]
+    if not times:
+        # An empty coordinate frame carries no fabricated data or current timestamp.
+        times = [0, 1]
+    lo, hi = min(frequencies, default=1), max(frequencies, default=10)
+    meta.update(t0=min(times), t1=max(times) if max(times) > min(times) else min(times) + 1,
+                fmin=lo / 1.001 if lo == hi else lo, fmax=hi * 1.001 if lo == hi else hi,
+                pointCount=len(values), tracePointCount=sum(q['n'] for q in meta['tracks']),
+                spectrumPointCount=sum(q['n'] for q in meta['spectra']))
+    for q in meta['tracks'] + meta['spectra']:
+        if not (isinstance(q['o'], int) and isinstance(q['n'], int) and q['o'] >= 0 and q['n'] >= 0 and q['o'] + q['n'] <= len(values)):
+            raise ValueError('invalid evidence offset')
+        if not (0 <= q['s'] < len(meta['scans'])) or not np.isfinite(q['step']) or q['step'] <= 0:
+            raise ValueError('invalid evidence source or FFT spacing')
+    covered = sorted((q['o'], q['o'] + q['n']) for q in meta['tracks'] + meta['spectra'])
+    cursor = 0
+    for start, end in covered:
+        if start != cursor:
+            raise ValueError('overlapping or missing evidence offsets')
+        cursor = end
+    if cursor != len(values):
+        raise ValueError('unreferenced evidence points')
+    meta.setdefault('telemetry', dict(fields={}))
+    meta.setdefault('summary', {})
+    packed_values = values.copy()
+    packed_values[:, 0] -= meta['t0']
+    if not np.array_equal(packed_values[:, 0] + meta['t0'], values[:, 0]):
+        raise ValueError('elapsed timestamp encoding is not lossless')
+    packed = gzip.compress(packed_values.tobytes(), compresslevel=6, mtime=0)
+    encoded = json.dumps(meta, separators=(',', ':'), allow_nan=False).replace('<', '\\u003c')
+    document = (ASSETS / 'template.html').read_text(encoding='utf-8')
+    # Replace the script last so data cannot introduce new template substitutions.
+    document = document.replace('__JS__', (ASSETS / 'viewer.js').read_text(encoding='utf-8'))
+    document = document.replace('__PAYLOAD__', base64.b64encode(packed).decode()).replace('__META__', encoded)
+    (output / 'index.html').write_text(document, encoding='utf-8')
+    manifest = dict(version=1, points=len(values), tracks=len(meta['tracks']), spectra=len(meta['spectra']),
+                    captures=len(meta['scans']), native_candidates=len(meta['native']), phase_products=len(meta['phase']),
+                    payload_sha256=hashlib.sha256(packed).hexdigest(), lossless_retained_time_frequency_excess_roundtrip=True,
+                    encoding='gzip / little-endian float64 triples: elapsed UTC seconds, frequency Hz, local excess dB',
+                    scope='Retained traces and/or bounded PSD display samples; no inferred phase or decoded identity',
+                    renderer_sha256={p.name: _digest(p) for p in assets()})
+    (output / 'data-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    return manifest
+
+
+def integrate_report(output, inputs=()):
+    """Called before bundle hashing/publication; errors abort the transaction."""
+    output = Path(output)
+    sources = ([output / SOURCE] if (output / SOURCE).is_file() else
+               sorted(p for p in output.glob('part-*/' + SOURCE) if p.is_file()))
+    meta = dict(tracks=[], scans=[], native=[], phase=[], spectra=[])
+    values = []
+    paths = sorted(set(Path(p) for p in inputs if Path(p).suffix == '.jsonl' and Path(p).is_file()))
+    for path in sources:
+        item = json.loads(path.read_text())
+        m = item['meta']
+        for key in ('tracks', 'spectra'):
+            for q in m.get(key, []):
+                q = dict(q, o=q['o'] + len(values), s=q['s'] + len(meta['scans']))
+                q['id'] = path.parent.name + '-' + q['id']
+                meta[key].append(q)
+        for key in ('scans', 'native', 'phase'):
+            for q in m.get(key, []):
+                q = dict(q)
+                if key == 'native':
+                    q['id'] = path.parent.name + '-' + q['id']
+                meta[key].append(q)
+        values.extend(item['values'])
+    if not meta['tracks'] and not meta['spectra']:
+        item = psd_source(paths)
+        if item['values']:
+            meta['scans'] = item['meta']['scans']
+            meta['spectra'] = item['meta']['spectra']
+            values = item['values']
+    inventory = output / 'feature-telemetry' / 'inventory.json'
+    if not inventory.is_file() and paths:
+        from soapypower.report_telemetry import generate
+        generate(paths, inventory.parent)
+    if inventory.is_file():
+        meta['telemetry'] = json.loads(inventory.read_text())
+    result = render(meta, values, output / 'observatory')
+    summary_path = output / 'summary.json'
+    if summary_path.is_file():
+        summary = json.loads(summary_path.read_text())
+        summary.setdefault('report_features', {})['observatory'] = dict(
+            available=True, report='observatory/index.html', manifest='observatory/data-manifest.json',
+            points=result['points'], tracks=result['tracks'], sampled_psd_rows=result['spectra'])
+        summary_path.write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
+    index = output / 'index.html'
+    if index.is_file():
+        previous = index.read_text(encoding='utf-8')
+    else:
+        import html
+        from urllib.parse import quote
+        links = []
+        for path in sorted(output.rglob('*')):
+            relative = path.relative_to(output)
+            if (path.is_file() and not any(part.startswith('.') for part in relative.parts)
+                    and path.resolve().is_relative_to(output.resolve()) and path.name != SOURCE):
+                name = relative.as_posix()
+                links.append('<li><a href="' + quote(name, safe='/') + '">' + html.escape(name) + '</a></li>')
+        previous = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                    '<title>Scan report</title><h1>Scan report</h1><h2>Published reports and data</h2><ul>'
+                    + ''.join(links) + '</ul>')
+    begin, end = '<!-- observatory:start -->', '<!-- observatory:end -->'
+    section = begin + '<section><h2>3D radio observatory</h2><p><a href="observatory/index.html">Open interactive 3D evidence</a> · <a href="observatory/data-manifest.json">Data provenance</a></p><p>Recorded traces, sampled spectra, saved sky geometry and available local IQ statistics. Empty modes indicate unavailable evidence. Graphics controls include scientific and cinematic styles, camera angles, selection CSV and 8K PNG export.</p></section>' + end
+    if begin in previous and end in previous:
+        start, stop = previous.index(begin), previous.index(end) + len(end)
+        previous = previous[:start] + section + previous[stop:]
+    else:
+        position = previous.rfind('</body>')
+        previous = previous[:position] + section + previous[position:] if position >= 0 else previous + section
+    index.write_text(previous, encoding='utf-8')
+    return result
+
+
+def archive_report(root, output):
+    """Build the same component from an all-scan retained-evidence archive."""
+    root = Path(root)
+    raw = json.loads((root / 'raw-results.json').read_text())
+    scans = raw['scans']
+    source_ids = {q['sha256']: i for i, q in enumerate(scans)}
+    tracks, values = [], []
+    for q in raw['tracks']:
+        triples = np.column_stack((q['times_unix'], q['frequency_hz'], q['excess_db'])).tolist()
+        tracks.append(dict(id=q['track_id'], s=source_ids[q['source_sha256']], o=len(values), n=len(triples),
+                           kind=q['kind'], role=q['source_role'], quality=q['screen_quality'], ref=q['f_median_hz'],
+                           step=q['step_hz'], shift=q['shift_hz'], rate=q['rate_peak_hz_s'], rms=q['rms_hz'],
+                           peers=q['state_consistent_common_peers']))
+        values.extend(triples)
+    native_path = root / 'native-catalog.json'
+    native = []
+    if native_path.is_file():
+        for q in json.loads(native_path.read_text())['candidates']:
+            native.append(dict(id=q['candidate_id'], name=q['name'], norad=q['norad'], tier=q['evidence_tier'],
+                               warning=q['geometry_warning'], support=q['audit_match']['matched'],
+                               points=[[v.get(k) for k in ('t', 'f', 'model', 'resid', 'az', 'el', 'range_km', 'level')] for v in q['points']]))
+    ledger = root / 'local-iq-ledger.json'
+    phase = [{k: q.get(k) for k in ('path', 'role', 'samples', 'duration_s', 'sample_rate_hz',
+                'noncircularity', 'r1', 'r2', 'ellipse_axis_deg', 'median_iq_coherence',
+                'median_complementary_coherence', 'reason', 'metadata_sha_matches')}
+             for q in json.loads(ledger.read_text()).get('npz', [])] if ledger.is_file() else []
+    inventory = root / 'feature-telemetry' / 'inventory.json'
+    meta = dict(tracks=tracks, scans=scans, native=native, phase=phase,
+                telemetry=json.loads(inventory.read_text()) if inventory.is_file() else dict(fields={}))
+    result = render(meta, values, output)
+    result['input_sha256'] = {p.name: _digest(p) for p in (root / 'raw-results.json', native_path, ledger, inventory) if p.is_file()}
+    Path(output, 'data-manifest.json').write_text(json.dumps(result, indent=2) + '\n')
+    return result
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--archive', required=True, type=Path, help='Retained-evidence archive directory')
+    parser.add_argument('--out', required=True, type=Path, help='Separate generated visualization directory')
+    args = parser.parse_args(argv)
+    if args.archive.resolve() == args.out.resolve() or args.archive.resolve().is_relative_to(args.out.resolve()):
+        parser.error('output must not contain the archive input directory')
+    from tools.report_bundle import bundle
+    inputs = [args.archive / name for name in ('raw-results.json', 'native-catalog.json',
+              'local-iq-ledger.json', 'feature-telemetry/inventory.json') if (args.archive / name).is_file()]
+    with bundle(args.out, inputs + assets()) as stage:
+        result = archive_report(args.archive, stage)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    main()

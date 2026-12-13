@@ -870,6 +870,7 @@ class Control:
                 attempts=len(job.get('attempts', [])),
                 recoveries=0,
                 report_url=self.report_link(folder),
+                observatory_url=self.observatory_link(folder),
                 report_revision=self.report_revision(folder),
                 rate_hz=None,
                 centers=None,
@@ -936,6 +937,7 @@ class Control:
             attempts=len(objects(capture.get('attempts'))),
             recoveries=sum(x.get('failure_class') == 'transport' for x in objects(capture.get('attempts'))),
             report_url=link,
+            observatory_url=self.observatory_link(folder),
             report_revision=self.report_revision(folder),
             rate_hz=cfg.get('sample_rate_hz', report.get('sample_rate_hz')),
             centers=len(cfg.get('centers_hz') or []) if isinstance(cfg.get('centers_hz'), list) else 0 or None,
@@ -1075,6 +1077,7 @@ class Control:
                                 'suite-',
                                 'okt-',
                                 'expert-',
+                                'doppler-archive-',
                             )
                         )
                     ):
@@ -1672,6 +1675,19 @@ class Control:
             raise ValueError('Original supported scan settings are unavailable; configure a new scan')
         return self.enqueue(scan_arguments(payload))
 
+    def observatory_link(self, folder):
+        """Only published, session-contained 3D reports may be opened."""
+        for name in ('analysis/observatory/index.html', 'report/observatory/index.html',
+                     'analysis/uber-3d/index.html', 'report/uber-3d/index.html'):
+            path = folder / name
+            try:
+                if (path.is_file() and (folder / name.split('/')[0]).resolve().is_relative_to(folder.resolve())
+                        and path.resolve().is_relative_to((folder / name.split('/')[0]).resolve())):
+                    return '/files/' + quote(folder.name) + '/' + name
+            except (OSError, RuntimeError):
+                continue
+        return None
+
     def visuals(self, folder, limit=200):
         """Published aliases only: hidden report generations are not duplicate gallery entries."""
         stamp = time.monotonic()
@@ -1761,7 +1777,7 @@ class Control:
         primary = {'index.html', 'atlas.html', 'full-analysis.pdf', 'report.pdf', 'synthesis.pdf'}
         result = sorted(
             {row['url']: row for row in result}.values(),
-            key=lambda x: (Path(x['name']).name not in primary, x['name'].count('/'), x['name']),
+            key=lambda x: (0 if x['name'].endswith(('/observatory/index.html', '/uber-3d/index.html')) else 1 if Path(x['name']).name in primary else 2, x['name'].count('/'), x['name']),
         )
         with self.lock:
             self.visual_cache[key] = (signature, stamp, result, truncated[0])
@@ -1815,6 +1831,7 @@ class Control:
             if len(found) > 5000
             else None,
             report_url=self.report_link(folder),
+                observatory_url=self.observatory_link(folder),
         )
 
     def detail(self, name):

@@ -69,7 +69,7 @@ def writer_lock(dest):
 
 
 @contextlib.contextmanager
-def bundle(destination, inputs=()):
+def bundle(destination, inputs=(), *, observatory=False):
     """Yield a private staging directory, publish only after successful completion.
 
     Legacy real directories are archived intact during the first migration. That
@@ -83,12 +83,18 @@ def bundle(destination, inputs=()):
     with writer_lock(dest):
         started = datetime.datetime.now(datetime.timezone.utc).isoformat()
         began = time.monotonic()
+        if observatory:
+            from soapypower.observatory import assets
+            inputs = list(inputs) + assets()
         before = hashes(inputs)
         stage = Path(tempfile.mkdtemp(prefix='generation-', dir=generations))
         link = dest.parent / ('.' + dest.name + '-' + uuid.uuid4().hex)
         archived = None
         try:
             yield stage
+            if observatory:
+                from soapypower.observatory import integrate_report
+                integrate_report(stage, inputs)
             if hashes(inputs) != before:
                 raise RuntimeError('source evidence changed during generation; publication refused')
             files = hashes(sorted(p for p in stage.rglob('*') if p.is_file()))

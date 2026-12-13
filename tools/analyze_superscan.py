@@ -999,6 +999,8 @@ def _generate(output_override=None):
         s['doppler_post']['candidate_csv'] = f'{tag}_doppler_candidates.csv'
         s['doppler_post']['controls_csv'] = f'{tag}_doppler_controls.csv'
     views = [viewer(A, Bd, out, tag) for Bd in A['bands']]
+    from soapypower.observatory import analysis_source
+    analysis_source(A, src, out)
     (out / f'{tag}_summary.json').write_text(json.dumps(de.json_ready(s), indent=1, allow_nan=False))
     with open(out / f'{tag}_tracks.csv', 'w', newline='') as fh:
         w = csv.writer(fh); w.writerow(['band', 'kind', 'model', 'f_median_mhz', 't_start_s', 't_end_s', 'points', 'shift_hz', 'rate_peak_hz_s', 'rms_hz', 'tca_s', 'f0_mhz', 'mean_level_db',
@@ -1053,7 +1055,7 @@ def main():
     if (src.parent.parent/'catalog'/'catalog.json').exists(): inputs.append(src.parent.parent/'catalog'/'catalog.json')   # the locator's live catalogue
     for option in ('--bands','--qth','--satdb'):
         if option in sys.argv: inputs.append(Path(sys.argv[sys.argv.index(option)+1]))
-    with bundle(dest, inputs) as stage:
+    with bundle(dest, inputs, observatory=True) as stage:
         rc = _generate(stage)
         if rc: raise RuntimeError('analysis failed; publication refused')
     return 0

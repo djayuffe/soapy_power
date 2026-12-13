@@ -387,7 +387,7 @@ def main():
         if (src.parent/name).exists(): inputs.append(src.parent/name)
     for option in ('--bands','--qth','--satdb'):
         if option in sys.argv: inputs.append(Path(sys.argv[sys.argv.index(option)+1]))
-    with bundle(dest, inputs) as stage:
+    with bundle(dest, inputs, observatory=True) as stage:
         rc = _generate(stage)
         if rc: raise RuntimeError('analysis failed; publication refused')
     return 0

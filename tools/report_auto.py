@@ -442,7 +442,7 @@ def main(argv=None):
     elif options.reference:
         inputs.append(options.reference)
     try:
-        with bundle(out, inputs) as stage:
+        with bundle(out, inputs, observatory=True) as stage:
             if _generate(stage, options):
                 raise RuntimeError('report stages failed; publication refused')
         (sess / 'report-failure.txt').unlink(missing_ok=True)

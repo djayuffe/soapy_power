@@ -342,6 +342,7 @@ function renderEmpty() {
   put('spectrum-subtitle', 'No frame loaded');
   $('spectrum-empty').hidden = false;
   $('report-link').hidden = true;
+  $('observatory-link').hidden = true;
   $('open-atlas').hidden = true;
   $('open-expert-job').hidden = true;
   $('control-status').hidden = true;
@@ -366,6 +367,9 @@ function renderDetail() {
   put('record-note', session.expert ? 'Rows passing all recorded receive guards' : session.records == null ? 'Awaiting confirmed totals' : 'Confirmed saved records');
   put('recovery-value', session.recoveries);
   put('selected-name', session.id);
+  const observatory = $('observatory-link');
+  observatory.hidden = !session.observatory_url?.startsWith('/files/');
+  if (!observatory.hidden) observatory.href = session.observatory_url;
   const report = $('report-link');
   report.hidden = !session.report_url?.startsWith('/files/');
   if (!report.hidden) report.href = session.report_url;
