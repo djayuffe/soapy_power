@@ -18,3 +18,26 @@ Data served by the receiver host, not bundled:
 * Terrain: Kartverket DTM/DOM (hoydedata.no), CC BY 4.0, via wcs.geonorge.no.
 * Satellites: SatNOGS DB, CC BY-SA 4.0; orbital elements from SatNOGS / CelesTrak.
 * Address lookup (optional): Kartverket address register (ws.geonorge.no).
+
+Added scene components:
+
+* `vendor/astronomy-2.1.19.min.js`: Astronomy Engine 2.1.19, Don Cross,
+  MIT. Unmodified official release; full notice in `astronomy-LICENSE.txt`.
+  SHA-256 `f41139a87941ea017ab902b954c9389fa27ea72083d7fab4971756d7769d14e6`.
+  Source: https://github.com/cosinekitty/astronomy/tree/v2.1.19/source/js
+* `bright-stars.json`: numeric bright-star astrometry derived from ESA 1997,
+  Hipparcos Main Catalogue I/239, Johnson V < 3.5, via CDS VizieR's Harvard
+  mirror. Epoch J1991.25, ICRS; proper motions in mas/year, RA includes cos(dec).
+  Display designations cross-matched to Hoffleit & Warren 1991, V/50, within
+  0.02 degrees; HIP remains the primary identifier. This factual data extract
+  is attributed separately from the software MIT license. Full source hashes,
+  selection and retrieval date are embedded in the JSON.
+  https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=I/239/hip_main
+  https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=V/50/catalog
+  CDS data-use policy: https://cds.unistra.fr/vizier-org/licences_vizier.html
+
+Optional local roads, building footprints, water and green-area context:
+© OpenStreetMap contributors, Open Database License 1.0 (ODbL).
+https://www.openstreetmap.org/copyright
+Downloaded feature caches retain source hashes and timestamps; map images retain
+visible attribution. The OSM database is separately licensed from application code.

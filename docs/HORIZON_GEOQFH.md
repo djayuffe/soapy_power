@@ -157,3 +157,8 @@ mask and show the profile under the strongest tracks.
 
 Terrain © Kartverket (hoydedata.no), CC BY 4.0. Satellite data © SatNOGS DB,
 CC BY-SA 4.0.
+
+Sky POV now projects real raster terrain and an offline astronomical sky, and
+the antenna/propagation views expose QFH drafts and WGS84 geometry controls.
+See [terrain and 3D scene modelling](SKY_TERRAIN_3D.md) for scales, source data,
+physical assumptions and report metadata.

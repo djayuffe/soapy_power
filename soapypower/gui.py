@@ -51,6 +51,13 @@ GEOQFH_FILES = frozenset(
         'bridge.js',
         'app.js',
         'LICENSES.md',
+        'scene-model.js',
+        'scene-overlays.js',
+        'scene-map.js',
+        'scene-sea.js',
+        'bright-stars.json',
+        'vendor/astronomy-2.1.19.min.js',
+        'vendor/astronomy-LICENSE.txt',
         'vendor/plotly-3.3.1.min.js',
         'vendor/satellite-6.0.1.min.js',
         'vendor/proj4-2.12.1.min.js',
@@ -262,10 +269,11 @@ def scan_plan(payload):
     workflow = payload.get('workflow', 'satellite')
     if payload.get('device', 'b200') != 'b200' or workflow not in LONG_WORKFLOWS:
         return None
-    rate = number(payload.get('rate_msps', 2), 2, 8, 'Sample rate', True)
+    defaults = bandplan.FOCUSED_DEFAULTS if workflow == 'satellite' and payload.get('plan') in bandplan.FOCUSED_TARGETS else {}
+    rate = number(payload.get('rate_msps', defaults.get('rate_msps', 2)), 2, 8, 'Sample rate', True)
     if rate not in bandplan.RATES:
         raise ValueError('Sample rate must be 2, 4 or 8 MS/s')
-    dwell = dwell_text(payload.get('dwell_s', 0.5))
+    dwell = dwell_text(payload.get('dwell_s', defaults.get('dwell_s', 0.5)))
     if workflow == 'hopscan':
         p = bandplan.hopscan_plan(payload.get('range_mhz', '140-150'), rate)
     else:
@@ -275,7 +283,7 @@ def scan_plan(payload):
         bands = payload.get('bands') if name == 'custom' else None
         if name != 'custom' and payload.get('bands') not in (None, ''):
             raise ValueError('Custom bands need the custom band plan')
-        p = bandplan.build(name, rate, number(payload.get('dither_khz', 300), 0, 9999, 'LO dither', True), bands)
+        p = bandplan.build(name, rate, number(payload.get('dither_khz', defaults.get('dither_khz', 300)), 0, 9999, 'LO dither', True), bands)
     return p, float(dwell)
 
 
@@ -298,7 +306,9 @@ def acquisition_arguments(payload):
         raise ValueError('Bands, range and dwell apply to satellite and hop scans')
     if 'range_mhz' in payload and workflow != 'hopscan':
         raise ValueError('A frequency range applies to the hop scan')
-    gain = payload.get('gain', 60)
+    from soapypower import bandplan
+    focused = workflow == 'satellite' and payload.get('plan') in bandplan.FOCUSED_TARGETS
+    gain = payload.get('gain', bandplan.FOCUSED_DEFAULTS['gain'] if focused else 60)
     if gain != 'auto':
         gain = number(gain, 0, 76 if workflow == 'satellite' else 70, 'Gain')
     if device == 'bladerf' and workflow != 'fullrange':
@@ -625,6 +635,8 @@ class Control:
         from soapypower.terrain import TerrainService
 
         self.terrain = TerrainService(self.repo, self.sessions)
+        from soapypower.map_context import MapContext
+        self.map_context = MapContext(self.sessions)
 
     def satellite_view(self, query):
         from soapypower.satellites import instant
@@ -1404,7 +1416,7 @@ class Control:
         )
         basis = dict(measured or model)
         basis.pop('sessions', None)
-        out = bandplan.summary(p, seconds, dwell, data.get('gain', 60), **basis)
+        out = bandplan.summary(p, seconds, dwell, args[args.index('--superscan-gain') + 1] if not hop else data.get('gain', 60), **basis)
         out.update(supported=True, workflow=data.get('workflow', 'satellite'), seconds=seconds, dwell_s=dwell)
         out['calibration'] = dict(
             source='measured' if measured else 'model',
@@ -2248,12 +2260,19 @@ class Handler(BaseHTTPRequestHandler):
                     '.js': 'text/javascript; charset=utf-8',
                     '.css': 'text/css; charset=utf-8',
                     '.md': 'text/plain; charset=utf-8',
+                    '.txt': 'text/plain; charset=utf-8',
+                    '.json': 'application/json',
                 }[p.suffix]
                 self.send_file(p, kind, {})
             elif url.path == '/api/horizon':
                 from soapypower.terrain import status
 
                 self.send(200, status(control.sessions))
+            elif url.path == '/api/geoqfh/map':
+                try:
+                    self.send(200, control.map_context.status(int(parse_qs(url.query).get('radius_m', ['1000'])[0])))
+                except ValueError as error:
+                    self.send(400, {'error': str(error)})
             elif url.path == '/api/geoqfh/catalog':
                 from soapypower.geoqfh import catalog
 
@@ -2530,6 +2549,8 @@ class Handler(BaseHTTPRequestHandler):
                     result['preview'] = antenna.preview(profile)
                 else:
                     raise ValueError('Choose antenna save, preview or clear')
+            elif self.path == '/api/geoqfh/map':
+                result = c.map_context.start(data.get('radius_m', 1000))
             elif self.path == '/api/antenna/compile':
                 # Bounded CPU child with no receiver lease or device access.
                 from soapypower import antenna

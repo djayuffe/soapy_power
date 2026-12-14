@@ -526,7 +526,7 @@ fi
 
 # ---- 3d. superscan (request key, integer 1): interleaved satellite-band scan, all bands revisited every sweep.
 # Full description: docs/SUPERSCAN.md.
-#   superscan_plan   sat | sat-full | sat-s | sat-wx | sat-l | sat-amateur | sat-gnss | sat-all | custom (default sat-full)
+#   superscan_plan   sat | sat-137 | sat-435 | sat-137-435 | sat-full | sat-s | sat-wx | sat-l | sat-amateur | sat-gnss | sat-all | custom (default sat-full)
 #                    tools/satplan.py: DC >= 100 kHz outside every band; custom takes superscan_bands "137-138,435-438" (MHz)
 #   dwell            0.25 | 0.5 | 1 | 2 s per hop (default 0.5); the sweep period is about hops x (dwell + 0.16 s)
 #   superscan_rate   8 | 4 | 2 MS/s (default 8)                   sat-full: 5 / 11 / 20 hops (14 / 26 / 44 with a 300 kHz

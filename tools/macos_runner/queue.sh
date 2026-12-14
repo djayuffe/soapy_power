@@ -7,7 +7,7 @@
 # Request: [--seconds N] [--gain DB] [--antenna RX2|TX/RX] [--input antenna|terminated] [--procedure suite|baseline|fullrange]
 #   [--device b200|bladerf] [--bladerf-job dense-dc|survey|survey-anchor|dense-dc+survey] [--plan-args "--no-telemetry"]
 #   [--overflow-probe 1] [--hopscan 1 [--hopscan-range LO-HI] [--hopscan-rate 2|4|8]]
-#   [--superscan 1] [--superscan-plan sat|sat-full|sat-s|sat-wx|sat-l|sat-amateur|sat-gnss|sat-all|custom]
+#   [--superscan 1] [--superscan-plan sat|sat-137|sat-435|sat-137-435|sat-full|sat-s|sat-wx|sat-l|sat-amateur|sat-gnss|sat-all|custom]
 #   [--superscan-bands "137-138,435-438"] (MHz, with --superscan-plan custom) [--superscan-gain auto|DB]
 #   [--superscan-rate 8|4|2] [--superscan-dither KHZ] [--dwell 0.25|0.5|1|2] (seconds per hop, superscan and hopscan)
 #   [--satdb-refresh 1] [--reanalyze hopscan-…|superscan-…|fullrange-…]
@@ -189,7 +189,7 @@ case "$PLANARGS" in *[!A-Za-z0-9\ .=_-]*) die "--plan-args: letters, digits, spa
 [ -z "$SGAIN" ] || [ "$SGAIN" = auto ] || { [[ "$SGAIN" =~ ^[0-9]{1,2}(\.[0-9])?$ ]] && awk -v g="$SGAIN" 'BEGIN{exit !(g<=76)}'; } || die "--superscan-gain: auto or 0-76 dB"
 [ -z "$SDITH" ] || [[ "$SDITH" =~ ^[0-9]{1,4}$ ]] || die "--superscan-dither: kHz"
 [ -z "$SRATE" ] || [[ "$SRATE" =~ ^(2|4|8)$ ]] || die "--superscan-rate: 2 | 4 | 8"
-[ -z "$SPLAN" ] || [[ "$SPLAN" =~ ^(sat|sat-full|sat-s|sat-wx|sat-l|sat-amateur|sat-gnss|sat-all|custom)$ ]] || die "--superscan-plan: sat | sat-full | sat-s | sat-wx | sat-l | sat-amateur | sat-gnss | sat-all | custom"
+[ -z "$SPLAN" ] || [[ "$SPLAN" =~ ^(sat|sat-137|sat-435|sat-137-435|sat-full|sat-s|sat-wx|sat-l|sat-amateur|sat-gnss|sat-all|custom)$ ]] || die "--superscan-plan: sat | sat-137 | sat-435 | sat-137-435 | sat-full | sat-s | sat-wx | sat-l | sat-amateur | sat-gnss | sat-all | custom"
 [ -z "$SBANDS" ] || { [ "${#SBANDS}" -le 400 ] && [[ "$SBANDS" =~ ^[0-9.,\;\ -]+$ ]]; } || die "--superscan-bands: MHz ranges such as 137-138,435-438"
 { [ -n "$SBANDS" ] && [ "$SPLAN" = custom ] && [ "$SUP" = 1 ]; } || { [ -z "$SBANDS" ] && [ "$SPLAN" != custom ]; } || die "--superscan-plan custom and --superscan-bands go together (with --superscan 1)"
 if [ -n "$HRANGE" ]; then

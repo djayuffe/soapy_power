@@ -219,3 +219,17 @@ def test_catalogue_endpoint(server):
     assert body['satellites'] == 1 and body['scope'] == 'band'
     with pytest.raises(urllib.error.HTTPError):
         get(url + '/api/geoqfh/catalog?scope=band&lo_mhz=x&hi_mhz=146')
+
+
+def test_map_context_cache_api_and_csrf_download(server, monkeypatch):
+    control, url = server
+    result=json.loads(get(url+'/api/geoqfh/map?radius_m=1000').read())
+    assert not result['configured'] and result['radius_m']==1000
+    monkeypatch.setattr(control.map_context,'start',lambda radius: {'state':'running','radius_m':radius})
+    assert json.loads(post(control,url,'/api/geoqfh/map',{'radius_m':500}).read())['radius_m']==500
+    with pytest.raises(urllib.error.HTTPError) as error:
+        post(control,url,'/api/geoqfh/map',{'radius_m':500},token='invalid')
+    assert error.value.code==403
+    with pytest.raises(urllib.error.HTTPError) as error:
+        get(url+'/api/geoqfh/map?radius_m=999999')
+    assert error.value.code==400

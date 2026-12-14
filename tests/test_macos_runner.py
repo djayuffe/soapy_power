@@ -61,6 +61,18 @@ class MacosRunnerTests(unittest.TestCase):
     def queue(self, *args):
         return self.run_script(self.repo / 'tools' / 'macos_runner' / 'queue.sh', *args)
 
+    def test_focused_satellite_requests_survive_shell_and_runner_validation(self):
+        import runpy
+        validate = runpy.run_path(str(RUNNER / 'runner.py'))['validate']
+        for name in ('sat-137', 'sat-435', 'sat-137-435'):
+            queued = self.queue('scan', '--seconds', '600', '--superscan', '1', '--superscan-plan', name,
+                                '--superscan-rate', '4', '--superscan-dither', '300', '--superscan-gain', 'auto', '--dwell', '0.25')
+            self.assertEqual(queued.returncode, 0, queued.stderr)
+            body = plistlib.loads((self.sessions / 'queue' / (queued.stdout.strip() + '.json')).read_bytes())
+            checked = validate(body)
+            self.assertEqual(checked['superscan_plan'], name)
+            self.assertEqual((checked['superscan_rate'], checked['superscan_gain'], checked['dwell']), ('4', 'auto', '0.25'))
+
     def test_scripts_parse(self):
         for script in sorted(RUNNER.glob('*.sh')):
             self.assertEqual(self.run_script('-n', script).returncode, 0, script.name)

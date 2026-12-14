@@ -541,3 +541,54 @@ See [Doppler evidence](DOPPLER_EVIDENCE.md) for trace tiers, same-data corrobora
 time-shift eligibility, uncalibrated label provenance, below-horizon warnings,
 sample versus host timing, strict JSON and linked PDF navigation. These checks
 run in the native analyzer and automatic report pipeline.
+
+### Focused 137 MHz and 435–438 MHz modes
+
+The scan dialog has **137 MHz**, **435–438 MHz** and **Both bands** buttons.
+These select `sat-137`, `sat-435` and `sat-137-435`. Each includes 25 kHz on
+both sides of each nominal band: 136.975–138.025 MHz and/or
+434.975–438.025 MHz. Edge guards retain signals Doppler-shifted across nominal
+band boundaries; they are not a substitute for correct receiver frequency calibration.
+
+The GUI starting setup is 4 MS/s, 16,384 FFT bins (244.140625 Hz bin spacing),
+0.25 s dwell, 300 kHz LO dither and automatic guarded gain. It preserves the
+selected duration, RX input and schedule. All controls remain adjustable after
+selecting a mode. FFT spacing is not the window's equivalent noise bandwidth.
+The API uses these same defaults when a focused plan omits these settings.
+The band-plan selector also applies the starting setup when the user selects
+one of the focused plans. Loading a saved scan retains its explicit settings.
+
+| Mode | Nominal coverage | Hops at starting setup | Estimated revisit |
+| --- | --- | --- | --- |
+| `sat-137` | 137–138 MHz | 3 | 1.22 s |
+| `sat-435` | 435–438 MHz | 5 | 2.04 s |
+| `sat-137-435` | both bands, interleaved | 8 | 3.26 s |
+
+These are modeled revisits using 0.157 s hop overhead; the GUI substitutes
+measured history where available. Pilots, gain calibration, faults and report
+generation add wall time. The existing transport pilot can fall back to 2 MS/s
+and rebuild the plan. Every frequency, including guard edges, has at least two
+trusted LO views with the starting dither and remains outside the 100 kHz LO/DC
+exclusion. Disabling dither removes that guarantee. No unique satellite identity
+is inferred solely from receiving these bands.
+
+These modes use the existing supervised B200 acquisition, telemetry policy,
+gain/headroom guard, partitioned retries, pause/resume and automatic reports,
+including the standard anti-spur pipeline and frozen satellite evidence.
+They produce averaged spectra and the existing configured diagnostics; these
+buttons do not enable continuous full-band raw IQ recording or demodulation.
+
+Equivalent CLI requests (queue one of these, after reviewing the physical input):
+
+```sh
+tools/macos_runner/queue.sh scan --seconds 600 --superscan 1 \
+  --superscan-plan sat-137 --superscan-rate 4 --superscan-dither 300 \
+  --superscan-gain auto --dwell 0.25 --antenna RX2 --input antenna
+# Replace sat-137 with sat-435 or sat-137-435 for the other modes.
+```
+
+Preview without hardware or queueing:
+
+```sh
+python tools/satplan.py --summary sat-435 --rate 4 --dither 300 --dwell 0.25 --seconds 600
+```

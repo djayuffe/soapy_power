@@ -5,7 +5,8 @@ the receiver host: orbital elements and downlinks from the local SatNOGS cache
 (sessions/satdb), terrain rasters from sessions/terrain (soapypower.terrain) and
 the observer and published mask from sessions/qth.json (soapypower.horizon).
 The browser page therefore runs under a connect-src 'self' policy.  Only the
-optional address lookup leaves the host, as a fixed Kartverket address query.
+optional address lookup and requested map-context downloads leave the host,
+through fixed Kartverket and OpenStreetMap Overpass services.
 
 Standard library only: this module runs inside the GUI HTTP process.
 """
@@ -99,7 +100,7 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
             or not 0 < lo_mhz < hi_mhz <= 1e6
         ):
             raise ValueError('Band scope needs an ascending MHz range')
-    cache = Path(sessions) / 'satdb'
+    cache = (Path(sessions) / 'satdb').resolve()
     meta_path = cache / 'meta.json'
     if not meta_path.is_file() or not (cache / 'tle.json').is_file():
         raise FileNotFoundError('No local satellite cache. Use Update SatNOGS data in soapy_power.')
@@ -108,7 +109,9 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
         for p in (cache / n for n in ('meta.json', 'tle.json', 'satellites.json', 'transmitters.json'))
         if p.exists()
     )
-    key = (str(cache.resolve()), stamp, scope, lo_mhz, hi_mhz)
+    gcat=Path(sessions)/'gcat/objects.json'
+    gcat_stamp=(gcat.stat().st_mtime_ns,gcat.stat().st_size) if gcat.is_file() else None
+    key = (str(cache.resolve()), stamp, gcat_stamp, scope, lo_mhz, hi_mhz)
     with _cache_lock:
         if key in _cache:
             return _cache[key]
@@ -142,6 +145,12 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
                     (label + (' · ' + mode if mode else '')).strip(' ·'),
                 ]
             )
+    from soapypower.satellite_traceback import Archive
+    research=Archive(sessions)
+    tx_metadata={}
+    for tx in research.transmitters:
+        if tx.get('norad_cat_id'):tx_metadata.setdefault(str(tx['norad_cat_id']),[]).append(tx)
+    metadata={}
     lines, transmitters, count = [], [], 0
     for row in _read(cache / 'tle.json'):
         try:
@@ -168,8 +177,15 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
         lines += [name, l1[:69], l2[:69]]
         transmitters += downlinks.get(n, [])
         count += 1
+        from soapypower.satellite_traceback import cospar
+        piece=cospar(l1)
+        gcat_records=[dict(g,association='source SATCAT match' if str(g.get('Satcat','')).lstrip('0')==str(n) else 'COSPAR-only association; provisional') for g in research.gcat if str(g.get('Satcat','')).lstrip('0')==str(n) or piece and g.get('Piece')==piece]
+        metadata[str(n)]=dict(norad=n,cospar=piece,catalog_record=sats.get(n,{}),transmitters=tx_metadata.get(str(n),[]),
+            gcat_records=gcat_records,tle=dict(l1=l1,l2=l2),evidence_status='Catalog assertions and predicted orbit; not received or decoded identity')
     result = dict(
         source='soapy_power SatNOGS cache',
+        satellite_metadata=metadata,
+        metadata_sources=research.sources,
         fetched_utc=meta.get('fetched_utc'),
         scope=scope,
         satellites=count,

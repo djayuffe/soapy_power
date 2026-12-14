@@ -8,7 +8,7 @@
   satplan.py --need-mb BANDS.json SECONDS [--dwell S] [--gain auto|DB]
       prints the estimated raw data of one acquisition with that plan in MB (run_session.sh disk check)
 
-PRESET: sat, sat-full, sat-s, sat-wx, sat-l, sat-amateur, sat-gnss, sat-all. custom: --bands '137-138,435-438'
+PRESET: sat, sat-137, sat-435, sat-137-435, sat-full, sat-s, sat-wx, sat-l, sat-amateur, sat-gnss, sat-all. custom: --bands '137-138,435-438'
 (MHz; a single frequency means +-50 kHz). --dither: add a shifted grid and repair remaining single-view/DC
 intervals for two-LO coverage (RF line vs LO spur). --rate: sample rate in MS/s (default 2); the trusted
 half-width scales with it (0.425 x rate). The planning rules are in soapypower/bandplan.py."""

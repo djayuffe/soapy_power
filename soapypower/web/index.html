@@ -715,6 +715,13 @@
               <option value="0">0 dB</option>
             </select>
           </label>
+          <div class="satellite-field focused-modes">
+            <span>Focused satellite modes</span>
+            <button type="button" data-focused-plan="sat-137">137 MHz</button>
+            <button type="button" data-focused-plan="sat-435">435–438 MHz</button>
+            <button type="button" data-focused-plan="sat-137-435">Both bands</button>
+            <p class="help">4 MS/s · 244 Hz FFT spacing · 0.25 s dwell · 300 kHz LO dither · guarded automatic gain. Includes 25 kHz edge guards. Duration and scheduling stay as selected; review the preview before starting.</p>
+          </div>
           <label class="rate-field">
             Sample rate
             <select name="rate_msps" id="rate">
@@ -736,6 +743,9 @@
             Band plan
             <select name="plan" id="plan">
               <option value="sat-full">VHF + UHF satellite bands</option>
+              <option value="sat-137">137–138 MHz focused · edge guards</option>
+              <option value="sat-435">435–438 MHz focused · edge guards</option>
+              <option value="sat-137-435">137 + 435–438 MHz interleaved · edge guards</option>
               <option value="sat">Narrow satellite plan (137, 145.8, 435 MHz)</option>
               <option value="sat-wx">Weather satellites (137 MHz + 1.7 GHz)</option>
               <option value="sat-amateur">Amateur satellite (2 m, 70 cm, 13 cm)</option>

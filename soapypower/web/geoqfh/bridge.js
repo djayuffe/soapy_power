@@ -8,7 +8,8 @@
      observer + mask       GET  /api/horizon              (sessions/qth.json; the mask used by predictions)
      publish / recompute   POST /api/horizon
      observer position     POST /api/satellites/observer
-   Only the optional address lookup leaves the host (GET /api/geoqfh/geocode, Kartverket). */
+   Optional address lookup (Kartverket) and explicit map-context downloads (Overpass) leave the host.
+   GET /api/geoqfh/map reads cached map context; POST starts a bounded host-side download. */
 const Soapy = {
   token: document.querySelector('meta[name="csrf-token"]')?.content || '',
   state: null,

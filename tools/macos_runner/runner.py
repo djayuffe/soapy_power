@@ -90,7 +90,7 @@ def validate(value):
     return config
 
 
-SUPERSCAN_PLANS = ('sat', 'sat-full', 'sat-s', 'sat-wx', 'sat-l', 'sat-amateur', 'sat-gnss', 'sat-all', 'custom')
+SUPERSCAN_PLANS = ('sat', 'sat-137', 'sat-435', 'sat-137-435', 'sat-full', 'sat-s', 'sat-wx', 'sat-l', 'sat-amateur', 'sat-gnss', 'sat-all', 'custom')
 
 
 def validate_request(value):

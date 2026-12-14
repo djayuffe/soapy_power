@@ -1075,3 +1075,7 @@ footer { max-width:1680px;margin:auto; }
 .visual-stage[aria-busy="true"]::before{content:"";position:absolute;z-index:2;inset:0 auto auto 0;width:36%;height:3px;background:#5592b8;animation:visual-loading 1.4s ease-in-out infinite;pointer-events:none}@keyframes visual-loading{0%{transform:translateX(0);opacity:.5}50%{opacity:1}100%{transform:translateX(177.7778%);opacity:.5}}@media(prefers-reduced-motion:reduce){.visual-stage[aria-busy="true"]::before{animation:none;width:100%;opacity:.6}}
 
 #diagnostics-dialog .actions>label{display:inline-flex;align-items:center;gap:7px;margin:0;font-size:12px}#diagnostics-dialog .actions input[type="checkbox"]{width:auto;margin:0}
+
+.focused-modes { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; border:1px solid var(--line); border-radius:6px; }
+.focused-modes > span { font-weight:600; margin-right:4px; }
+.focused-modes > .help { flex-basis:100%; margin:0; }

@@ -131,7 +131,7 @@ function setCatalog(text, source) {
   const { sats, rejected } = parseCatalog(text);
   if (!sats.length) throw Error('No valid orbital elements found' + (rejected.length ? ' (' + rejected[0] + ')' : ''));
   App.sats = sats.sort((a, b) => a.name.localeCompare(b.name)); App.rejected = rejected; App.catalogInfo = source;
-  $('tle').value = text; Store.set('tle', { text, source, at: Date.now() });
+  $('tle').value = text; Store.set('tle', { text, source, at: Date.now(),...(Store.get('tle')?.text===text?{satellite_metadata:Store.get('tle').satellite_metadata,metadata_sources:Store.get('tle').metadata_sources}:{}) });
   if (!App.sats.some(s => s.id === App.selected)) { App.selected = null; App.selPass = null; }
   if (rejected.length) toast(`${rejected.length} element set(s) rejected — see Setup`, 'warning');
   Bus.emit('catalog'); invalidate();
@@ -145,12 +145,12 @@ async function fetchElements(force = false) {
   /* elements and downlinks from soapy_power's SatNOGS cache; a pasted or opened set is never replaced silently */
   const group = S.tle.group, cached = Store.get('tle');
   const source = 'soapy_power SatNOGS cache · ' + group;
-  if (!force && cached?.source?.startsWith(source) && Date.now() - cached.at < 600000) return setCatalog(cached.text, cached.source);
+  if (!force && cached?.source?.startsWith(source) && Date.now() - cached.at < 600000 && cached.satellite_metadata) {setCatalog(cached.text,cached.source);App.satelliteMetadata=cached.satellite_metadata;App.metadataSources=cached.metadata_sources||[];return;}
   try {
     const c = await Soapy.catalog(group, S.rf.lo, S.rf.hi);
     if (!c.elements) throw Error(group === 'band' ? `no cached satellite has a downlink in ${S.rf.lo}–${S.rf.hi} MHz` : 'the cache has no satellites for scope “' + group + '”');
     const label = source + (c.fetched_utc ? ' (fetched ' + isoS(Date.parse(c.fetched_utc)) + ' UTC)' : '');
-    setCatalog(c.elements, label); Store.set('tle', { text: c.elements, source: label, at: Date.now() });
+    setCatalog(c.elements, label); App.satelliteMetadata=c.satellite_metadata||{};App.metadataSources=c.metadata_sources||[]; Store.set('tle', { text: c.elements, source: label, at: Date.now(),satellite_metadata:App.satelliteMetadata,metadata_sources:App.metadataSources });
     const m = new Map(); for (const [id, lo, hi, text] of c.transmitters) addTx(m, id, lo, hi, cleanName(text));
     if (m.size) setTransmitters(m, 'SatNOGS (soapy_power cache)');
     toast(`${App.sats.length} satellites from the soapy_power SatNOGS cache`, 'good');
@@ -1033,6 +1033,8 @@ function povDraw() {
   const sun = App.sun, day = sun && fin(sun.el) ? clamp((sun.el / D + 8) / 20, 0, 1) : 0;
   const mix = (p, q) => `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * day)).join(',')})`;
   const sky = ctx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, mix([6, 15, 34], [20, 52, 92])); sky.addColorStop(1, mix([27, 48, 70], [70, 112, 140])); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  window.SceneViews?.gainOverlay(ctx,project);
+  window.SceneViews?.drawSky(ctx,project,W,H);
   const line = (pts, color, width = 1, dash = []) => { ctx.beginPath(); let prev = null; for (const p of pts) { if (p && prev && Math.abs(p[0] - prev[0]) < W) ctx.lineTo(p[0], p[1]); else if (p) ctx.moveTo(p[0], p[1]); prev = p; } ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]); };
   const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   if ($('povGrid').checked) { for (let el = -20; el <= 80; el += 10) line(range(181, i => project(i * 2 * D, el * D)), el === 0 ? '#9fb3c877' : '#7493aa33'); for (let az = 0; az < 360; az += 15) line(range(46, i => project(az * D, (i * 2 - 1) * D)), '#7493aa33'); }
@@ -1045,13 +1047,15 @@ function povDraw() {
     const E = [-Math.sin(l), Math.cos(l), 0], N = [-Math.sin(obs.lat) * Math.cos(l), -Math.sin(obs.lat) * Math.sin(l), Math.cos(obs.lat)], U = [Math.cos(obs.lat) * Math.cos(l), Math.cos(obs.lat) * Math.sin(l), Math.sin(obs.lat)];
     line(range(181, i => { const t = i * 2 * D, v = u.map((x, k) => x * Math.cos(t) + w[k] * Math.sin(t)), el = Math.asin(clamp(dot(v, U), -1, 1)); return project(Math.atan2(dot(v, E), dot(v, N)), el); }), '#9887ef55', 3);
   }
-  if (sun && fin(sun.el)) { const p = project(sun.az, sun.el); if (p) { ctx.fillStyle = '#ffd35a'; ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, TWO_PI); ctx.fill(); ctx.fillStyle = '#ffe9ad'; ctx.font = '12px system-ui'; ctx.fillText('Sun', p[0] + 13, p[1] + 4); } }
+  if (!window.SceneViews && sun && fin(sun.el)) { const p = project(sun.az, sun.el); if (p) { ctx.fillStyle = '#ffd35a'; ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, TWO_PI); ctx.fill(); ctx.fillStyle = '#ffe9ad'; ctx.font = '12px system-ui'; ctx.fillText('Sun', p[0] + 13, p[1] + 4); } }
   /* tracks */
   if ($('povTracks').checked) for (const p of App.passes) { if (p.key === App.selPass || p.los < App.t - 600000 || p.aos > App.t + 1800000) continue; line(p.samples.map(s => project(s.az, s.el)), '#54d9ed55', 1.2); }
   const sp = selectedPass();
   if (sp) { line(sp.samples.map(s => project(s.az, s.el)), '#338ced', 3.5); ctx.font = '11px system-ui'; const every = Math.max(1, Math.round(sp.samples.length / 8)); sp.samples.forEach((s, i) => { if (i % every && i !== sp.samples.length - 1) return; const q = project(s.az, s.el); if (!q) return; ctx.fillStyle = '#cfe4ff'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.5, 0, TWO_PI); ctx.fill(); ctx.fillText(hms(s.t), q[0] + 5, q[1] + 12); }); }
+  const detailedTerrain=window.SceneViews?.drawTerrain(ctx,SceneModel.camera(a,e,W,H,POV.fov*D));
   /* ground: terrain silhouette and mask */
   if ($('povMask').checked) {
+    if(!detailedTerrain){
     const step = 1.5, prof = az => maskAt(az * D);
     ctx.fillStyle = mix([17, 34, 33], [35, 62, 52]);
     for (let az = 0; az < 360; az += step) {
@@ -1061,6 +1065,7 @@ function povDraw() {
         const q = [project(az * D, lo + (top0 - lo) * f0), project((az + step + .15) * D, lo + (top1 - lo) * f0), project((az + step + .15) * D, lo + (top1 - lo) * f1), project(az * D, lo + (top0 - lo) * f1)];
         if (q.every(Boolean) && q.every(p => Math.abs(p[0]) < 5 * W && Math.abs(p[1]) < 5 * H)) { ctx.beginPath(); ctx.moveTo(...q[0]); for (let j = 1; j < 4; j++) ctx.lineTo(...q[j]); ctx.closePath(); ctx.fill(); }
       }
+    }
     }
     line(range(361, i => project(i * D, maskAt(i * D))), '#f4b85a', 2);
     if (App.terrain.horizon && maskSource() !== 'terrain') line(range(361, i => project(i * D, profileAt(App.terrain.horizon.el, i * D) * D)), '#00a888', 1.5, [5, 4]);
@@ -1082,10 +1087,12 @@ function povDraw() {
     ctx.font = (me ? '600 13px' : '12px') + ' system-ui'; const tw = ctx.measureText(label).width;
     for (const [dx, dy] of [[12, -8], [12, 14], [-tw - 12, -8], [-tw - 12, 14]]) { const b = [p[0] + dx - 3, p[1] + dy - 12, tw + 6, 16]; if (!me && boxes.some(o => b[0] < o[0] + o[2] && o[0] < b[0] + b[2] && b[1] < o[1] + o[3] && o[1] < b[1] + b[3])) continue; boxes.push(b); ctx.fillStyle = '#07101bc0'; ctx.fillRect(...b); ctx.fillStyle = '#eaf3ff'; ctx.fillText(label, p[0] + dx, p[1] + dy); break; }
   }
+  POV.hits.push(...(window.SceneViews?.state.skyHits||[]));
   /* antenna north-lobe boresight and reticle */
   const ax = antennaAxes(), bp = project(Math.atan2(ax.north[0], ax.north[1]), Math.asin(clamp(ax.north[2], -1, 1)));
   if (bp) { ctx.strokeStyle = '#e24d8b'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(bp[0], bp[1], 18, 0, TWO_PI); ctx.stroke(); ctx.fillStyle = '#ffb3d1'; ctx.font = '11px system-ui'; ctx.fillText('κ lobe', bp[0] + 21, bp[1] + 4); }
   ctx.strokeStyle = '#ffffff88'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(W / 2 - 12, H / 2); ctx.lineTo(W / 2 + 12, H / 2); ctx.moveTo(W / 2, H / 2 - 12); ctx.lineTo(W / 2, H / 2 + 12); ctx.stroke();
+  window.SceneViews?.augment(ctx,project,W,H);
   $('povStatus').textContent = `Heading ${fx(mod(POV.heading, 360), 0)}° ${compass(POV.heading)} · pitch ${fx(POV.pitch, 0)}° · FOV ${fx(POV.fov, 0)}° · ${count} usable satellites in frame · ${isoS(App.t)} UTC · ${MASK_LABEL[maskSource()]} (angular view, not a photograph).`;
   for (const [id, v] of [['povH', mod(POV.heading, 360)], ['povP', POV.pitch], ['povF', POV.fov]]) if (document.activeElement !== $(id)) $(id).value = v;
 }
@@ -1106,7 +1113,7 @@ view({ id: 'pov', name: 'Sky POV', icon: '⌖',
       if (POV.drag.moved > 4) { $('povFollow').checked = false; POV.heading = mod(POV.heading - dx * k, 360); POV.pitch = clamp(POV.pitch + dy * k, -30, 89); }
       POV.drag.x = e.clientX; POV.drag.y = e.clientY; povDraw();
     };
-    c.onpointerup = e => { if (POV.drag && POV.drag.moved <= 4) { const h = POV.hits.find(h => Math.hypot(h[0] - e.offsetX, h[1] - e.offsetY) < 14); if (h) selectSat(h[2].id); } POV.drag = null; };
+    c.onpointerup = e => { if (POV.drag && POV.drag.moved <= 4) { const h = POV.hits.find(h => Math.hypot(h[0] - e.offsetX, h[1] - e.offsetY) < 14); if (h) {if(h[2].kind)window.SceneViews?.inspect(h[2]);else {selectSat(h[2].id);window.SceneViews?.inspect(h[2]);}} else {const mapHit=window.SceneMap?.pick(e.offsetX,e.offsetY);if(mapHit)window.SceneViews?.inspect(mapHit);} } POV.drag = null; };
     c.onpointercancel = () => POV.drag = null;
     c.addEventListener('wheel', e => { e.preventDefault(); POV.fov = clamp(POV.fov * Math.exp(e.deltaY * .001), 25, 120); povDraw(); }, { passive: false });
     c.onkeydown = e => { const m = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, 3], ArrowDown: [0, -3] }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); $('povFollow').checked = false; POV.heading = mod(POV.heading + m[0], 360); POV.pitch = clamp(POV.pitch + m[1], -30, 89); povDraw(); };
@@ -1265,7 +1272,7 @@ async function optimise(metric) {
 }
 view({ id: 'antenna', name: 'Antenna', icon: '♆',
   html: () => `<div class="grid side">${card('Model', fields('ant.source', 'ant.kappa', 'ant.beta', 'ant.heading', 'ant.tilt', 'ant.hole', 'ant.width', 'ant.eta', 'pol.hand', 'pol.ar') + `<div class="toolbar"><button id="aLoadHost">Load saved receive model</button><button id="aSaveHost">Publish model to scans &amp; reports</button><a href="/?view=satellites" target="_blank" rel="noopener">QFH geometry editor ↗</a></div><p class="note" id="aHostStatus">Local edits are scenarios until published.</p><label class="f"><span>Measured / solver pattern JSON</span><input id="aFile" type="file" accept=".json"></label><p class="note" id="aPatInfo">No measured pattern supplied. Format: {source, kind:"measured"|"solver", bands:[{mhz, na, ne, rhcp[], lhcp[]}]} — linear realised gain, azimuth 0 = N clockwise (endpoint excluded), elevation −90…+90, row-major, installed ENU orientation.</p>`, { full: false })}
-  <div>${card('3D pattern', `<div class="toolbar">${sel('aHand', 'Show', [['co', 'Co-polar'], ['cross', 'Cross-polar'], ['both', 'Both']], 'co')}<label class="f inline chk"><input id="aSats" type="checkbox" checked><span>Satellite directions now</span></label></div>${plotDiv('aPattern', 620)}<p class="note">Radius ∝ √(linear gain), colour = dBi. Analytic von Mises–Fisher scenario model, not an electromagnetic simulation of a QFH.</p>`)}</div></div>
+  <div>${card('3D pattern', `<div class="toolbar">${sel('aHand', 'Show', [['co', 'Co-polar'], ['cross', 'Cross-polar'], ['both', 'Both']], 'co')}<label class="f inline chk"><input id="aSats" type="checkbox" checked><span>Satellite directions now</span></label></div>${plotDiv('aPattern', 620)}<p class="note" id="aLobeNote">Radius ∝ √(linear gain); model assumptions are shown with the source.</p>`)}</div></div>
   <div class="kpis" id="aKpi"></div>
   <div class="grid two">${card('Elevation cut (vertical plane through heading)', plotDiv('aElCut', 420))}${card('Azimuth cut', `<div class="toolbar"><label class="f"><span>At elevation <output id="aCutOut">20</output>°</span><input id="aCutEl" type="range" min="-10" max="89" value="20"></label></div>${plotDiv('aAzCut', 360)}`)}</div>
   ${card('Gain over the whole sky (az × el) with pass directions', plotDiv('aMap', 420))}
@@ -1277,23 +1284,23 @@ view({ id: 'antenna', name: 'Antenna', icon: '♆',
     $('aMetric').onchange = () => { optResult = null; $('aApply').disabled = true; this.opt(); };
     $('aOpt').onclick = guard(async () => { $('aOpt').disabled = true; try { await optimise($('aMetric').value); this.opt(); } finally { $('aOpt').disabled = false; } });
     $('aApply').onclick = () => { if (optResult) applyAnt(optResult.best.k, optResult.best.h); };
-    $('aFile').onchange = guard(async e => { const f = e.target.files[0]; if (!f) return; App.pattern = validatePattern(JSON.parse(await f.text())); setK('ant.source', 'imported'); invalidate(); this.patInfo(); this.render(); });
+    $('aFile').onchange = guard(async e => { const f=e.target.files[0];if(!f)return;if(f.size>3*1024*1024)throw Error('Antenna import exceeds 3 MiB');let p=JSON.parse(await f.text());if(p.bands){const data=await Soapy.get('/api/antenna'),frequencies=p.bands.map(b=>b.mhz*1e6);p={...data.template,mode:'imported',source:p.source,pattern:p,frequency_min_hz:Math.min(...frequencies),frequency_max_hz:Math.max(...frequencies),reference_frequency_hz:frequencies[0]};}const result=await Soapy.post('/api/antenna',{action:'preview',profile:p});applySharedAntenna(result.profile,'Imported draft · not published');this.patInfo();this.render(); });
   },
   patInfo() { if (App.pattern) $('aPatInfo').textContent = `User supplied ${App.pattern.kind}: ${cleanName(App.pattern.source)} · ${App.pattern.bands.map(b => b.mhz + ' MHz').join(', ')} (provenance asserted; linear interpolation between frequency anchors, no extrapolation).`; },
   render() {
-    this.patInfo(); const f = S.rf.freq, other = S.pol.hand === 'RHCP' ? 'LHCP' : 'RHCP', mode = $('aHand').value, traces = [];
-    if (mode !== 'cross') { const p = patternSurface(1, { hand: S.pol.hand, opacity: mode === 'both' ? .75 : .9, name: S.pol.hand + ' (co)' }); if (p) traces.push(p); }
-    if (mode !== 'co') { const p = patternSurface(1, { hand: other, opacity: mode === 'both' ? .45 : .9, showscale: mode === 'cross', name: other + ' (cross)' }); if (p) { if (mode === 'both') p.colorscale = [[0, '#4a1d0c'], [.5, '#e76624'], [1, '#ffd9c2']]; traces.push(p); } }
+    this.patInfo();if($('aLobeNote'))$('aLobeNote').textContent='Radius ∝ √(linear power gain); color is gain or axial ratio. Wire overlay has an independent display scale. '+(S.ant.source==='imported'?'Imported '+App.pattern?.kind+' realised-gain grid; no extrapolation or inferred impedance.':'Normalized analytic von Mises–Fisher scenario; not an electromagnetic QFH solution.'); const f = S.rf.freq, other = S.pol.hand === 'RHCP' ? 'LHCP' : 'RHCP', mode = $('aHand').value, traces = [];
+    if (mode !== 'cross') { const p = (window.SceneViews?.antennaSurface||patternSurface)(1, { hand: S.pol.hand, opacity: mode === 'both' ? .75 : .9, name: S.pol.hand + ' (co)' }); if (p) traces.push(p); }
+    if (mode === 'cross'||mode === 'both') { const p = (window.SceneViews?.antennaSurface||patternSurface)(1, { hand: other, opacity: mode === 'both' ? .45 : .9, showscale: mode === 'cross', name: other + ' (cross)' }); if (p) { if (mode === 'both') p.colorscale = [[0, '#4a1d0c'], [.5, '#e76624'], [1, '#ffd9c2']]; traces.push(p); } }
     if (!traces.length) { for (const id of ['aPattern', 'aElCut', 'aAzCut', 'aMap']) emptyPlot(id, S.pol.hand + ` pattern unavailable at ${f} MHz — import a band or switch to the analytic model`); kpis('aKpi', []); return this.opt(); }
     traces.push(line3([[0, 0, 0], [0, 1.4, 0]], '#ff9d7a', 'North', { line: { color: '#ff9d7a', width: 6 } }), line3(Array.from({ length: 181 }, (_, i) => [1.15 * Math.sin(i * 2 * D), 1.15 * Math.cos(i * 2 * D), 0]), '#6f859c', 'Horizontal', { hoverinfo: 'skip' }));
     const geometry=App.sharedAntenna?.geometry;
-    if(S.ant.source==='imported'&&App.pattern===App.sharedAntenna?.pattern&&geometry?.paths_enu_m){
+    if(S.ant.source==='imported'&&App.pattern===App.sharedAntenna?.pattern&&geometry?.paths_enu_m&&($('aWireVisible')?.checked??true)){
       const max=Math.max(...geometry.paths_enu_m.flat().map(p=>Math.hypot(...p))),scale=.55/Math.max(max,.001);
       for(const [i,path]of geometry.paths_enu_m.entries())traces.push(line3(path.map(p=>p.map(v=>v*scale)),i?'#ffbd59':'#61e5df',`QFH loop ${i+1} · geometry scaled to overlay`,{line:{width:5}}));
     }
     const ax = antennaAxes(); traces.push(line3([[0, 0, 0], ax.axis.map(v => v * 1.3)], '#e24d8b', 'Antenna axis', { line: { color: '#e24d8b', width: 4, dash: 'dash' } }));
     if ($('aSats').checked) { const l = App.now.filter(s => s.el > 0); if (l.length) traces.push({ type: 'scatter3d', mode: 'markers+text', name: 'Satellites now', x: l.map(s => 1.15 * dirENU(s.az, s.el)[0]), y: l.map(s => 1.15 * dirENU(s.az, s.el)[1]), z: l.map(s => 1.15 * dirENU(s.az, s.el)[2]), text: l.map(s => s.name), textfont: { size: 10 }, marker: { size: 5, color: l.map(s => STATE[s.state].color) } }); }
-    const r = 1.4; plot('aPattern', traces, { margin: { l: 0, r: 0, t: 0, b: 0 }, legend: { x: 0, y: 1, font: { color: THEME.sub } }, scene: scene3('East', 'North', 'Up', { aspectmode: 'cube', xaxis: axis3('East', { range: [-r, r] }), yaxis: axis3('North', { range: [-r, r] }), zaxis: axis3('Up', { range: [-r, r] }), camera: { eye: { x: 1.25, y: -1.15, z: .7 } } }) });
+    const r = Math.max(1.4,...traces.filter(t=>t.type==='surface').flatMap(t=>[t.x,t.y,t.z].flat(2)).filter(Number.isFinite).map(Math.abs))*1.08; plot('aPattern', traces, { margin: { l: 0, r: 0, t: 0, b: 0 }, legend: { x: 0, y: 1, font: { color: THEME.sub } }, scene: scene3('East', 'North', 'Up', { aspectmode: 'cube', xaxis: axis3('East', { range: [-r, r] }), yaxis: axis3('North', { range: [-r, r] }), zaxis: axis3('Up', { range: [-r, r] }), camera: { eye: { x: 1.25, y: -1.15, z: .7 } } }) });
     this.cuts(); this.skymap(); this.opt();
   },
   cuts() {
@@ -1470,8 +1477,9 @@ view({ id: 'terrain', name: 'Terrain', icon: '▲',
 
 /* ===== Space-to-terrain propagation ===== */
 const LAYERS = [['Troposphere top', 12e3], ['Stratosphere top', 50e3], ['D region', 90e3], ['E region', 150e3], ['F1 region', 250e3], ['F2 region', 500e3], ['Upper ionosphere', 1000e3]];
-function shellDistance(o, u, h) { const ax = [WGS_A + h, WGS_A + h, WGS_B + h], v = o.map((x, i) => x / ax[i]), w = u.map((x, i) => x / ax[i]), a = dot(w, w), b = dot(v, w), c = dot(v, v) - 1, disc = b * b - a * c; return disc < 0 ? Infinity : Math.max(0, (-b + Math.sqrt(disc)) / a); }
+function shellDistance(o, u, h) { if(typeof SceneModel!=='undefined')return SceneModel.shellDistance(o,u,h)??Infinity; const ax = [WGS_A + h, WGS_A + h, WGS_B + h], v = o.map((x, i) => x / ax[i]), w = u.map((x, i) => x / ax[i]), a = dot(w, w), b = dot(v, w), c = dot(v, v) - 1, disc = b * b - a * c; return disc < 0 ? Infinity : Math.max(0, (-b + Math.sqrt(disc)) / a); }
 function propProfile(s, radius) {
+  if(window.SceneViews)return SceneViews.profile(s,radius);
   const T = App.terrain, h = T.horizon; if (!h || !T.site) return [];
   const a = Math.round(mod(s.az / D, 360)) % 360, r = h.rays[a], z0 = T.site.ground + S.obs.agl, k = Math.max(1, S.mask.refraction), lam = C / (s.f * 1e6), Dm = s.range * 1000, out = [];
   for (let i = 0; i < r.n && r.d[i] <= radius; i++) { const d = r.d[i], curv = d * d / (2 * R_E * k); out.push({ d, z: r.h[i] + z0 + curv, ray: z0 + d * Math.tan(s.el) + curv, fr: Math.sqrt(lam * d * Math.max(0, Dm - d) / Dm), x: d * Math.sin(s.az), y: d * Math.cos(s.az) }); }
@@ -1791,26 +1799,29 @@ function show(id) {
 }
 let renderQueued = false;
 function queueRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; if (current) renderView(current); }); }
-async function loadSharedAntenna() {
-  const data=await Soapy.get('/api/antenna');App.antennaTemplate=data.template;
-  if(!data.profile){$('aHostStatus').textContent='No shared model configured. Local scenarios remain unsaved.';return;}
-  const p=data.profile;App.sharedAntenna=p;
+function applySharedAntenna(p,label='Draft · not published') {
+  App.sharedAntenna=p;window.SceneViews?.syncGeometry(p);
   Object.assign(S.ant,p.scenario,{source:p.mode});Object.assign(S.pol,{hand:p.hand,tx:p.tx_polarization,ar:p.axial_ratio_db,angle:p.linear_angle_deg});
   Object.assign(S.rf,{freq:p.reference_frequency_hz/1e6,lo:p.frequency_min_hz/1e6,hi:p.frequency_max_hz/1e6,band:'0,0,0',cable:p.cable_loss_db,nf:p.receiver_nf_db,bw:p.bandwidth_hz});
   Object.assign(S.noise,{ta:p.antenna_temp_k,taMode:'manual',ground:p.physical_temp_k});
   App.pattern=p.mode==='imported'?p.pattern:null;saveSettings();syncFields();invalidate();
-  $('aHostStatus').textContent=`Shared profile: ${p.name} · ${data.sha256.slice(0,16)} · fixed temperature scenario. Model gain does not calibrate SDR power.`;
+  $('aHostStatus').textContent=`${label}: ${p.name} · fixed temperature scenario. Model gain does not calibrate SDR power.`;
   queueRender();
 }
+async function loadSharedAntenna() {
+  const data=await Soapy.get('/api/antenna');App.antennaTemplate=data.template;
+  if(!data.profile){$('aHostStatus').textContent='No shared model configured. Local scenarios remain unsaved.';return;}
+  applySharedAntenna(data.profile,'Shared profile '+data.sha256.slice(0,16));
+}
 async function saveSharedAntenna() {
-  const data=await Soapy.get('/api/antenna'),p=structuredClone(data.profile||data.template);
+  const data=await Soapy.get('/api/antenna'),p=structuredClone(App.sharedAntenna||data.profile||data.template);
   Object.assign(p,{mode:S.ant.source,hand:S.pol.hand,tx_polarization:S.pol.tx,axial_ratio_db:S.pol.ar,linear_angle_deg:S.pol.angle,
     scenario:{...S.ant},reference_frequency_hz:S.rf.freq*1e6,cable_loss_db:S.rf.cable,receiver_nf_db:S.rf.nf,bandwidth_hz:S.rf.bw,antenna_temp_k:S.noise.ta,physical_temp_k:S.noise.ground});
   delete p.scenario.source;
   if(p.mode==='imported'){
     if(!App.pattern)throw Error('Import a gain grid first');p.pattern=App.pattern;p.source=App.pattern===App.sharedAntenna?.pattern?App.sharedAntenna.source:App.pattern.source;
     p.frequency_min_hz=App.pattern.bands[0].mhz*1e6;p.frequency_max_hz=App.pattern.bands.at(-1).mhz*1e6;
-    if(App.pattern!==App.sharedAntenna?.pattern)delete p.geometry;
+    if(App.pattern===App.sharedAntenna?.pattern&&App.sharedAntenna.geometry)p.geometry=App.sharedAntenna.geometry;else delete p.geometry;
   }else{delete p.pattern;delete p.geometry;p.source='User-defined analytic QFH scenario';p.frequency_min_hz=S.rf.lo*1e6;p.frequency_max_hz=S.rf.hi*1e6;}
   await Soapy.post('/api/antenna',{action:'save',profile:p});await loadSharedAntenna();
   $('aHostStatus').textContent+=' Saved for future scan references and reports. Satellite targets require review again.';
@@ -1866,7 +1877,7 @@ async function autoload() {
   /* soapy_power first: observer, floor, terrain parameters and the published mask */
   try { await Soapy.refresh(); syncObserver(); } catch (e) { toast('soapy_power unreachable (' + e.message + ') — reload when the console runs', 'critical'); }
   const cached = Store.get('tle');
-  if (cached?.text) try { setCatalog(cached.text, cached.source); } catch (e) { Store.del('tle'); }
+  if (cached?.text) try { setCatalog(cached.text, cached.source);App.satelliteMetadata=cached.satellite_metadata||{};App.metadataSources=cached.metadata_sources||[]; } catch (e) { Store.del('tle'); }
   if (!observer()) toast('No observer yet: set it in soapy_power or look up an address in Setup', 'warning');
   else invalidate();
   /* refresh host-cache elements when stale; user-supplied element sets are never overwritten silently */

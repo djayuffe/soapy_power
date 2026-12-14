@@ -179,6 +179,9 @@ function renderActions() {
   // A scan with a start time can be scheduled while the runner is busy; the server enforces the same rule.
   const canSchedule = online && !maintenance && !!state?.runner_ready && !model.action && !model.awaiting;
   for (const id of ['new-scan', 'scan-nav', 'start-scan']) $(id).disabled = !canSchedule;
+  if ($('scan-dialog').open && $('device').value !== 'bladerf' && ['satellite', 'hopscan'].includes($('workflow').value)) {
+    $('start-scan').disabled = !canSchedule || !preview.result || !!preview.result.disk?.blocked;
+  }
   $('probe-button').disabled = !canQueue;
   const detail = model.detail;
   $('generate-report').disabled = !canQueue || !detailFresh || active(detail?.session)
@@ -578,7 +581,12 @@ function scanPayload() {
 const preview = {timer: null, controller: null, seq: 0, result: null};
 function schedulePreview() {
   if (!$('scan-dialog').open) return;
-  clearTimeout(preview.timer); preview.timer = setTimeout(updatePreview, 250);
+  clearTimeout(preview.timer); preview.controller?.abort(); preview.seq++;
+  preview.result = null; $('start-scan').disabled = true;
+  put('plan-preview-state', 'Updating current settings…');
+  $('plan-tiles').replaceChildren(); $('plan-table').replaceChildren(); $('plan-notes').replaceChildren();
+  $('plan-canvas').hidden = true; document.querySelector('.plan-legend').hidden = true;
+  preview.timer = setTimeout(updatePreview, 250);
 }
 const bytes = n => !finite(n) ? '—' : n >= 1e9 ? `${format(n / 1e9, n >= 1e10 ? 0 : 1)} GB` : n >= 1e6 ? `${format(n / 1e6, 0)} MB` : `${format(n / 1e3, 0)} kB`;
 const span = s => !finite(s) ? '—' : s < 90 ? `${format(s, s < 10 ? 1 : 0)} s` : s < 5400 ? `${format(s / 60, s < 600 ? 1 : 0)} min` : `${format(s / 3600, 1)} h`;
@@ -587,10 +595,11 @@ const freq = hz => String(+(hz / 1e6).toFixed(3));  // RF labels without digit g
 async function updatePreview() {
   clearTimeout(preview.timer);
   const box = $('plan-preview'), seq = ++preview.seq;
+  preview.result = null; $('start-scan').disabled = true;
   let data;
   try { data = scanPayload(); } catch (error) { return; }
   if (data.device === 'bladerf' || !['satellite', 'hopscan'].includes(data.workflow)) {
-    box.hidden = true; preview.result = null; $('start-scan').disabled = false; return;
+    box.hidden = true; preview.result = null; renderActions(); return;
   }
   preview.controller?.abort(); preview.controller = new AbortController();
   box.hidden = false; put('plan-preview-state', 'Computing…');
@@ -643,7 +652,7 @@ function renderPreview(r) {
   $('plan-notes').replaceChildren(...notes.map(text => { const li = document.createElement('li'); li.textContent = text; return li; }));
   const c = r.calibration;
   put('plan-basis', `${c.source === 'measured' ? `Timing and size measured on ${c.sessions} completed scan${c.sessions === 1 ? '' : 's'} at ${format(r.sample_rate_hz / 1e6, 0)} MS/s` : `Modelled timing and size (no completed scan at ${format(r.sample_rate_hz / 1e6, 0)} MS/s yet)`}: ${format(r.dwell_s + c.overhead_s, 3)} s per hop, ${format(c.bytes_per_bin, 1)} bytes per bin. ${hop ? 'soapy_power hop planner, 25 % overlap.' : `DC exclusion ±${format(r.dc_exclude_hz / 1e3, 0)} kHz, trusted ±${format(r.usable_halfwidth_hz / 1e3, 0)} kHz per LO${r.dither_hz ? `, ${format(r.dither_hz / 1e3, 0)} kHz dither` : ''}.`}`);
-  $('start-scan').disabled = !!d.blocked;
+  $('start-scan').disabled = !!d.blocked; renderActions();
   $('plan-canvas').hidden = false; document.querySelector('.plan-legend').hidden = false;
   drawPlan(r);
 }
@@ -755,6 +764,14 @@ async function perform(action, data, onSuccess = null) {
 $('new-scan').onclick = openScan; $('scan-nav').onclick = openScan;
 $('close-dialog').onclick = () => $('scan-dialog').close();
 $('device').onchange = configure; $('workflow').onchange = configure;
+function applyFocusedScan(plan) {
+  if (!['sat-137', 'sat-435', 'sat-137-435'].includes(plan)) return;
+  $('device').value = 'b200'; $('workflow').value = 'satellite'; $('plan').value = plan;
+  $('rate').value = '4'; $('dwell').value = '0.25'; $('dither').value = '300'; $('gain').value = 'auto';
+  configure();
+}
+document.querySelectorAll('[data-focused-plan]').forEach(button => button.onclick = () => applyFocusedScan(button.dataset.focusedPlan));
+
 $('refresh').onclick = refresh;
 $('history-nav').onclick = () => typeof setConsoleView === 'function' ? setConsoleView('sessions') : document.querySelector('.session-panel').scrollIntoView({behavior: 'smooth'});
 $('overview-nav').onclick = () => typeof setConsoleView === 'function' ? setConsoleView('overview') : window.scrollTo({top: 0, behavior: 'smooth'});
@@ -774,6 +791,9 @@ $('confirm-stop').onclick = () => {
 $('scan-form').onsubmit = async event => {
   event.preventDefault();
   const data = scanPayload();
+  if (data.device !== 'bladerf' && ['satellite', 'hopscan'].includes(data.workflow) && (!preview.result || preview.result.disk?.blocked)) {
+    put('form-error', 'Wait for a valid current preview with enough disk space before starting.'); $('form-error').hidden = false; return;
+  }
   try { await perform('scan', data, () => $('scan-dialog').close()); }
   catch (error) { put('form-error', error.message); $('form-error').hidden = false; }
 };
@@ -782,7 +802,7 @@ $('scan-form').addEventListener('input', event => {
   schedulePreview();
 });
 $('scan-form').addEventListener('change', event => {
-  if (event.target.id === 'plan') configure();
+  if (event.target.id === 'plan') { if (['sat-137', 'sat-435', 'sat-137-435'].includes(event.target.value)) applyFocusedScan(event.target.value); else configure(); }
   else if (event.target.id === 'range-preset' && event.target.value !== 'custom') {
     const [lo, hi] = event.target.value.split('-'); $('range-lo').value = lo; $('range-hi').value = hi; configure();
   } else if (['range-lo', 'range-hi'].includes(event.target.id)) configure();

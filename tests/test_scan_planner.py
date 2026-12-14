@@ -506,3 +506,31 @@ assert.equal(plan.rate_msps,2);assert.equal(plan.dwell_s,0.5);
         check=True,
         timeout=90,
     )
+
+
+@pytest.mark.parametrize('name', sorted(bandplan.FOCUSED_TARGETS))
+def test_focused_modes_default_controls_guarded_edges_and_preview(name, tmp_path):
+    payload=dict(workflow='satellite',plan=name,duration_s=600)
+    args=gui.scan_arguments(payload)
+    for flag,value in (('--superscan-rate','4'),('--superscan-dither','300'),('--superscan-gain','auto'),('--dwell','0.25')):
+        assert args[args.index(flag)+1]==value
+    p,dwell=gui.scan_plan(payload)
+    assert dwell==.25 and p['bins']==16384 and p['minimum_lo_views']==2
+    for guarded,target in zip(p['bands'],p['target_bands']):
+        assert guarded['lo_hz']==target['lo_hz']-25000
+        assert guarded['hi_hz']==target['hi_hz']+25000
+    preview=gui.Control(ROOT,tmp_path,queue=lambda _: 'unused').scan_preview(payload)
+    assert preview['estimate']['resolution_hz']==pytest.approx(244.140625)
+    assert preview['estimate']['calibration_s']>0 and preview['edge_guard_hz']==25000
+    # User overrides remain explicit; faster modes must not reset them server-side.
+    overridden=gui.scan_arguments(dict(payload,rate_msps=2,dwell_s=1,dither_khz=150,gain=40))
+    assert overridden[overridden.index('--superscan-rate')+1]=='2'
+    assert overridden[overridden.index('--dwell')+1]=='1'
+
+
+@pytest.mark.parametrize('name', sorted(bandplan.FOCUSED_TARGETS))
+def test_focused_cli_plan_summary(name):
+    done=subprocess.run([sys.executable,str(ROOT/'tools/satplan.py'),'--summary',name,'--rate','4','--dither','300','--dwell','0.25'],capture_output=True,text=True,check=True)
+    result=json.loads(done.stdout)
+    assert result['plan']==name and result['edge_guard_hz']==25000
+    assert all(b['min_views']>=2 for b in result['bands'])
