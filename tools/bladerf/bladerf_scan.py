@@ -59,7 +59,7 @@ def main(argv=None):
 
     def save():
         tmp = out / 'status.json.tmp'
-        tmp.write_text(json.dumps(state, indent=2))
+        tmp.write_text(json.dumps(state, indent=2), encoding='utf-8')
         tmp.replace(out / 'status.json')
 
     live = {}
@@ -144,7 +144,7 @@ def main(argv=None):
                 mean = sample_mean(iq)
                 rows.append(dict(name=name, center_hz=center, gains=gains, dc=list(dc), quality=quality,
                                  abs_mean=abs(mean), iq_samples=int(iq.size), dc_calibration=dc_row))
-            (out / 'iq-summary.json').write_text(json.dumps(rows, indent=1))
+            (out / 'iq-summary.json').write_text(json.dumps(rows, indent=1), encoding='utf-8')
             state['iq_status'] = 'complete'
             state['iq_captures'] = len(rows)
     except BaseException as error:

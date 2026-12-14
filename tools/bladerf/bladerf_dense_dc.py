@@ -47,7 +47,7 @@ def main(argv=None):
     rows = []
     t0 = time.monotonic()
     try:
-        with open(options.output / 'captures.jsonl', 'w') as log:
+        with open(options.output / 'captures.jsonl', 'w', encoding='utf-8') as log:
             for index, center in enumerate(centers):
                 gains, dc, anchor, validated = select(profile, dense, center)
                 try:
@@ -79,7 +79,7 @@ def main(argv=None):
                  scope='Normalized manual DC controls for this device, LMS state, gains and XB domain. '
                        'Not RF calibration; sample means include any signal within ~100 Hz of the LO.',
                  absolute_calibration=False, settling_retries=receiver.retries, points=rows)
-    (options.output / 'dc-table-dense.json').write_text(json.dumps(table, indent=1))
+    (options.output / 'dc-table-dense.json').write_text(json.dumps(table, indent=1), encoding='utf-8')
     print('DENSE_DC_COMPLETE centers=%d accepted=%d seconds=%.0f' % (len(rows), len(accepted), table['seconds']), flush=True)
     return 0
 

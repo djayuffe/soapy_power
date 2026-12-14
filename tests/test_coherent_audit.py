@@ -21,7 +21,7 @@ class CoherentAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path:
             path=Path(path);np.save(path/'iq.npy',self.samples())
             self.assertEqual(main([str(path/'iq.npy'),'--sample-rate','1000000','--fft-size','2048','--segments','255','--coherent-features','-O',str(path/'out.json')]),0)
-            features=json.loads((path/'out.json').read_text())['coherent_features']
+            features=json.loads((path/'out.json').read_text(encoding='utf-8'))['coherent_features']
             self.assertFalse(features['correction_applied_to_source'])
             self.assertTrue(features['candidates'])
     def test_default_report_does_not_run_extra_phase_analysis(self):

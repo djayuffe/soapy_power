@@ -418,8 +418,12 @@ def _pass_fit(P):
         m = (x >= lo) & (x < lo + 10)
         p, a, b = wilson(int(y[m].sum()), int(m.sum()))
         bins.append(dict(el_lo=lo, n=int(m.sum()), k=int(y[m].sum()), p=p, lo=a, hi=b))
-    r = dict(passes=len(P), heard=int(y.sum()), bins=bins,
-             scope='sampled mask-visible windows; peak elevation within recorded interval; group by first listed live downlink')
+    r = dict(
+        passes=len(P),
+        heard=int(y.sum()),
+        bins=bins,
+        scope='sampled mask-visible windows; peak elevation within recorded interval; group by first listed live downlink',
+    )
     fit = logistic(x, y)
     if fit:
         a, b, cov = fit
@@ -446,7 +450,7 @@ def visibility_windows(D):
         if start is None or stop is None or not np.isfinite([start, stop]).all() or stop < start:
             # Older external summaries may have no visibility intervals. Preserve
             # their historical grouping, explicitly without implying exact deduplication.
-            key = (q['norad'], round(q['t_max']/120))
+            key = (q['norad'], round(q['t_max'] / 120))
             previous = legacy.get(key)
             if previous is None:
                 previous = dict(q, interval_basis='legacy peak-time grouping')
@@ -460,12 +464,17 @@ def visibility_windows(D):
         old = result[-1] if result and result[-1]['norad'] == q['norad'] else None
         merge = False
         if old is not None:
-            prev = parts.get(old['parts'][-1]); new = parts.get(q['part'])
+            prev = parts.get(old['parts'][-1])
+            new = parts.get(q['part'])
             merge = start <= old['t_set']
-            if not merge and prev and new and new['n'] == prev['n']+1:
-                gap = max(0., new['t0']-prev['t1'])
-                merge = (gap <= 30 and old['t_set'] >= prev['t1']-10
-                         and start <= new['t0']+10 and start-old['t_set'] <= gap+20)
+            if not merge and prev and new and new['n'] == prev['n'] + 1:
+                gap = max(0.0, new['t0'] - prev['t1'])
+                merge = (
+                    gap <= 30
+                    and old['t_set'] >= prev['t1'] - 10
+                    and start <= new['t0'] + 10
+                    and start - old['t_set'] <= gap + 20
+                )
         if merge:
             old['t_set'] = max(old['t_set'], stop)
             old['heard'] = old['heard'] or q['heard']
@@ -535,9 +544,12 @@ def link_budget(D):
         if m.sum() >= 4 and np.ptp(x[m]) >= 0.15:
             xs.append(x[m] - x[m].mean())
             ys.append(y[m] - y[m].mean())
-    out = dict(points=len(P), satellites=int(len(np.unique(norad))),
-               snr_basis='proxy from level over estimated residual floor, not independently measured noise',
-               interpretation='range-adjusted received-bin strength; not calibrated antenna gain or satellite EIRP')
+    out = dict(
+        points=len(P),
+        satellites=int(len(np.unique(norad))),
+        snr_basis='proxy from level over estimated residual floor, not independently measured noise',
+        interpretation='range-adjusted received-bin strength; not calibrated antenna gain or satellite EIRP',
+    )
     if xs:
         xd, yd = np.concatenate(xs), np.concatenate(ys)
         b = float(xd @ yd / (xd @ xd))
@@ -1769,5 +1781,5 @@ def build(stage, parts):
     pub['files'] = ['synthesis.pdf', 'sky.csv', 'lines.csv', 'synthesis.json'] + (
         ['atlas.html', 'atlas.json'] if pub.get('atlas') else []
     )
-    (out / 'synthesis.json').write_text(json.dumps(pub, indent=1, allow_nan=False))
+    (out / 'synthesis.json').write_text(json.dumps(pub, indent=1, allow_nan=False), encoding='utf-8')
     return pub

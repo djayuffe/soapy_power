@@ -71,7 +71,12 @@ PRESETS = {
     ],
     'sat-all': _SAT_FULL + [_L_MSS, _L_IRIDIUM, _L_MET, _S_RESEARCH, _S_AMATEUR],
 }
-PRESETS.update({name: [(label + ' + 25 kHz edge guards', lo - EDGE_GUARD_HZ, hi + EDGE_GUARD_HZ) for label, lo, hi in bands] for name, bands in FOCUSED_TARGETS.items()})
+PRESETS.update(
+    {
+        name: [(label + ' + 25 kHz edge guards', lo - EDGE_GUARD_HZ, hi + EDGE_GUARD_HZ) for label, lo, hi in bands]
+        for name, bands in FOCUSED_TARGETS.items()
+    }
+)
 LABELS = {
     'sat-137': '137–138 MHz focused · 25 kHz edge guards',
     'sat-435': '435–438 MHz focused · 25 kHz edge guards',
@@ -254,7 +259,7 @@ def build(name='sat-full', rate=2, dither_khz=0, spec=None):
     p = plan(bands, usable=0.425 * rate * 1e6)
     p['preset'] = name
     if name in FOCUSED_TARGETS:
-        p['target_bands'] = [dict(name=n, lo_hz=lo, hi_hz=hi) for n,lo,hi in FOCUSED_TARGETS[name]]
+        p['target_bands'] = [dict(name=n, lo_hz=lo, hi_hz=hi) for n, lo, hi in FOCUSED_TARGETS[name]]
         p['edge_guard_hz'] = EDGE_GUARD_HZ
     if name == 'custom':
         p['spec'] = spec_text(bands)

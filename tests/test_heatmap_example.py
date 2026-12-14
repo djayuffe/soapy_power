@@ -26,7 +26,7 @@ class HeatmapExampleTests(unittest.TestCase):
                                   context=dict(agc=False, gains={'PGA': 20})))
 
     def write(self, records):
-        self.path.write_text('\n'.join(json.dumps(r) for r in records)+'\n')
+        self.path.write_text('\n'.join(json.dumps(r) for r in records)+'\n', encoding='utf-8')
 
     def test_peak_reduction_is_not_db_average_and_missing_times_remain_blank(self):
         self.write([self.record(), self.record(values=[-5, -25, -35, -45]), self.record(seconds=2)])

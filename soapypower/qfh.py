@@ -129,11 +129,11 @@ def main():
     parser.add_argument('--out',type=Path)
     args=parser.parse_args()
     import sys
-    value=json.loads(sys.stdin.read() if args.config==Path('-') else args.config.read_text())
+    value=json.loads(sys.stdin.read() if args.config==Path('-') else args.config.read_text(encoding='utf-8'))
     profile=compile_profile(value)
     text=json.dumps(profile,indent=2,allow_nan=False)+'\n'
     if args.out:
-        args.out.write_text(text)
+        args.out.write_text(text, encoding='utf-8')
     else:
         print(text)
 

@@ -62,8 +62,8 @@ def test_viewer_http_assets_and_svg_remain_sandboxed(tmp_path):
     analysis = folder / 'analysis'
     analysis.mkdir(parents=True)
     (analysis / 'array.npz').write_bytes(b'numerical artifact')
-    (analysis / 'events.jsonl').write_text('{}\n')
-    (analysis / 'diagnostics.log').write_text('test diagnostics')
+    (analysis / 'events.jsonl').write_text('{}\n', encoding='utf-8')
+    (analysis / 'diagnostics.log').write_text('test diagnostics', encoding='utf-8')
     (analysis / 'figure.SVG').write_text(
         '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', encoding='utf-8'
     )
@@ -175,16 +175,16 @@ def test_catalog_publication_revision_invalidates_cache_and_clamps_pages(tmp_pat
     folder = tmp_path / NAME
     analysis = folder / 'analysis'
     analysis.mkdir(parents=True)
-    (analysis / 'index.html').write_text('first')
-    (analysis / 'events.jsonl').write_text('{}\n')
-    (analysis / 'readme.txt').write_text('limits')
+    (analysis / 'index.html').write_text('first', encoding='utf-8')
+    (analysis / 'events.jsonl').write_text('{}\n', encoding='utf-8')
+    (analysis / 'readme.txt').write_text('limits', encoding='utf-8')
     c = gui.Control(ROOT, tmp_path, queue=lambda args: 'test')
     first = c.visual_catalog(NAME)
     assert first['available'] == 3
     assert c.item(folder)['report_revision'] == first['revision']
     # Updating a report without touching the session directory must still publish a new identity.
-    (analysis / 'index.html').write_text('second report generation')
-    (analysis / 'new.svg').write_text('<svg/>')
+    (analysis / 'index.html').write_text('second report generation', encoding='utf-8')
+    (analysis / 'new.svg').write_text('<svg/>', encoding='utf-8')
     second = c.visual_catalog(NAME, offset=200)
     assert second['revision'] != first['revision']
     assert second['available'] == 4 and second['offset'] == 0

@@ -21,7 +21,7 @@ def evidence(tmp_path,z,*,reason='RuntimeError: SDR read failed or timed out: -1
     session=tmp_path/'session';d=session/'rejected-main-1';d.mkdir(parents=True)
     p=d/'rejected-000000.npz';np.savez_compressed(p,iq=z)
     record=dict(iq_file=p.name,iq_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),samples=len(z),context=context,integrity=integrity,reason=reason,acquisition_stage='measurement')
-    (d/'rejected-000000.json').write_text(json.dumps(record))
+    (d/'rejected-000000.json').write_text(json.dumps(record), encoding='utf-8')
     out=tmp_path/'out';out.mkdir()
     return session,out,p
 
@@ -98,7 +98,7 @@ def test_complete_pdf_report_accepts_transport_evidence_without_metrics(tmp_path
     from analyze_scan_set import generate
     from report_bundle import verify
     s,out,_=evidence(tmp_path,np.array([],np.complex64))
-    synth(s/'superscan.jsonl',12,[]);(s/'bands.json').write_text(json.dumps(BANDS))
+    synth(s/'superscan.jsonl',12,[]);(s/'bands.json').write_text(json.dumps(BANDS), encoding='utf-8')
     r=generate(tmp_path/'report',[s])
     assert r['records']==72 and r['rejected_iq'][0]['metrics_origin']=='unavailable'
     assert (tmp_path/'report/full-analysis.pdf').stat().st_size>10000

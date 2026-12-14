@@ -18,7 +18,7 @@ MAX_COMPONENT, P999_COMPONENT, WITHIN_DB = 0.5, 0.2, 1.0
 
 def measure(path, dc=100e3, usable=850e3):
     hops = []
-    with open(path) as fh:
+    with open(path, encoding='utf-8') as fh:
         lines = fh.readlines()
     for line in lines:
         if not line.strip():
@@ -39,7 +39,7 @@ def choose(cal_dir, bands=None, fallback=None, usable=850e3, burst_margin_db=12.
     expected = None
     for f in sorted(cal.glob('gain_*.jsonl'), key=lambda p: float(p.stem.split('_')[1])):
         g = float(f.stem.split('_')[1]); rcf = cal / f'gain_{f.stem.split("_")[1]}.rc'
-        rc = int(rcf.read_text().strip()) if rcf.exists() and rcf.read_text().strip().lstrip('-').isdigit() else None
+        rc = int(rcf.read_text(encoding='utf-8').strip()) if rcf.exists() and rcf.read_text(encoding='utf-8').strip().lstrip('-').isdigit() else None
         hops = measure(f, usable=usable) if f.stat().st_size else []
         expected = max(expected or 0, len(hops))
         rows.append(dict(gain_db=g, rc=rc, hops=hops, n_hops=len(hops),
@@ -110,10 +110,10 @@ def main():
     a = sys.argv[1:]
     if len(a) < 2:
         print(__doc__); return 2
-    bj = json.loads(Path(a[a.index('--bands') + 1]).read_text()) if '--bands' in a else {}
+    bj = json.loads(Path(a[a.index('--bands') + 1]).read_text(encoding='utf-8')) if '--bands' in a else {}
     fb = float(a[a.index('--fallback') + 1]) if '--fallback' in a else None
     res = choose(a[1], bj.get('bands'), fb, usable=float(bj.get('usable_halfwidth_hz', 850e3)),burst_margin_db=float(a[a.index('--burst-margin-db')+1]) if '--burst-margin-db' in a else 12.,expected_centers=bj.get('centers_hz'))
-    Path(a[0]).write_text(json.dumps(res, indent=1, default=float))
+    Path(a[0]).write_text(json.dumps(res, indent=1, default=float), encoding='utf-8')
     png = a[a.index('--png') + 1] if '--png' in a else str(Path(a[0]).with_suffix('.png'))
     try:
         plot(res, png)

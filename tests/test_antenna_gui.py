@@ -4,7 +4,7 @@ import urllib.error
 import pytest
 
 from soapypower import antenna
-from test_gui_horizon import server, get, post  # noqa: F401
+from test_gui_horizon import get, post
 
 
 def test_profile_api_preview_save_export_and_clear(server):
@@ -45,7 +45,7 @@ def test_wire_compile_api_and_large_gain_grid_request(server):
 def test_frozen_profile_api_does_not_use_current_model(server):
     control,url=server
     folder=control.sessions/'superscan-20261213-010000';ref=folder/'reference';ref.mkdir(parents=True)
-    p=antenna.default();(ref/'qth.json').write_text(json.dumps(dict(antenna=p)))
+    p=antenna.default();(ref/'qth.json').write_text(json.dumps(dict(antenna=p)), encoding='utf-8')
     current=antenna.default();current['cable_loss_db']=9;antenna.save(control.sessions,current)
     result=json.loads(get(url+'/api/antenna?session='+folder.name).read())
     assert result['profile']['cable_loss_db']==0 and result['reference_scope']=='frozen observer'
@@ -55,7 +55,7 @@ def test_antenna_only_snapshot_and_termination_override_live_profile(server):
     control,url=server
     antenna.save(control.sessions,antenna.default())
     folder=control.sessions/'expert-20261213-010000-1234abcd';folder.mkdir()
-    frozen=antenna.freeze(control.sessions,folder,'terminated')
+    antenna.freeze(control.sessions,folder,'terminated')
     p=antenna.default();p['cable_loss_db']=6;antenna.save(control.sessions,p)
     result=json.loads(get(url+'/api/antenna?session='+folder.name).read())
     assert result['reference_scope']=='frozen antenna snapshot'

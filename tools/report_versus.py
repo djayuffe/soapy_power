@@ -74,7 +74,7 @@ def session_meta(sess, compare, on):
     device = antenna = gain = None
     argv = sess / 'features-on.argv0'
     if argv.exists():
-        parts = argv.read_text().split('\x00')
+        parts = argv.read_text(encoding='utf-8').split('\x00')
 
         def after(flag):
             return parts[parts.index(flag) + 1] if flag in parts else None
@@ -126,7 +126,7 @@ def main():
     outpath = Path(a.out) if a.out else sess / 'report' / 'versus_fullrange.png'
     outpath.parent.mkdir(parents=True, exist_ok=True)
 
-    compare = json.loads((sess / 'compare.json').read_text())
+    compare = json.loads((sess / 'compare.json').read_text(encoding='utf-8'))
     on, off = compare['variants']['features-on'], compare['variants']['features-off']
     lon, loff = levels(on), levels(off)
     non, noff = observations(on), observations(off)
@@ -141,7 +141,7 @@ def main():
     obs_on = np.array([non[m] for m in common])
     obs_off = np.array([noff[m] for m in common])
 
-    w = json.loads((sess / 'waterfall.json').read_text())
+    w = json.loads((sess / 'waterfall.json').read_text(encoding='utf-8'))
     f2 = w['start_mhz'] + w['cell_mhz'] * (np.arange(len(w['features-on']['grid'][0])) + .5)
     grids = {}
     for key in ('features-on', 'features-off'):

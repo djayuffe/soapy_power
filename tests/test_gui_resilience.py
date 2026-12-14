@@ -51,9 +51,9 @@ def test_parseable_but_unterminated_record_is_not_published(tmp_path):
     path = tmp_path / 'raw.jsonl'
     old = dict(power=[1], metadata={}, time_stop='old')
     new = dict(power=[2], metadata={}, time_stop='new')
-    path.write_text(json.dumps(old) + '\n' + json.dumps(new))
+    path.write_text(json.dumps(old) + '\n' + json.dumps(new), encoding='utf-8')
     assert gui.record_at_end(path)['time_stop'] == 'old'
-    path.write_text(json.dumps(new))
+    path.write_text(json.dumps(new), encoding='utf-8')
     assert gui.record_at_end(path) is None
 
 
@@ -62,7 +62,7 @@ def test_schema_damage_does_not_break_session_catalog(server):
     folder = control.sessions / 'superscan-20261126-120000'
     folder.mkdir()
     (folder / 'captures.json').write_text(
-        json.dumps(dict(status='completed', captures=[None, 'bad', {'records': 0}], attempts=None))
+        json.dumps(dict(status='completed', captures=[None, 'bad', {'records': 0}], attempts=None)), encoding='utf-8'
     )
     state = json.load(get(url + '/api/state'))
     assert state['sessions'][0]['records'] == 0
@@ -82,7 +82,7 @@ def test_masked_bins_and_nonfinite_metadata(server):
         step_hz=10,
         metadata=dict(context={}, rf_state={'after': {'validity': {'temperature_c': float('nan')}}}),
     )
-    (folder / 'superscan.jsonl').write_text(json.dumps(row) + '\n')
+    (folder / 'superscan.jsonl').write_text(json.dumps(row) + '\n', encoding='utf-8')
     result = json.load(get(url + '/api/session?id=' + folder.name))
     assert result['live']['power'] == [-100, None, -99]
     assert result['live']['frequencies_hz'] == [100, 110, 120]
@@ -121,7 +121,7 @@ def test_retry_attempt_cannot_turn_into_a_new_scan(server):
     control, url = server
     p = control.sessions / 'superscan-20261126-120000'
     p.mkdir()
-    (p / 'captures.json').write_text('{"status":"completed"}')
+    (p / 'captures.json').write_text('{"status":"completed"}', encoding='utf-8')
     with pytest.raises(urllib.error.HTTPError) as error:
         post(control, url, '/api/retry', {'session': p.name, 'mode': 'attempt'})
     assert error.value.code == 409 and not control.calls
@@ -131,7 +131,7 @@ def test_stale_supervisor_is_not_controllable(tmp_path):
     p = tmp_path / 'superscan-20261126-120000'
     p.mkdir()
     (p / 'captures.json').write_text(
-        json.dumps(dict(status='running', supervisor_pid=1, control_version=1, supports_stop_request=True))
+        json.dumps(dict(status='running', supervisor_pid=1, control_version=1, supports_stop_request=True)), encoding='utf-8'
     )
     control = gui.Control(ROOT, tmp_path)
     assert control.item(p)['status'] == 'interrupted'
@@ -147,9 +147,9 @@ def test_history_and_summary_cache_are_bounded(tmp_path):
     for i in range(40):
         p = tmp_path / ('superscan-test-' + str(i))
         (p / 'analysis').mkdir(parents=True)
-        (p / 'analysis/summary.json').write_text('{"records":0,"large_unused_field":[1,2,3]}')
+        (p / 'analysis/summary.json').write_text('{"records":0,"large_unused_field":[1,2,3]}', encoding='utf-8')
         (p / 'superscan.jsonl').write_text(
-            json.dumps(dict(power=[-100], time_start='a', time_stop='b', metadata={})) + '\n'
+            json.dumps(dict(power=[-100], time_start='a', time_stop='b', metadata={})) + '\n', encoding='utf-8'
         )
         control.detail(p.name)
     assert len(control.history) <= 12 and len(control.report_cache) <= 32
@@ -281,7 +281,7 @@ def test_control_mailbox_is_serialized_across_gui_instances(tmp_path):
     folder = tmp_path / 'superscan-20261126-120000'
     folder.mkdir()
     (folder / 'captures.json').write_text(
-        json.dumps(dict(status='running', control_version=1, supports_stop_request=True))
+        json.dumps(dict(status='running', control_version=1, supports_stop_request=True)), encoding='utf-8'
     )
     controls = [gui.Control(ROOT, tmp_path) for _ in range(2)]
     for control in controls:
@@ -399,12 +399,12 @@ def test_expert_raw_rows_are_not_claimed_as_accepted(server):
                 'command': 'acquisition',
                 'capture_report': {'attempts': [{'records': 10, 'all_guards_passed': 0}]},
             }
-        )
+        ), encoding='utf-8'
     )
     state = json.load(get(url + '/api/state'))
     assert state['sessions'][0]['records'] == 0
     assert state['sessions'][0]['credited_s'] is None
-    (folder / 'job.log').write_text('retained log')
+    (folder / 'job.log').write_text('retained log', encoding='utf-8')
     assert get(url + '/artifacts/' + folder.name + '/job.log').read() == b'retained log'
 
 
@@ -425,7 +425,7 @@ def test_satellite_routes_validate_observer_and_never_queue_rx(server):
     assert json.load(post(c, url, '/api/satellites/observer', qth))['state'] == 'saved'
     newer = dict(qth, alt_m=20.0)
     post(c, url, '/api/satellites/observer', newer).close()
-    assert json.loads((c.sessions / 'qth.json').read_text()) == newer
+    assert json.loads((c.sessions / 'qth.json').read_text(encoding='utf-8')) == newer
     assert len(list((c.sessions / '.observer-history').glob('*.json'))) == 1
     assert os.name == 'nt' or (c.sessions / 'qth.json').stat().st_mode & 0o777 == 0o600  # no POSIX modes on Windows
     assert os.name == 'nt' or (c.sessions / '.observer-history').stat().st_mode & 0o777 == 0o700
@@ -461,12 +461,12 @@ def test_fullrange_reanalysis_and_publication_lock(server):
     import fcntl
     c,url=server
     folder=c.sessions/'fullrange-20261128-000000';folder.mkdir()
-    with (folder/'.report.lock').open('w') as lock:
+    with (folder/'.report.lock').open('w', encoding='utf-8') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         assert c.building(folder)
     assert not c.building(folder)
     with mock.patch.object(c,'enqueue',return_value={'job_id':'test'}) as enqueue:
         assert json.load(post(c,url,'/api/report',{'session':folder.name}))['job_id']=='test'
         enqueue.assert_called_once_with(['scan','--reanalyze',folder.name])
-    (folder/'report-failure.txt').write_text('Report failed; saved captures unchanged')
+    (folder/'report-failure.txt').write_text('Report failed; saved captures unchanged', encoding='utf-8')
     assert c.item(folder)['status']=='report_failed'

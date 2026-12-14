@@ -31,7 +31,7 @@ def read(path):
     path = Path(path)
     if path.stat().st_size > 64 * 1024**2:
         raise ValueError('Satellite input exceeds size budget')
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding='utf-8'))
 
 
 def instant(value):
@@ -574,7 +574,7 @@ def freeze(repo, sessions, folder, target, seconds=300):
     frozen_profile=from_qth(observer(sd,Path(folder)/'reference/qth.json'))
     sidecar=Path(folder)/'antenna-reference.json'
     if sidecar.is_file():
-        context=json.loads(sidecar.read_text())
+        context=json.loads(sidecar.read_text(encoding='utf-8'))
         if context.get('sha256') != (digest(frozen_profile) if frozen_profile else None):
             raise ValueError('Antenna changed while freezing the target; prepare and review again')
     publish(

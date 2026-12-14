@@ -101,7 +101,7 @@ class GeneratorTests(unittest.TestCase):
         link = SimulatedLink()
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / 'c.json'
-            config.write_text(json.dumps({'host': 'x', 'max_dbm': -10, 'min_hz': 1e6, 'max_hz': 3e9, 'settle_s': 0.001}))
+            config.write_text(json.dumps({'host': 'x', 'max_dbm': -10, 'min_hz': 1e6, 'max_hz': 3e9, 'settle_s': 0.001}), encoding='utf-8')
             request = {'version': 1, 'request_id': 'r1', 'state': 'on', 'rf_hz': 150e6, 'input_dbm': -35.0}
             out = io.StringIO()
             with mock.patch.dict(os.environ, {'SCPI_SOURCE_CONFIG': str(config)}):
@@ -116,7 +116,7 @@ class GeneratorTests(unittest.TestCase):
                 bad = dict(request, request_id='r2', input_dbm=-5.0)
                 self.assertEqual(hook.main(io.StringIO(json.dumps(bad) + '\n'), io.StringIO(), lambda *a: link), 2)
                 self.assertEqual(link.state['OUTP'], 0)
-                config.write_text(json.dumps({'host': 'x', 'max_dbm': -10, 'min_hz': 1e6}))
+                config.write_text(json.dumps({'host': 'x', 'max_dbm': -10, 'min_hz': 1e6}), encoding='utf-8')
                 self.assertEqual(hook.main(io.StringIO(json.dumps(request) + '\n'), io.StringIO(), lambda *a: link), 2)
 
 
@@ -174,9 +174,9 @@ class SocketTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / 'c.json'
             config.write_text(json.dumps({'host': '127.0.0.1', 'port': self.server.port, 'max_dbm': -10,
-                                          'min_hz': 1e6, 'max_hz': 3e9, 'settle_s': 0.001, 'timeout': 2}))
+                                          'min_hz': 1e6, 'max_hz': 3e9, 'settle_s': 0.001, 'timeout': 2}), encoding='utf-8')
             wrapper = Path(temp) / 'hook'
-            wrapper.write_text('#!/bin/sh\nexec "{}" "{}"\n'.format(sys.executable, ROOT / 'tools' / 'scpi_source_hook.py'))
+            wrapper.write_text('#!/bin/sh\nexec "{}" "{}"\n'.format(sys.executable, ROOT / 'tools' / 'scpi_source_hook.py'), encoding='utf-8')
             wrapper.chmod(0o755)
             with mock.patch.dict(os.environ, {'SCPI_SOURCE_CONFIG': str(config)}):
                 controller = SourceController(wrapper, timeout=30)
@@ -306,7 +306,7 @@ class ModelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'a.jsonl'
             mv.synthetic_scan(path, 100e6, 110e6, 7e6, retained_hz=28e6, bins=256, passes=1)
-            lines = path.read_text().splitlines()
+            lines = path.read_text(encoding='utf-8').splitlines()
 
             def variant(index, **context):
                 record = json.loads(lines[index])
@@ -315,7 +315,7 @@ class ModelTests(unittest.TestCase):
             for content, message in ((variant(0, agc=True), 'fixed-gain'),
                                      (lines[0] + '\n' + variant(1, gains={'PGA': 30.0}), 'context changed'),
                                      (variant(0, tune_args='OFFSET=1e6'), 'tuning arguments')):
-                path.write_text(content + '\n')
+                path.write_text(content + '\n', encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, message):
                     mv.HopStore.from_files(path, 100e6, 110e6, 100e3, dc_mask_hz=500e3)
 
@@ -437,13 +437,13 @@ class RunTests(unittest.TestCase):
         self.assertIn('simulation', report['evidence_level'])
         self.assertAlmostEqual(report['checks']['settling']['model']['tau_s'], .008, delta=2e-4)
         self.assertAlmostEqual(report['checks']['image_rejection']['median_image_rejection_db'], 35.0, delta=1.0)
-        self.assertTrue(json.loads((directory / 'if_response.json').read_text())['validated'])
+        self.assertTrue(json.loads((directory / 'if_response.json').read_text(encoding='utf-8'))['validated'])
 
     def test_tampered_evidence_is_refused(self):
         suite = ex.default_suite('driver=simulated')
         ledger, directory = self.run_rig(ex.SimulatedRig(), suite)
         path = directory / ledger['trials'][0]['attempts'][-1]['file']
-        path.write_text(path.read_text().replace('"samples": 65536', '"samples": 65535', 1))
+        path.write_text(path.read_text(encoding='utf-8').replace('"samples": 65536', '"samples": 65535', 1), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'changed after acquisition'):
             ex.analyze(directory)
 
@@ -464,7 +464,7 @@ class RunTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ex.run_suite(suite, Path(temp) / 's', rig.source, explode, retries=0)
             self.assertEqual(rig.source_state['state'], 'off')
-            ledger = json.loads((Path(temp) / 's' / 'ledger.json').read_text())
+            ledger = json.loads((Path(temp) / 's' / 'ledger.json').read_text(encoding='utf-8'))
             self.assertEqual((ledger['status'], ledger['final_source_state']), ('failed', 'off'))
             with self.assertRaisesRegex(ValueError, 'completed'):
                 ex.analyze(Path(temp) / 's')
@@ -479,7 +479,7 @@ class RunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(KeyboardInterrupt):
                 ex.run_suite(suite, Path(temp) / 's', rig.source, interrupt)
-            ledger = json.loads((Path(temp) / 's' / 'ledger.json').read_text())
+            ledger = json.loads((Path(temp) / 's' / 'ledger.json').read_text(encoding='utf-8'))
             self.assertEqual(ledger['trials'][0]['attempts'][0]['status'], 'interrupted')
             self.assertEqual(rig.source_state['state'], 'off')
 
@@ -557,7 +557,7 @@ class InputComparisonTests(unittest.TestCase):
             self.assertEqual(ex.analyze(Path(temp) / 's')['input'], 'unspecified')
             report = ex.analyze(Path(temp) / 's', input_kind='antenna')
             self.assertEqual((report['input'], report['input_source']), ('antenna', 'declared at analysis'))
-            self.assertEqual(json.loads((Path(temp) / 's' / 'cell_levels.json').read_text())['input'], 'antenna')
+            self.assertEqual(json.loads((Path(temp) / 's' / 'cell_levels.json').read_text(encoding='utf-8'))['input'], 'antenna')
         planned = ex.default_suite('driver=simulated', input_kind='terminated')
         with tempfile.TemporaryDirectory() as temp:
             ex.run_suite(planned, Path(temp) / 's', ex.SimulatedRig().source, ex.SimulatedRig().runner,
@@ -612,7 +612,7 @@ class MixingResponseTests(unittest.TestCase):
             self.assertFalse(spurs['gating'])
             self.assertTrue(any(h['order'] == 3 and h['sign'] == 1 for h in spurs['identified']), spurs['rounds'])
             self.assertFalse(any(h['kind'] in ('rf', 'image') for h in spurs['identified']))
-            levels = json.loads((Path(temp) / 's' / 'cell_levels.json').read_text())
+            levels = json.loads((Path(temp) / 's' / 'cell_levels.json').read_text(encoding='utf-8'))
             rf = np.array(levels['rf_hz'])
             p90, masked = mv._array(levels['p90_db']), mv._array(levels['mixing_masked_p90_db'])
             band = (rf > 258e6) & (rf < 290e6)
@@ -631,8 +631,8 @@ class CliTests(unittest.TestCase):
                                       '--max-receiver-input-dbm', '-20', '--path-loss-db', '1']), 0)
             terminated = Path(temp) / 'term.json'
             self.assertEqual(ex.main(['plan', 'driver=uhd', '-O', str(terminated), '--input', 'terminated']), 0)
-            self.assertEqual(json.loads(terminated.read_text())['input']['kind'], 'terminated')
-            self.assertEqual(json.loads(suite.read_text())['kind'], 'experiment_suite')
+            self.assertEqual(json.loads(terminated.read_text(encoding='utf-8'))['input']['kind'], 'terminated')
+            self.assertEqual(json.loads(suite.read_text(encoding='utf-8'))['kind'], 'experiment_suite')
             config = Path(temp) / 'cal.json'
             self.assertEqual(ex.main(['calibration-config', 'driver=uhd', '-O', str(config), '--levels-dbm', '-60',
                                       '-50', '-40', '--max-receiver-input-dbm', '-20', '--path-loss-db', '0.5',
@@ -668,13 +668,13 @@ class TelemetryTests(unittest.TestCase):
         runner = lambda trial, argv, output, timeout: seen.append(argv) or rig.runner(trial, argv, output, timeout)
         ledger = ex.run_suite(dict(suite, trials=suite['trials'][:1]), self.dir / 's', None, runner, data_source='simulated')
         policy = self.dir / 's' / 'telemetry-policy.json'
-        self.assertEqual(json.loads(policy.read_text()), ex.TELEMETRY_POLICY)
+        self.assertEqual(json.loads(policy.read_text(encoding='utf-8')), ex.TELEMETRY_POLICY)
         self.assertEqual(seen[0][-1], str(policy))
         from soapypower.telemetry import TelemetryPolicy
         self.assertEqual(ledger['telemetry_policy_sha256'], TelemetryPolicy(ex.TELEMETRY_POLICY).sha256)
         args = ['plan', 'driver=x', '-O', str(self.dir / 'p.json'), '--no-telemetry']
         self.assertEqual(ex.main(args), 0)
-        self.assertIsNone(json.loads((self.dir / 'p.json').read_text())['telemetry'])
+        self.assertIsNone(json.loads((self.dir / 'p.json').read_text(encoding='utf-8'))['telemetry'])
 
     def run_session(self, name, **rig):
         suite = ex.default_suite('driver=simulated', scan_seconds=1.0)

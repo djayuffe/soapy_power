@@ -285,7 +285,7 @@ def render(meta, values, output):
     finite = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
     manifest['doppler_observed_samples'] = sum(len(p) >= 2 and finite(p[0]) and finite(p[1]) and p[1] > 0 for p in native_points)
     manifest['doppler_model_samples'] = sum(len(p) >= 3 and finite(p[0]) and finite(p[1]) and finite(p[2]) and p[1] > 0 and p[2] > 0 for p in native_points)
-    (output / 'data-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (output / 'data-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     return manifest
 
 
@@ -298,7 +298,7 @@ def integrate_report(output, inputs=()):
     values = []
     paths = sorted(set(Path(p) for p in inputs if Path(p).suffix == '.jsonl' and Path(p).is_file()))
     for path in sources:
-        item = json.loads(path.read_text())
+        item = json.loads(path.read_text(encoding='utf-8'))
         m = item['meta']
         for key in ('tracks', 'spectra'):
             for q in m.get(key, []):
@@ -325,7 +325,7 @@ def integrate_report(output, inputs=()):
         from soapypower.report_telemetry import generate
         generate(paths, inventory.parent)
     if inventory.is_file():
-        meta['telemetry'] = json.loads(inventory.read_text())
+        meta['telemetry'] = json.loads(inventory.read_text(encoding='utf-8'))
     if meta.get('native'):
         attach_capture_tracebacks(meta,paths)
     from soapypower.antenna import attach_sessions
@@ -333,19 +333,19 @@ def integrate_report(output, inputs=()):
     result = render(meta, values, output / 'observatory')
     summary_path = output / 'summary.json'
     if summary_path.is_file():
-        summary = json.loads(summary_path.read_text())
+        summary = json.loads(summary_path.read_text(encoding='utf-8'))
         if antenna_files:
             summary.setdefault('report_features', {})['antenna_model'] = dict(available=True, models=antenna_files)
         summary.setdefault('report_features', {})['observatory'] = dict(
             available=True, report='observatory/index.html', manifest='observatory/data-manifest.json',
             points=result['points'], tracks=result['tracks'], sampled_psd_rows=result['spectra'])
-        summary_path.write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
+        summary_path.write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     index = output / 'index.html'
     if index.is_file() and antenna_files:
-        text = index.read_text()
+        text = index.read_text(encoding='utf-8')
         if '<!-- antenna-model -->' not in text:
             block = '<!-- antenna-model -->' + ''.join('<p><a href="'+item['pdf']+'">QFH antenna model · PDF</a> · <a href="'+item['figure']+'">Pattern and geometry</a> · <a href="'+item['metadata']+'">Frozen antenna profile</a></p>' for item in antenna_files)
-            index.write_text(text.replace('</body>', block + '</body>') if '</body>' in text else text + block)
+            index.write_text(text.replace('</body>', block + '</body>') if '</body>' in text else text + block, encoding='utf-8')
     if index.is_file():
         previous = index.read_text(encoding='utf-8')
     else:
@@ -376,7 +376,7 @@ def integrate_report(output, inputs=()):
 def archive_report(root, output):
     """Build the same component from an all-scan retained-evidence archive."""
     root = Path(root)
-    raw = json.loads((root / 'raw-results.json').read_text())
+    raw = json.loads((root / 'raw-results.json').read_text(encoding='utf-8'))
     scans = raw['scans']
     source_ids = {q['sha256']: i for i, q in enumerate(scans)}
     tracks, values, contexts, context_ids = [], [], [], {}
@@ -397,7 +397,7 @@ def archive_report(root, output):
     native_path = root / 'native-catalog.json'
     native = []
     if native_path.is_file():
-        for q in json.loads(native_path.read_text())['candidates']:
+        for q in json.loads(native_path.read_text(encoding='utf-8'))['candidates']:
             candidate_metadata = public_metadata(q, ('points',))
             candidate_metadata['additional_point_attributes'] = [public_metadata(v, ('t', 'f', 'model', 'resid', 'az', 'el', 'range_km', 'level')) for v in q['points']]
             native.append(dict(id=q['candidate_id'], name=q['name'], norad=q['norad'], tier=q['evidence_tier'],
@@ -406,14 +406,14 @@ def archive_report(root, output):
                                match=q['audit_match'], metadata=candidate_metadata,
                                points=[[v.get(k) for k in ('t', 'f', 'model', 'resid', 'az', 'el', 'range_km', 'level')] for v in q['points']]))
     ledger = root / 'local-iq-ledger.json'
-    phase = json.loads(ledger.read_text()).get('npz', []) if ledger.is_file() else []
+    phase = json.loads(ledger.read_text(encoding='utf-8')).get('npz', []) if ledger.is_file() else []
     inventory = root / 'feature-telemetry' / 'inventory.json'
     meta = dict(tracks=tracks, scans=scans, native=native, phase=phase, contexts=contexts,
-                native_reports=json.loads(native_path.read_text()).get('reports', []) if native_path.is_file() else [],
-                telemetry=json.loads(inventory.read_text()) if inventory.is_file() else dict(fields={}))
+                native_reports=json.loads(native_path.read_text(encoding='utf-8')).get('reports', []) if native_path.is_file() else [],
+                telemetry=json.loads(inventory.read_text(encoding='utf-8')) if inventory.is_file() else dict(fields={}))
     result = render(meta, values, output)
     result['input_sha256'] = {p.name: _digest(p) for p in (root / 'raw-results.json', native_path, ledger, inventory) if p.is_file()}
-    Path(output, 'data-manifest.json').write_text(json.dumps(result, indent=2) + '\n')
+    Path(output, 'data-manifest.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     return result
 
 

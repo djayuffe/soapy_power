@@ -15,7 +15,7 @@ L2 = '2 69101  97.4962  66.5325 0014422 272.5766  87.3814 15.13595751 32087'
 def write(root, name, value):
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value))
+    path.write_text(json.dumps(value), encoding='utf-8')
     return path
 
 
@@ -103,9 +103,9 @@ def test_missing_points_not_interpolated_or_duplicated(archive):
 def test_escape_export_and_reference_containment(archive, tmp_path):
     dossier = archive.dossier(69101);dossier['claims'].append({'value':'</pre><script>alert(1)</script>'})
     export(dossier, tmp_path/'out')
-    assert '<script>' not in (tmp_path/'out/index.html').read_text()
+    assert '<script>' not in (tmp_path/'out/index.html').read_text(encoding='utf-8')
     (archive.root/'satellite-claims.json').unlink()
-    outside = tmp_path.parent/'outside-claims.json';outside.write_text('[]')
+    outside = tmp_path.parent/'outside-claims.json';outside.write_text('[]', encoding='utf-8')
     (archive.root/'satellite-claims.json').symlink_to(outside)
     with pytest.raises(ValueError, match='escaped'):
         Archive(archive.root)
@@ -121,14 +121,14 @@ def test_report_metadata_embedding(archive):
 def test_gcat_import_preserves_primary_uncertainty_and_source(archive, tmp_path):
     from soapypower.satellite_traceback import import_gcat
     tsv = tmp_path/'source.tsv'
-    tsv.write_text('#JCAT\tSatcat\tPiece\tName\tType\nS69101\t69101\t2026-106E\tTaijing-3-05B?\tP\nS69102\t69102\t2026-106F\tLijian-1\tR\nS12345\t12345\t1980-001A\tOther\tP\n')
+    tsv.write_text('#JCAT\tSatcat\tPiece\tName\tType\nS69101\t69101\t2026-106E\tTaijing-3-05B?\tP\nS69102\t69102\t2026-106F\tLijian-1\tR\nS12345\t12345\t1980-001A\tOther\tP\n', encoding='utf-8')
     provenance = import_gcat(archive.root, 69101, tsv)
     result = Archive(archive.root).dossier(69101)
     assert len(result['gcat_launch_cohort']) == 2
     assert result['gcat_records'][0]['Name'].endswith('?')
     assert provenance['full_tsv_sha256'] == hashlib.sha256(tsv.read_bytes()).hexdigest()
     assert result['catalog']['name'].startswith('Unknown')
-    tsv.write_text('bad input')
+    tsv.write_text('bad input', encoding='utf-8')
     with pytest.raises(ValueError):
         import_gcat(archive.root, 69101, tsv)
     assert Archive(archive.root).dossier(69101)['gcat_records'] == result['gcat_records']

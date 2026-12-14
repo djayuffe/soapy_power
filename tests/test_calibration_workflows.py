@@ -58,7 +58,7 @@ class WorkflowTests(unittest.TestCase):
                     first_bin_center_hz=first, bin_width_hz=16, coverage_start_hz=first-8,
                     coverage_stop_hz=first+1016, samples=6400, unit='input power/Hz',
                     power=powers.tolist(), masked_bins=[], zero_power_bins=[], estimated_bins=[], metadata=metadata)
-        (self.root/name).write_text(json.dumps(data)+'\n')
+        (self.root/name).write_text(json.dumps(data)+'\n', encoding='utf-8')
         return data
 
     def manifest(self, method='tone'):
@@ -85,7 +85,7 @@ class WorkflowTests(unittest.TestCase):
 
     def build(self, manifest):
         path = self.root/'manifest.json'
-        path.write_text(json.dumps(manifest))
+        path.write_text(json.dumps(manifest), encoding='utf-8')
         return build_manifest(path)
 
     def test_all_three_methods_produce_settings_matched_profiles(self):
@@ -151,7 +151,7 @@ class WorkflowTests(unittest.TestCase):
         second = copy.deepcopy(data)
         second['power'] = [3.0]*64
         second['metadata']['segment_count'] = 300
-        with (self.root/'average.jsonl').open('a') as stream:
+        with (self.root/'average.jsonl').open('a', encoding='utf-8') as stream:
             stream.write(json.dumps(second)+'\n')
         result = average_capture(self.root/'average.jsonl')
         np.testing.assert_allclose(result['power'], 2.5)

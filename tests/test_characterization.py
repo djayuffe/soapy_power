@@ -144,7 +144,7 @@ class CaptureCharacterizationTests(unittest.TestCase):
         manifest=dict(version=1,interpretation='external-lna',reference='SYNTHETIC',reference_plane='TEST SMA',
                       downstream_chain='SYNTHETIC fixed pad+receiver',source_calibration='SYNTHETIC known temperatures',
                       matched_scalar_model_confirmed=True,unchanged_downstream_confirmed=True,cells=[cell])
-        path=self.root/'manifest.json';path.write_text(json.dumps(manifest))
+        path=self.root/'manifest.json';path.write_text(json.dumps(manifest), encoding='utf-8')
         return manifest,path
 
     def test_complete_capture_fit_cw_checks_cli_and_distinct_profile(self):
@@ -162,7 +162,7 @@ class CaptureCharacterizationTests(unittest.TestCase):
         with self.assertRaises(ValueError):PowerCalibration(result)
         output=self.root/'report.json'
         self.assertEqual(main(['characterize',str(path),'-O',str(output)]),0)
-        self.assertEqual(json.loads(output.read_text())['report_sha256'],result['report_sha256'])
+        self.assertEqual(json.loads(output.read_text(encoding='utf-8'))['report_sha256'],result['report_sha256'])
         with mock.patch('sys.stderr'):
             with self.assertRaises(SystemExit):main(['characterize',str(path),'-O',str(output)])
 
@@ -172,24 +172,24 @@ class CaptureCharacterizationTests(unittest.TestCase):
         self.assertIn('receiver_missing_cw_linearity',result['cells'][0]['failure_reasons'])
         self.assertEqual(main(['characterize',str(path),'-O',str(self.root/'failed.json'),'--require-checks']),1)
         self.assertTrue((self.root/'failed.json').exists())
-        manifest['interpretation']='configuration-comparison';path.write_text(json.dumps(manifest))
+        manifest['interpretation']='configuration-comparison';path.write_text(json.dumps(manifest), encoding='utf-8')
         self.assertIsNone(ReceiverCharacterization.from_manifest(path).report['cells'][0]['lna'])
 
     def test_downstream_gain_agc_incomplete_grid_and_assumptions_rejected(self):
         manifest,path=self.make_manifest(False)
-        name=manifest['cells'][0]['cascade'][0]['capture'];original=json.loads((self.root/name).read_text())
+        name=manifest['cells'][0]['cascade'][0]['capture'];original=json.loads((self.root/name).read_text(encoding='utf-8'))
         for field,value in (('agc',True),('gains',{'LNA':42})):
             changed=copy.deepcopy(original);changed['metadata']['context'][field]=value
-            (self.root/name).write_text(json.dumps(changed)+'\n')
+            (self.root/name).write_text(json.dumps(changed)+'\n', encoding='utf-8')
             with self.assertRaises(ValueError):ReceiverCharacterization.from_manifest(path)
-        (self.root/name).write_text(json.dumps(original)+'\n')
-        manifest['unchanged_downstream_confirmed']=False;path.write_text(json.dumps(manifest))
+        (self.root/name).write_text(json.dumps(original)+'\n', encoding='utf-8')
+        manifest['unchanged_downstream_confirmed']=False;path.write_text(json.dumps(manifest), encoding='utf-8')
         with self.assertRaises(ValueError):ReceiverCharacterization.from_manifest(path)
 
     def test_compression_and_cw_noise_disagreement_reported_without_point_deletion(self):
         manifest,path=self.make_manifest()
-        name=manifest['cells'][0]['cascade'][-1]['capture'];capture=json.loads((self.root/name).read_text())
-        capture['power']=[p*0.7 for p in capture['power']];(self.root/name).write_text(json.dumps(capture)+'\n')
+        name=manifest['cells'][0]['cascade'][-1]['capture'];capture=json.loads((self.root/name).read_text(encoding='utf-8'))
+        capture['power']=[p*0.7 for p in capture['power']];(self.root/name).write_text(json.dumps(capture)+'\n', encoding='utf-8')
         report=ReceiverCharacterization.from_manifest(path).report
         self.assertIn('cascade_noise_nonlinearity',report['cells'][0]['failure_reasons'])
         self.assertEqual(len(report['cells'][0]['observations']['cascade']['digital_density']),4)

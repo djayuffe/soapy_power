@@ -50,7 +50,7 @@ def test_cli_unknown_options_are_rejected():
 
 def test_explicit_unavailable_reference_never_substitutes_another_bundle(tmp_path):
     import report_orbits as orbit
-    ref=tmp_path/'reference';ref.mkdir();(ref/'unavailable.json').write_text('{"status":"unavailable"}')
+    ref=tmp_path/'reference';ref.mkdir();(ref/'unavailable.json').write_text('{"status":"unavailable"}', encoding='utf-8')
     with mock.patch.object(orbit,'plot'):
         result=orbit.generate(tmp_path,{},tmp_path,reference=tmp_path/'other')
     assert result['status']=='unavailable' and 'no substitute' in result['reason']

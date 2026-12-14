@@ -138,7 +138,7 @@ def test_satplan_cli_writes_custom_plans_and_reports_cost(tmp_path):
         text=True,
         check=True,
     )
-    plan = json.loads(out.read_text())
+    plan = json.loads(out.read_text(encoding='utf-8'))
     assert plan['spec'] == '137-138,435-438' and plan['bins'] == 16384
     assert len(done.stdout.strip().split(',')) == len(plan['centers_hz'])
     need = subprocess.run(
@@ -225,10 +225,11 @@ def session(sessions, name, rate=2, records=1000, seconds=650.0, size_per_record
     with (folder / 'capture-001.jsonl').open('wb') as raw:  # sparse: only the size matters
         raw.truncate(records * size_per_record)
     (folder / 'captures.json').write_text(
-        json.dumps({'captures': [{'file': 'capture-001.jsonl', 'records': records, 'credited_seconds': seconds}]})
+        json.dumps({'captures': [{'file': 'capture-001.jsonl', 'records': records, 'credited_seconds': seconds}]}),
+        encoding='utf-8',
     )
     (folder / 'bands.json').write_text(
-        json.dumps({'sample_rate_hz': rate * 1e6, 'bins': 4096 * rate, 'centers_hz': [1]})
+        json.dumps({'sample_rate_hz': rate * 1e6, 'bins': 4096 * rate, 'centers_hz': [1]}), encoding='utf-8'
     )
     request = dict(mode='scan', superscan=1)
     if dwell:
@@ -351,7 +352,7 @@ def test_live_detail_reads_the_hop_scan_raw_file(tmp_path):
         time_stop='2026-11-29T13:00:01+00:00',
         metadata=dict(tuned_center_hz=100e6, sample_rate_hz=2e6),
     )
-    (folder / 'scan_88_108.jsonl').write_text(json.dumps(record) + '\n' + json.dumps(record) + '\n')
+    (folder / 'scan_88_108.jsonl').write_text(json.dumps(record) + '\n' + json.dumps(record) + '\n', encoding='utf-8')
     detail = control.detail(folder.name)
     assert detail['live'] is not None
 
@@ -437,18 +438,19 @@ def test_hop_scan_reanalysis_finds_a_ranged_raw_file(tmp_path):
     from test_macos_runner import FAKE_PLUTIL
 
     plutil = binpath / 'plutil'
-    plutil.write_text(FAKE_PLUTIL.format(python=sys.executable))
+    plutil.write_text(FAKE_PLUTIL.format(python=sys.executable), encoding='utf-8')
     plutil.chmod(0o755)
     seen = tmp_path / 'seen.json'
     python = venv / 'python'
     python.write_text(
         '#!' + sys.executable + '\nimport json,os,sys\nif sys.argv[1]=="-c": sys.exit(0)\n'
-        'open(os.environ["SEEN"],"w").write(json.dumps(sys.argv[1:]))\n'
+        'open(os.environ["SEEN"],"w").write(json.dumps(sys.argv[1:]))\n',
+        encoding='utf-8',
     )
     python.chmod(0o755)
     name = 'hopscan-20261129-140000'
     (sessions / name).mkdir()
-    (sessions / name / 'scan_88_108.jsonl').write_text('{}\n')
+    (sessions / name / 'scan_88_108.jsonl').write_text('{}\n', encoding='utf-8')
     request = tmp_path / 'request.plist'
     request.write_bytes(plistlib.dumps(dict(reanalyze=name)))
     env = dict(
@@ -465,7 +467,7 @@ def test_hop_scan_reanalysis_finds_a_ranged_raw_file(tmp_path):
         ['bash', str(ROOT / 'tools/macos_runner/run_session.sh')], env=env, capture_output=True, text=True, timeout=60
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    argv = json.loads(seen.read_text())
+    argv = json.loads(seen.read_text(encoding='utf-8'))
     assert argv[0].endswith('analyze_hopscan.py') and argv[1] == str(sessions / name / 'scan_88_108.jsonl')
 
 
@@ -500,7 +502,7 @@ assert.equal(soon.start_at_ms,undefined);assert(soon.duration_s>=600&&soon.durat
 assert.equal(plan.rate_msps,2);assert.equal(plan.dwell_s,0.5);
 '''
     path = tmp_path / 'dialog.cjs'
-    path.write_text(script)
+    path.write_text(script, encoding='utf-8')
     subprocess.run(
         [node, str(path), str(ROOT / 'soapypower/web/app.js'), str(ROOT / 'soapypower/web/geoqfh/app.js')],
         check=True,
@@ -510,27 +512,48 @@ assert.equal(plan.rate_msps,2);assert.equal(plan.dwell_s,0.5);
 
 @pytest.mark.parametrize('name', sorted(bandplan.FOCUSED_TARGETS))
 def test_focused_modes_default_controls_guarded_edges_and_preview(name, tmp_path):
-    payload=dict(workflow='satellite',plan=name,duration_s=600)
-    args=gui.scan_arguments(payload)
-    for flag,value in (('--superscan-rate','4'),('--superscan-dither','300'),('--superscan-gain','auto'),('--dwell','0.25')):
-        assert args[args.index(flag)+1]==value
-    p,dwell=gui.scan_plan(payload)
-    assert dwell==.25 and p['bins']==16384 and p['minimum_lo_views']==2
-    for guarded,target in zip(p['bands'],p['target_bands']):
-        assert guarded['lo_hz']==target['lo_hz']-25000
-        assert guarded['hi_hz']==target['hi_hz']+25000
-    preview=gui.Control(ROOT,tmp_path,queue=lambda _: 'unused').scan_preview(payload)
-    assert preview['estimate']['resolution_hz']==pytest.approx(244.140625)
-    assert preview['estimate']['calibration_s']>0 and preview['edge_guard_hz']==25000
+    payload = dict(workflow='satellite', plan=name, duration_s=600)
+    args = gui.scan_arguments(payload)
+    for flag, value in (
+        ('--superscan-rate', '4'),
+        ('--superscan-dither', '300'),
+        ('--superscan-gain', 'auto'),
+        ('--dwell', '0.25'),
+    ):
+        assert args[args.index(flag) + 1] == value
+    p, dwell = gui.scan_plan(payload)
+    assert dwell == 0.25 and p['bins'] == 16384 and p['minimum_lo_views'] == 2
+    for guarded, target in zip(p['bands'], p['target_bands']):
+        assert guarded['lo_hz'] == target['lo_hz'] - 25000
+        assert guarded['hi_hz'] == target['hi_hz'] + 25000
+    preview = gui.Control(ROOT, tmp_path, queue=lambda _: 'unused').scan_preview(payload)
+    assert preview['estimate']['resolution_hz'] == pytest.approx(244.140625)
+    assert preview['estimate']['calibration_s'] > 0 and preview['edge_guard_hz'] == 25000
     # User overrides remain explicit; faster modes must not reset them server-side.
-    overridden=gui.scan_arguments(dict(payload,rate_msps=2,dwell_s=1,dither_khz=150,gain=40))
-    assert overridden[overridden.index('--superscan-rate')+1]=='2'
-    assert overridden[overridden.index('--dwell')+1]=='1'
+    overridden = gui.scan_arguments(dict(payload, rate_msps=2, dwell_s=1, dither_khz=150, gain=40))
+    assert overridden[overridden.index('--superscan-rate') + 1] == '2'
+    assert overridden[overridden.index('--dwell') + 1] == '1'
 
 
 @pytest.mark.parametrize('name', sorted(bandplan.FOCUSED_TARGETS))
 def test_focused_cli_plan_summary(name):
-    done=subprocess.run([sys.executable,str(ROOT/'tools/satplan.py'),'--summary',name,'--rate','4','--dither','300','--dwell','0.25'],capture_output=True,text=True,check=True)
-    result=json.loads(done.stdout)
-    assert result['plan']==name and result['edge_guard_hz']==25000
-    assert all(b['min_views']>=2 for b in result['bands'])
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / 'tools/satplan.py'),
+            '--summary',
+            name,
+            '--rate',
+            '4',
+            '--dither',
+            '300',
+            '--dwell',
+            '0.25',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result = json.loads(done.stdout)
+    assert result['plan'] == name and result['edge_guard_hz'] == 25000
+    assert all(b['min_views'] >= 2 for b in result['bands'])

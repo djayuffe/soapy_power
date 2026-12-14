@@ -144,6 +144,6 @@ class ReferenceRangeTests(unittest.TestCase):
                               for cell in manifest['cells']])
         for cell in holdout['cells']: cell['input_dbm'] -= 10
         path = self.root/'holdouts.json'
-        path.write_text(json.dumps(holdout))
+        path.write_text(json.dumps(holdout), encoding='utf-8')
         from soapypower.calibration import PowerCalibration
         self.assertTrue(validate_holdout(PowerCalibration(profile), path)['passed'])

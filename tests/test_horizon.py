@@ -24,7 +24,7 @@ def profile(base=2.0):
 
 def observer(tmp_path, **extra):
     qth = dict(POSITION, alt_m=30.0, min_elevation_deg=1.0, source='test', **extra)
-    (tmp_path / 'qth.json').write_text(json.dumps(qth))
+    (tmp_path / 'qth.json').write_text(json.dumps(qth), encoding='utf-8')
     return qth
 
 
@@ -114,7 +114,7 @@ def test_identity_unchanged_without_horizon_and_bound_with_it(tmp_path):
     first = satellites.observer_identity(sd, tmp_path / 'qth.json')
     horizon.store(tmp_path, horizon.build('grid', profile(3.0), POSITION))
     assert first != legacy and satellites.observer_identity(sd, tmp_path / 'qth.json') not in (first, legacy)
-    (tmp_path / 'qth.json').write_text(json.dumps(dict(qth, horizon=dict(version=1))))
+    (tmp_path / 'qth.json').write_text(json.dumps(dict(qth, horizon=dict(version=1))), encoding='utf-8')
     with pytest.raises(ValueError, match='horizon'):
         satellites.observer(sd, tmp_path / 'qth.json')
 

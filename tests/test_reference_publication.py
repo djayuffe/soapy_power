@@ -30,7 +30,7 @@ def test_bundle_failed_build_preserves_published_generation(tmp_path):
             raise RuntimeError('injected renderer failure')
     assert out.resolve()==old and (out/'plot.png').read_bytes()==b'old'
     verify(out)
-    with bundle(out) as stage: (stage/'new.csv').write_text('new')
+    with bundle(out) as stage: (stage/'new.csv').write_text('new', encoding='utf-8')
     assert not (out/'plot.png').exists() and (old/'plot.png').read_bytes()==b'old'
     verify(out)
 
@@ -39,70 +39,70 @@ def test_bundle_keeps_every_generation_until_pruned(tmp_path):
     out=tmp_path/'report';gens=tmp_path/'.report-generations'
     published=[]
     for n in range(4):
-        with bundle(out) as stage:(stage/'n.txt').write_text(str(n))
+        with bundle(out) as stage:(stage/'n.txt').write_text(str(n), encoding='utf-8')
         published.append(out.resolve())
     assert len(list(gens.glob('generation-*')))==4          # audit trail: nothing removed by publication
     (gens/'generation-orphan').mkdir()                     # left behind by a killed build
     removed=prune(out,keep=2)
     left=sorted(p.name for p in gens.iterdir())
     assert left==sorted([published[-1].name,published[-2].name]) and len(removed)==3
-    assert (published[-2]/'n.txt').read_text()=='2' and (out/'n.txt').read_text()=='3'
+    assert (published[-2]/'n.txt').read_text(encoding='utf-8')=='2' and (out/'n.txt').read_text(encoding='utf-8')=='3'
     verify(out)
     with pytest.raises(ValueError):prune(out,keep=0)
 
 
 def test_manifest_records_relative_inputs_and_withholds_observer_digest(tmp_path):
-    session=tmp_path/'session';session.mkdir();raw=session/'scan.jsonl';raw.write_text('{}');qth=session/'qth.json';qth.write_text('{"lat_deg":1}')
-    with bundle(session/'analysis',[raw,qth]) as stage:(stage/'x').write_text('1')
-    inputs=json.loads((session/'analysis'/'bundle-manifest.json').read_text())['inputs']
+    session=tmp_path/'session';session.mkdir();raw=session/'scan.jsonl';raw.write_text('{}', encoding='utf-8');qth=session/'qth.json';qth.write_text('{"lat_deg":1}', encoding='utf-8')
+    with bundle(session/'analysis',[raw,qth]) as stage:(stage/'x').write_text('1', encoding='utf-8')
+    inputs=json.loads((session/'analysis'/'bundle-manifest.json').read_text(encoding='utf-8'))['inputs']
     assert set(inputs)=={'scan.jsonl','qth.json'} and inputs['qth.json']=='withheld (private input)' and len(inputs['scan.jsonl'])==64
-    assert str(tmp_path) not in (session/'analysis'/'bundle-manifest.json').read_text()
+    assert str(tmp_path) not in (session/'analysis'/'bundle-manifest.json').read_text(encoding='utf-8')
     verify(session/'analysis')
 
 
 def test_prune_never_removes_archived_legacy_directory(tmp_path):
-    out=tmp_path/'report';out.mkdir();(out/'legacy').write_text('kept')
+    out=tmp_path/'report';out.mkdir();(out/'legacy').write_text('kept', encoding='utf-8')
     for n in range(3):
-        with bundle(out) as stage:(stage/'n').write_text(str(n))
+        with bundle(out) as stage:(stage/'n').write_text(str(n), encoding='utf-8')
     prune(out,keep=1)
-    assert [p.read_text() for p in (tmp_path/'.report-generations').glob('legacy-*/legacy')]==['kept']
-    assert len(list((tmp_path/'.report-generations').glob('generation-*')))==1 and (out/'n').read_text()=='2'
+    assert [p.read_text(encoding='utf-8') for p in (tmp_path/'.report-generations').glob('legacy-*/legacy')]==['kept']
+    assert len(list((tmp_path/'.report-generations').glob('generation-*')))==1 and (out/'n').read_text(encoding='utf-8')=='2'
 
 
 def test_source_changed_during_render_refuses_publication(tmp_path):
-    raw=tmp_path/'raw';raw.write_text('a');out=tmp_path/'report'
+    raw=tmp_path/'raw';raw.write_text('a', encoding='utf-8');out=tmp_path/'report'
     with pytest.raises(RuntimeError,match='changed'):
         with bundle(out,[raw]) as stage:
-            (stage/'plot').write_text('partial');raw.write_text('b')
+            (stage/'plot').write_text('partial', encoding='utf-8');raw.write_text('b', encoding='utf-8')
     assert not out.exists()
 
 
 def test_legacy_report_migration_retains_files_and_integrity_detects_changes(tmp_path):
-    out=tmp_path/'report';out.mkdir();(out/'legacy').write_text('preserved')
-    with bundle(out) as stage:(stage/'new').write_text('complete')
+    out=tmp_path/'report';out.mkdir();(out/'legacy').write_text('preserved', encoding='utf-8')
+    with bundle(out) as stage:(stage/'new').write_text('complete', encoding='utf-8')
     assert out.is_symlink() and list((tmp_path/'.report-generations').glob('legacy-*/legacy'))
-    (out/'new').write_text('corrupt')
+    (out/'new').write_text('corrupt', encoding='utf-8')
     with pytest.raises(ValueError,match='integrity'):verify(out)
 
 
 def test_reference_refresh_failure_cannot_mix_old_and_new_files(tmp_path):
-    out=tmp_path/'satdb';out.mkdir();(out/'transmitters.json').write_text('["old"]')
+    out=tmp_path/'satdb';out.mkdir();(out/'transmitters.json').write_text('["old"]', encoding='utf-8')
     def get(url):
         if 'transmitters/' in url:return b'[{"new":true}]'
         raise OSError('offline')
     with patch.object(sd,'_get',get),pytest.raises(RuntimeError,match='incomplete'):
         sd.refresh(out)
-    assert (out/'transmitters.json').read_text()=='["old"]'
+    assert (out/'transmitters.json').read_text(encoding='utf-8')=='["old"]'
     assert not (out/'meta.json').exists()
 
 
 def test_reference_snapshot_copies_qth_and_pins_hashes(tmp_path):
     cache=tmp_path/'cache';cache.mkdir()
-    for n in ('tle','satellites','transmitters'):(cache/(n+'.json')).write_text('[{"test":1}]')
-    (cache/'meta.json').write_text('{}');q=tmp_path/'qth.json';q.write_text('{"lat_deg":63,"lon_deg":10}')
+    for n in ('tle','satellites','transmitters'):(cache/(n+'.json')).write_text('[{"test":1}]', encoding='utf-8')
+    (cache/'meta.json').write_text('{}', encoding='utf-8');q=tmp_path/'qth.json';q.write_text('{"lat_deg":63,"lon_deg":10}', encoding='utf-8')
     out=tmp_path/'reference';sd.snapshot(cache,out,q)
-    q.write_text('{"lat_deg":0,"lon_deg":0}')
-    assert json.loads((out/'qth.json').read_text())['lat_deg']==63
+    q.write_text('{"lat_deg":0,"lon_deg":0}', encoding='utf-8')
+    assert json.loads((out/'qth.json').read_text(encoding='utf-8'))['lat_deg']==63
     assert verify(out)['files']['qth.json']
     with pytest.raises(ValueError):sd.validate_qth({'lat_deg':91,'lon_deg':0})
 
@@ -158,10 +158,10 @@ def test_stacked_uses_actual_source_hop_times_and_excludes_missing_rows():
 def test_failed_auto_report_keeps_old_bundle_and_returns_failure(tmp_path):
     import report_auto as ra
     out=tmp_path/'report'
-    with bundle(out) as stage:(stage/'old.png').write_text('old')
+    with bundle(out) as stage:(stage/'old.png').write_text('old', encoding='utf-8')
     with patch.object(sys,'argv',['report_auto.py',str(tmp_path)]),patch.object(ra,'_generate',return_value=1):
         assert ra.main()==1
-    assert (out/'old.png').read_text()=='old'
+    assert (out/'old.png').read_text(encoding='utf-8')=='old'
     assert (tmp_path/'report-failure.txt').exists()
 
 

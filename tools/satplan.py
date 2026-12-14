@@ -56,7 +56,7 @@ def main():
             a.remove('--need-mb')
             if len(a) != 2:
                 raise ValueError('--need-mb BANDS.json SECONDS')
-            p = json.loads(Path(a[0]).read_text())
+            p = json.loads(Path(a[0]).read_text(encoding='utf-8'))
             print(int(estimate(p, float(a[1]), dwell, gain)['data_bytes'] / 1048576) + 1)
             return 0
         if '--summary' in a:
@@ -74,7 +74,9 @@ def main():
         if src in PRESETS or src == 'custom':
             p = build(src, rate, dither, spec)
         else:
-            bands = [(b['name'], b['lo_hz'], b['hi_hz']) for b in json.loads(Path(src).read_text())['bands']]
+            bands = [
+                (b['name'], b['lo_hz'], b['hi_hz']) for b in json.loads(Path(src).read_text(encoding='utf-8'))['bands']
+            ]
             p = plan(bands, usable=0.425 * rate * 1e6)
             p['preset'] = 'custom'
             if dither:
@@ -87,7 +89,7 @@ def main():
     except (ValueError, KeyError, OSError) as error:
         print('satplan: ' + str(error), file=sys.stderr)
         return 2
-    out.write_text(json.dumps(p, indent=1))
+    out.write_text(json.dumps(p, indent=1), encoding='utf-8')
     print(','.join(f'{c / 1e6:.6f}M' for c in p['centers_hz']))
     return 0
 

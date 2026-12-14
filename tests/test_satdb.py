@@ -58,7 +58,7 @@ class PlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = subprocess.run([sys.executable, str(Path(sp.__file__)), 'sat-full', d + '/b.json', '--rate', '8', '--dither', '300'],
                                  capture_output=True, text=True, check=True).stdout.strip()
-            p = js.loads(Path(d + '/b.json').read_text())
+            p = js.loads(Path(d + '/b.json').read_text(encoding='utf-8'))
         c = p['centers_hz']; u = 0.425 * 8e6
         self.assertEqual(p['dither_hz'], 300e3); self.assertEqual(len(out.split(',')), len(c))
         twice = once = 0

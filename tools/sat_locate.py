@@ -143,7 +143,7 @@ def dump(sigs, t_ref, out, tag, known=()):
 
     name = f'{tag}_locator_signals.json'
     (Path(out) / name).write_text(
-        json.dumps(dict(version=1, t_ref=t_ref, signals=rows(sigs), known=rows(known)), default=float)
+        json.dumps(dict(version=1, t_ref=t_ref, signals=rows(sigs), known=rows(known)), default=float), encoding='utf-8'
     )
     return name
 
@@ -721,7 +721,7 @@ def run(A, satdb_dir=None, qth_path=None, catalog_paths=(), basis=''):
         import sgp4  # noqa: F401
 
         if qth_path and Path(qth_path).exists():
-            qth = sd.validate_qth(json.loads(Path(qth_path).read_text()))
+            qth = sd.validate_qth(json.loads(Path(qth_path).read_text(encoding='utf-8')))
         if qth is not None:
             cat = Catalogue(satdb_dir, [p for p in catalog_paths if Path(p).exists()], t0, t1)
             out['catalogue'] = dict(objects=len(cat), excluded_by_age=cat.excluded, **cat.sources)
@@ -1241,7 +1241,7 @@ def _session_paths(session, catalog=None):
 
 
 def rerun(signals_json, session, catalog=None, out=None):
-    D = json.loads(Path(signals_json).read_text())
+    D = json.loads(Path(signals_json).read_text(encoding='utf-8'))
     load = lambda rows: [dict(s, t=np.asarray(s['t'], float), f=np.asarray(s['f'], float)) for s in rows]
     sigs, known = load(D['signals']), load(D.get('known', []))
     t_ref = float(D['t_ref'])
@@ -1253,7 +1253,7 @@ def rerun(signals_json, session, catalog=None, out=None):
         info=dict(step_hz=(sigs + known)[0]['step_hz'] if sigs + known else 244.0),
         bands=[],
     )
-    qth = sd.validate_qth(json.loads(Path(qth_path).read_text()))
+    qth = sd.validate_qth(json.loads(Path(qth_path).read_text(encoding='utf-8')))
     cat = Catalogue(db, cats, t_ref, t_ref + span)
     res = dict(
         available=True,
@@ -1288,7 +1288,7 @@ def rerun(signals_json, session, catalog=None, out=None):
         with PdfPages(out / 'locator.pdf') as pdf:
             pages(A, res, pdf, out, 'rerun')
         write_csv(res, out, 'rerun', t_ref)
-        (out / 'rerun_locator.json').write_text(json.dumps(public(res, t_ref), indent=1))
+        (out / 'rerun_locator.json').write_text(json.dumps(public(res, t_ref), indent=1), encoding='utf-8')
     return res, t_ref
 
 

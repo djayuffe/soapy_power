@@ -94,7 +94,7 @@ class NoiseAuditTests(unittest.TestCase):
                                    '--sample-rate','1024','--fft-size','64','--segments','16','--output',str(output)],
                                   capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
-            report=json.loads(output.read_text()); self.assertEqual(len(report['input_sha256']),64)
+            report=json.loads(output.read_text(encoding='utf-8')); self.assertEqual(len(report['input_sha256']),64)
             original=output.read_bytes()
             with self.assertRaises(SystemExit):
                 main([str(source),'--sample-rate','1024','--fft-size','64','--output',str(output)])

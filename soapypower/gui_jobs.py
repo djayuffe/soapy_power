@@ -235,14 +235,24 @@ def validate_cli(payload, sessions):
 
         validate_arguments(parser, args)
         from soapypower.antenna import status
-        context=status(sessions)
+
+        context = status(sessions)
         if context['configured']:
-            profile=context['profile']
-            bounds=[min(args.freq),max(args.freq)]
-            low,high=profile['frequency_min_hz'],profile['frequency_max_hz']
-            spec['antenna_model']=dict(name=profile['name'],sha256=context['sha256'],coverage_hz=[low,high],
-                planned_rf_hz=bounds,coverage_status='full' if low<=bounds[0]<=bounds[1]<=high else 'outside' if bounds[1]<low or bounds[0]>high else 'partial',
-                scope='Planning estimate only. Outside coverage no antenna gain is inferred. Actual antenna connection is user-declared.')
+            profile = context['profile']
+            bounds = [min(args.freq), max(args.freq)]
+            low, high = profile['frequency_min_hz'], profile['frequency_max_hz']
+            spec['antenna_model'] = dict(
+                name=profile['name'],
+                sha256=context['sha256'],
+                coverage_hz=[low, high],
+                planned_rf_hz=bounds,
+                coverage_status='full'
+                if low <= bounds[0] <= bounds[1] <= high
+                else 'outside'
+                if bounds[1] < low or bounds[0] > high
+                else 'partial',
+                scope='Planning estimate only. Outside coverage no antenna gain is inferred. Actual antenna connection is user-declared.',
+            )
     return spec
 
 
@@ -506,6 +516,7 @@ def _worker(repo, sessions, request):
     try:
         if spec['command'] == 'acquisition':
             from soapypower.antenna import freeze as freeze_antenna
+
             freeze_antenna(sessions, folder, input_kind='antenna')
         if spec.get('satellite') is not None:
             from soapypower.satellites import freeze
@@ -540,7 +551,8 @@ def _worker(repo, sessions, request):
                 )
                 + '\nexec '
                 + shlex.quote(sys.executable)
-                + ' -m soapypower "$@"\n'
+                + ' -m soapypower "$@"\n',
+                encoding='utf-8',
             )
             wrapper.chmod(0o700)
             argv += ['--soapy-power', str(wrapper)]
@@ -656,7 +668,9 @@ def _worker(repo, sessions, request):
                     if spec['anti_spur'] and not interrupted:
                         index = stage / 'index.html'
                         index.write_text(
-                            index.read_text() + '<p><a href="spurs/index.html">Measured spur evidence</a></p>'
+                            index.read_text(encoding='utf-8')
+                            + '<p><a href="spurs/index.html">Measured spur evidence</a></p>',
+                            encoding='utf-8',
                         )
             except Exception as error:
                 report_errors.append('Automatic report: ' + str(error))
@@ -687,7 +701,8 @@ def _worker(repo, sessions, request):
             + '\nRESULT=expert_'
             + state['state']
             + '\n'
-            + ('REASON=' + reason + '\n' if reason else '')
+            + ('REASON=' + reason + '\n' if reason else ''),
+            encoding='utf-8',
         )
         for sig, handler in previous.items():
             signal.signal(sig, handler)

@@ -428,13 +428,13 @@ class HardwareIntegrationTests(unittest.TestCase):
             with mock.patch.object(self.power, 'install_signal_handlers'), \
                     mock.patch('sys.argv', base + ['-O', str(raw_path)]):
                 main()
-            raw = json.loads(raw_path.read_text())
+            raw = json.loads(raw_path.read_text(encoding='utf-8'))
             profile_path.write_text(json.dumps(profile(ctx=raw['metadata']['context'])), encoding='utf-8')
             with mock.patch.object(self.power, 'install_signal_handlers'), \
                     mock.patch('sys.argv', base + ['-O', str(calibrated_path),
                                                   '--calibration', str(profile_path), '--dc-mask-width', '32']):
                 main()
-            calibrated = json.loads(calibrated_path.read_text())
+            calibrated = json.loads(calibrated_path.read_text(encoding='utf-8'))
             self.assertEqual(calibrated['unit'], 'dBm/Hz')
             self.assertEqual(calibrated['masked_bins'], [31, 32, 33])
             self.assertEqual(calibrated['samples'], 256)

@@ -363,8 +363,8 @@ def _generate(output_override=None):
     make_pdf(A, out, tag)
     if A.get('deep'):
         ds.write_csv(A['deep'], out, tag)
-    (out / f'{tag}_summary.json').write_text(json.dumps(A['summary'], indent=1))
-    with open(out / f'{tag}_candidates.csv', 'w', newline='') as fh:
+    (out / f'{tag}_summary.json').write_text(json.dumps(A['summary'], indent=1), encoding='utf-8')
+    with open(out / f'{tag}_candidates.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['f_mhz', 'width_khz', 'peak_excess_db', 'maxhold_excess_db', 'sweeps_detected_pct', 'level_sd_db', 'z_mean', 'hop_center_mhz', 'offset_khz'])
         for c in A['summary']['candidates']:
             w.writerow([f"{c['f_mhz']:.4f}", f"{c['width_khz']:.2f}", f"{c['peak_excess_db']:.2f}", f"{c['maxhold_excess_db']:.2f}", f"{c['sweeps_detected_pct']:.0f}", f"{c['level_sd_db']:.2f}", f"{c['z_mean']:.0f}", f"{A['centers'][c['hop']]/1e6:.2f}", f"{c['offset_khz']:+.0f}"])

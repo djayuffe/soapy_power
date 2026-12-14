@@ -11,7 +11,7 @@ from soapypower import observatory as obs
 
 
 def unpack(path):
-    text = path.read_text()
+    text = path.read_text(encoding='utf-8')
     meta = json.loads(re.search(r'<script id="meta" type="application/json">(.*?)</script>', text, re.S)[1])
     payload = re.search(r'<script id="payload" type="application/octet-stream">(.*?)</script>', text, re.S)[1]
     values = np.frombuffer(gzip.decompress(base64.b64decode(payload)), dtype='<f8').reshape(-1, 3).copy()
@@ -27,7 +27,7 @@ def record(i=0):
 
 def test_psd_masks_timestamps_and_source_precision(tmp_path):
     path = tmp_path / 'capture.jsonl'
-    path.write_text('\n'.join(json.dumps(record(i)) for i in range(4)) + '\n{"partial":')
+    path.write_text('\n'.join(json.dumps(record(i)) for i in range(4)) + '\n{"partial":', encoding='utf-8')
     item = obs.psd_source([path], row_budget=2, bins=128)
     assert len(item['meta']['spectra']) == 2
     assert len(item['values']) == 4
@@ -59,7 +59,7 @@ def test_invalid_offsets_rejected(tmp_path):
 
 def test_native_analysis_export_and_partition_merge(tmp_path):
     source = tmp_path / 'capture.jsonl'
-    source.write_text(json.dumps(record()) + '\n')
+    source.write_text(json.dumps(record()) + '\n', encoding='utf-8')
     a = dict(t_ref=1797120000., T0=np.array([[1797120000.]]), T1=np.array([[1797120001.]]),
              info={}, bands=[dict(tracks=[dict(kind='drift', points=(np.array([0., 1.]), np.array([100e6, 100e6+1])),
                    levels=np.array([3., 4.]), step_hz=1., shift_hz=1., rate_peak_hz_s=1., rms_hz=.1)])])
@@ -69,28 +69,28 @@ def test_native_analysis_export_and_partition_merge(tmp_path):
         obs.analysis_source(a, source, folder)
     (tmp_path / 'native-report.pdf').write_bytes(b'pdf-fixture')
     obs.integrate_report(tmp_path)
-    assert 'href="native-report.pdf"' in (tmp_path / 'index.html').read_text()
+    assert 'href="native-report.pdf"' in (tmp_path / 'index.html').read_text(encoding='utf-8')
     meta, values, text = unpack(tmp_path / 'observatory/index.html')
     assert len(meta['tracks']) == 2 and len(meta['scans']) == 2 and len(values) == 4
     assert meta['tracks'][1]['s'] == 1 and meta['tracks'][1]['o'] == 2
     assert meta['tracks'][0]['id'] != meta['tracks'][1]['id']
     obs.integrate_report(tmp_path)
-    assert (tmp_path / 'index.html').read_text().count('<!-- observatory:start -->') == 1
+    assert (tmp_path / 'index.html').read_text(encoding='utf-8').count('<!-- observatory:start -->') == 1
 
 
 def test_atomic_bundle_contains_observatory_and_rolls_back(tmp_path, monkeypatch):
     from tools.report_bundle import bundle
     source = tmp_path / 'input.jsonl'
-    source.write_text(json.dumps(record()) + '\n')
+    source.write_text(json.dumps(record()) + '\n', encoding='utf-8')
     dest = tmp_path / 'report'
     with bundle(dest, [source], observatory=True) as stage:
-        (stage / 'index.html').write_text('Original report')
+        (stage / 'index.html').write_text('Original report', encoding='utf-8')
     published = dest.resolve()
-    manifest = json.loads((dest / 'bundle-manifest.json').read_text())
+    manifest = json.loads((dest / 'bundle-manifest.json').read_text(encoding='utf-8'))
     assert 'observatory/index.html' in manifest['files']
     assert 'observatory/data-manifest.json' in manifest['files']
     assert any('observatory/viewer.js' in p for p in manifest['inputs'])
-    assert 'observatory/index.html' in (dest / 'index.html').read_text()
+    assert 'observatory/index.html' in (dest / 'index.html').read_text(encoding='utf-8')
     def fail(*args):
         raise RuntimeError('GPU data generation failed')
     monkeypatch.setattr(obs, 'integrate_report', fail)
@@ -106,9 +106,9 @@ def test_gui_discovers_only_published_contained_observatory(tmp_path):
     folder = tmp_path / name
     output = folder / 'analysis'
     output.mkdir(parents=True)
-    (output / 'index.html').write_text('report')
+    (output / 'index.html').write_text('report', encoding='utf-8')
     (output / 'observatory').mkdir()
-    (output / 'observatory/index.html').write_text('3D')
+    (output / 'observatory/index.html').write_text('3D', encoding='utf-8')
     c = Control(Path(__file__).resolve().parents[1], tmp_path, queue=lambda args: 'disabled')
     expected = '/files/' + name + '/analysis/observatory/index.html'
     assert c.item(folder)['observatory_url'] == expected
@@ -117,7 +117,7 @@ def test_gui_discovers_only_published_contained_observatory(tmp_path):
     assert catalog['items'][0]['url'] == expected
     (output / 'observatory/index.html').unlink()
     outside = tmp_path / 'private.html'
-    outside.write_text('not report evidence')
+    outside.write_text('not report evidence', encoding='utf-8')
     (output / 'observatory/index.html').symlink_to(outside)
     assert c.observatory_link(folder) is None
 
@@ -127,14 +127,14 @@ def test_psd_missing_utc_stays_missing(tmp_path):
     r['time_start'] = '2026-12-13T00:00:00'
     r['time_stop'] = '2026-12-13T00:00:01'
     path = tmp_path / 'raw.jsonl'
-    path.write_text(json.dumps(r) + '\n')
+    path.write_text(json.dumps(r) + '\n', encoding='utf-8')
     item = obs.psd_source([path])
     assert not item['values'] and not item['meta']['scans']
 
 
 def test_analysis_without_moving_tracks_falls_back_to_psd(tmp_path):
     path = tmp_path / 'raw.jsonl'
-    path.write_text(json.dumps(record()) + '\n')
+    path.write_text(json.dumps(record()) + '\n', encoding='utf-8')
     a = dict(t_ref=1797120000., T0=np.array([[1797120000.]]), T1=np.array([[1797120001.]]),
              info={}, bands=[])
     obs.analysis_source(a, path, tmp_path)
@@ -148,7 +148,7 @@ def test_archive_reports_are_available_in_main_gui(tmp_path):
     folder = tmp_path / 'doppler-archive-20261211'
     output = folder / 'analysis' / 'observatory'
     output.mkdir(parents=True)
-    (output / 'index.html').write_text('archive 3D')
+    (output / 'index.html').write_text('archive 3D', encoding='utf-8')
     c = Control(Path(__file__).resolve().parents[1], tmp_path, queue=lambda args: 'disabled')
     rows = c.catalog()
     assert any(r['id'] == folder.name and r['observatory_url'] for r in rows)
@@ -225,7 +225,7 @@ assert.equal(dopplerReference({points:q.points}).hz,137000015);assert.equal(dopp
 
 def test_analysis_links_match_full_native_track_order_and_embed_metadata(tmp_path):
     raw = tmp_path / 'capture.jsonl'
-    raw.write_text(json.dumps(record())+'\n')
+    raw.write_text(json.dumps(record())+'\n', encoding='utf-8')
     output = tmp_path / 'analysis'
     output.mkdir()
     tr = dict(kind='drift',points=(np.array([0.,1.]),np.array([137000010.,137000020.])),
@@ -269,16 +269,16 @@ def test_archive_preserves_public_metadata_contexts_reports_and_iq_ledger(tmp_pa
            f_median_hz=137e6+5,step_hz=10,shift_hz=10,rate_peak_hz_s=10,rms_hz=.1,
            state_consistent_common_peers=0,context=context,future_public_field={'value':42})
     scans=[dict(sha256=sha,first_unix=100.,last_unix=102.,rf_start_hz=136e6,rf_stop_hz=138e6,context=context)]
-    (root/'raw-results.json').write_text(json.dumps(dict(scans=scans,tracks=[q,dict(q,track_id='raw-2')])))
+    (root/'raw-results.json').write_text(json.dumps(dict(scans=scans,tracks=[q,dict(q,track_id='raw-2')])), encoding='utf-8')
     point=dict(t=100.,f=137e6,model=137e6-2,resid=2,az=20,el=30,range_km=500,level=3,extra_point_field='kept')
     candidate=dict(candidate_id='native-1',name='Synthetic candidate',norad=42,evidence_tier='test fixture',
                    geometry_warning=None,source_sha256=sha,audit_match={'matched':False},points=[point],
                    report_id='r1',future_satellite_field={'value':123})
     reports=[dict(report_id='r1',future_report_field={'value':456})]
-    (root/'native-catalog.json').write_text(json.dumps(dict(candidates=[candidate],reports=reports)))
+    (root/'native-catalog.json').write_text(json.dumps(dict(candidates=[candidate],reports=reports)), encoding='utf-8')
     iq=dict(path='synthetic.npz',role='test fixture',samples=100,noncircularity=.2,r1=.1,r2=.1,
             median_iq_coherence=.3,arrays={'iq':{'shape':[100],'dtype':'complex64'}},future_iq_field=789)
-    (root/'local-iq-ledger.json').write_text(json.dumps(dict(npz=[iq])))
+    (root/'local-iq-ledger.json').write_text(json.dumps(dict(npz=[iq])), encoding='utf-8')
     obs.archive_report(root,tmp_path/'out')
     meta,_,_=unpack(tmp_path/'out/index.html')
     assert len(meta['contexts'])==1

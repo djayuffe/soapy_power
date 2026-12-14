@@ -22,7 +22,7 @@ def load_waterfall(sess):
     path = sess / 'waterfall.json'
     if not path.exists():
         return None, None
-    w = json.loads(path.read_text())
+    w = json.loads(path.read_text(encoding='utf-8'))
     if 'features-on' not in w:
         return None, None
     f = w['start_mhz'] + w['cell_mhz'] * (np.arange(len(w['features-on']['grid'][0])) + .5)
@@ -56,7 +56,7 @@ def main():
     missing = 0
     t0 = prev = None
     p = -1
-    with open(sess / 'features-on.jsonl') as fh:
+    with open(sess / 'features-on.jsonl', encoding='utf-8') as fh:
         for line in fh:
             r = json.loads(line)
             meta = r.get('metadata') or {}
@@ -138,7 +138,7 @@ def main():
     off_band = np.array([])
     wpath = sess / 'waterfall.json'
     if band.any() and wpath.exists():
-        w = json.loads(wpath.read_text())
+        w = json.loads(wpath.read_text(encoding='utf-8'))
         if 'features-off' in w:
             off = num([x for row in w['features-off']['grid'] for x in row]).reshape(
                 len(w['features-off']['grid']), -1)
@@ -187,7 +187,7 @@ def main():
         },
         'per_pass': per_pass,
     }
-    out.write_text(json.dumps(summary, indent=1) + '\n')
+    out.write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')
     print('wrote', out)
     return 0
 

@@ -246,5 +246,5 @@ def write_cache(sessions, lat, lon, house=None, compression='none'):
         rasters=rasters,
         errors=[],
     )
-    (folder / 'manifest.json').write_text(json.dumps(manifest))
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
     return manifest

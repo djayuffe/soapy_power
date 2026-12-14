@@ -80,15 +80,15 @@ class EvidenceAuditTests(unittest.TestCase):
         self.capture('raw.jsonl');path=self.root/'raw.jsonl';before=path.read_bytes()
         self.assert_cli_rejects(['context',str(path),'-O',str(path),'--force'])
         self.assertEqual(path.read_bytes(),before)
-        context=self.root/'context.json';context.write_text(json.dumps(architecture.context()))
-        csv=self.root/'tones.csv';csv.write_text('rf_hz,baseband_hz,input_dbm,raw_power\n10000,-128,-30,1\n10000,128,-30,1\n20000,-128,-30,1\n20000,128,-30,1\n')
+        context=self.root/'context.json';context.write_text(json.dumps(architecture.context()), encoding='utf-8')
+        csv=self.root/'tones.csv';csv.write_text('rf_hz,baseband_hz,input_dbm,raw_power\n10000,-128,-30,1\n10000,128,-30,1\n20000,-128,-30,1\n20000,128,-30,1\n', encoding='utf-8')
         before=csv.read_bytes()
         self.assert_cli_rejects(['build','--context',str(context),'--measurements',str(csv),
             '--reference','synthetic','--reference-plane','test','--reference-baseband-hz','128',
             '-O',str(csv),'--force'])
         self.assertEqual(csv.read_bytes(),before)
     def test_capture_builder_protects_manifest_and_capture_evidence(self):
-        manifest=self.manifest();path=self.root/'manifest.json';path.write_text(json.dumps(manifest))
+        manifest=self.manifest();path=self.root/'manifest.json';path.write_text(json.dumps(manifest), encoding='utf-8')
         capture=self.root/manifest['cells'][0]['on'];before=capture.read_bytes()
         for output in (path,capture):
             self.assert_cli_rejects(['from-captures',str(path),'-O',str(output),'--force'])
@@ -108,40 +108,40 @@ class EvidenceAuditTests(unittest.TestCase):
         original=module.read_records
         def changing(name):
             for record in original(name):yield record
-            with Path(name).open('a') as stream:stream.write('\n')
+            with Path(name).open('a', encoding='utf-8') as stream:stream.write('\n')
         with mock.patch.object(module,'read_records',changing):
             with self.assertRaisesRegex(ValueError,'changed'):average_capture(path)
     def test_mutation_between_read_and_publication_preserves_destination(self):
         from soapypower import calibration_cli as module
-        self.capture('raw.jsonl');path=self.root/'raw.jsonl';output=self.root/'context.json';output.write_text('prior')
+        self.capture('raw.jsonl');path=self.root/'raw.jsonl';output=self.root/'context.json';output.write_text('prior', encoding='utf-8')
         original=module.extract_context
         def changing(name):
             context=original(name)
-            with Path(name).open('a') as stream:stream.write('\n')
+            with Path(name).open('a', encoding='utf-8') as stream:stream.write('\n')
             return context
         with mock.patch.object(module,'extract_context',changing):
             self.assert_cli_rejects(['context',str(path),'-O',str(output),'--force'])
-        self.assertEqual(output.read_text(),'prior')
+        self.assertEqual(output.read_text(encoding='utf-8'),'prior')
     def test_mutation_during_output_flush_is_detected_before_publication(self):
         from soapypower import files
-        self.capture('raw.jsonl');path=self.root/'raw.jsonl';output=self.root/'context.json';output.write_text('prior')
+        self.capture('raw.jsonl');path=self.root/'raw.jsonl';output=self.root/'context.json';output.write_text('prior', encoding='utf-8')
         original=files.os.fsync
         def changing(fd):
             original(fd)
-            with path.open('a') as stream:stream.write('\n')
+            with path.open('a', encoding='utf-8') as stream:stream.write('\n')
         with mock.patch.object(files.os,'fsync',changing):
             self.assert_cli_rejects(['context',str(path),'-O',str(output),'--force'])
-        self.assertEqual(output.read_text(),'prior')
+        self.assertEqual(output.read_text(encoding='utf-8'),'prior')
         self.assertFalse(any(p.name.startswith('.') for p in self.root.iterdir()))
 
     def test_snapshot_detects_replacement_and_symlink_retarget(self):
-        a=self.root/'a';b=self.root/'b';a.write_text('one');b.write_text('two')
+        a=self.root/'a';b=self.root/'b';a.write_text('one', encoding='utf-8');b.write_text('two', encoding='utf-8')
         link=self.root/'link'
         try:link.symlink_to(a)
         except (OSError,NotImplementedError):self.skipTest('symlinks unavailable')
         snapshot=EvidenceSnapshot([link]);link.unlink();link.symlink_to(b)
         with self.assertRaisesRegex(ValueError,'changed'):snapshot.verify()
-        snapshot=EvidenceSnapshot([a]);temp=self.root/'new';temp.write_text('three');temp.replace(a)
+        snapshot=EvidenceSnapshot([a]);temp=self.root/'new';temp.write_text('three', encoding='utf-8');temp.replace(a)
         with self.assertRaisesRegex(ValueError,'changed'):snapshot.verify()
 
 
@@ -212,7 +212,7 @@ class KnownReferenceContextTests(unittest.TestCase):
     capture=workflows.WorkflowTests.capture
     def test_complete_reference_capture_requires_known_gain_readback(self):
         record=self.capture('unknown.jsonl');record['metadata']['context']['gains']=None
-        path=self.root/'unknown.jsonl';path.write_text(json.dumps(record)+'\n')
+        path=self.root/'unknown.jsonl';path.write_text(json.dumps(record)+'\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'known gains'):average_capture(path,require_complete=True)
         # The baseline diagnostic may still report raw observed density without
         # asserting an absolute/calibrated reference state.

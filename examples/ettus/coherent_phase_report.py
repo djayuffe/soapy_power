@@ -20,14 +20,14 @@ for center in centers:
   for k,v in t.items():packed[f'{center}M__candidate{i}__'+k]=v
  for c in r['candidates']:print('CANDIDATE',center,round(c['baseband_hz']),round(c['validation_phase_lock'],3),c['accepted'],flush=True)
 accepted=[r for r in allrows if r['accepted']];assert len(accepted)>=1
-with (out/'phase-qualified-candidates.csv').open('w') as f:w=csv.DictWriter(f,fieldnames=allrows[0].keys());w.writeheader();w.writerows(allrows)
-with (out/'dc-centering-trial.csv').open('w') as f:w=csv.DictWriter(f,fieldnames=dcrows[0].keys());w.writeheader();w.writerows(dcrows)
+with (out/'phase-qualified-candidates.csv').open('w', encoding='utf-8') as f:w=csv.DictWriter(f,fieldnames=allrows[0].keys());w.writeheader();w.writerows(allrows)
+with (out/'dc-centering-trial.csv').open('w', encoding='utf-8') as f:w=csv.DictWriter(f,fieldnames=dcrows[0].keys());w.writeheader();w.writerows(dcrows)
 retune_rows=[];retune_results={}
 for center in [910,913,915,917,923,925]:
- z=np.load(retunes/f'iq-{center}M-g20-dcon.npz')['iq'];meta=json.loads((retunes/f'iq-{center}M-g20-dcon.json').read_text());assert meta['integrity']['continuity']=='verified';r=coherent_features(z,56e6);retune_results[center]=r
+ z=np.load(retunes/f'iq-{center}M-g20-dcon.npz')['iq'];meta=json.loads((retunes/f'iq-{center}M-g20-dcon.json').read_text(encoding='utf-8'));assert meta['integrity']['continuity']=='verified';r=coherent_features(z,56e6);retune_results[center]=r
  for c in r['candidates']:
   if c['accepted']:retune_rows.append(dict(rx_center_mhz=center,rf_hz_local_coordinate=center*1e6+c['baseband_hz'],**c))
-with (out/'retune-qualified-lines.csv').open('w') as f:w=csv.DictWriter(f,fieldnames=allrows[0].keys());w.writeheader();w.writerows(retune_rows)
+with (out/'retune-qualified-lines.csv').open('w', encoding='utf-8') as f:w=csv.DictWriter(f,fieldnames=allrows[0].keys());w.writeheader();w.writerows(retune_rows)
 near=[r for r in retune_rows if abs(r['rf_hz_local_coordinate']-920e6)<100000];assert len(near)>=4
 xx=np.array([r['rx_center_mhz']*1e6 for r in near]);rf=np.array([r['rf_hz_local_coordinate'] for r in near]);bb=np.array([r['baseband_hz'] for r in near]);rf_slope=float(np.polyfit(xx-915e6,rf-920e6,1)[0]);bb_slope=float(np.polyfit(xx-915e6,bb,1)[0]);assert abs(rf_slope)<.01 and abs(bb_slope+1)<.01
 terminated=coherent_features(np.load(reference/'iq-915M-g20-dcon.npz')['iq'],56e6);termnear=[c for c in terminated['candidates'] if c['accepted'] and abs(c['baseband_hz']-5e6)<100000];assert termnear
@@ -63,4 +63,4 @@ axs[1,1].bar([str(r['rx_center_mhz']) for r in dcrows],[r['dc_trial_improvement_
 for a in axs.flat:a.set_xlabel('RX center (MHz)');a.grid(alpha=.12)
 fig.suptitle('Targeted retuning prevents incorrect LO-artifact removal',x=.09,ha='left',y=.98,fontsize=21);fig.text(.09,.92,'Six new receive-only captures at 910, 913, 915, 917, 923 and 925 MHz · gain 20 · DC on · timestamp-verified IQ.\n~920 MHz feature also passes the phase test in the earlier terminated capture. RF ingress, load coupling and internal RF-fixed sources remain unresolved.',color='#aec1da');fig.text(.09,.025,'RF-fixed does not prove an external transmitter. No automatic notch or source correction is applied. The DC trial can worsen held-out data.\nAll gates are descriptive, not significance tests. Retunes are independent local phase fits, not a common absolute phase reference.',color='#aec1da');fig.subplots_adjust(left=.09,right=.96,top=.83,bottom=.12,hspace=.45,wspace=.3);save(fig,'phase-retune-validation')
 summary=dict(original_antenna_iq_captures=9,new_retune_captures=6,training_candidates=len(allrows),phase_qualified_original_candidates=len(accepted),retunes_with_phase_qualified_target=len(near),target_nominal_mhz=920,classification='RF-fixed coherent feature, not a fixed IF/LO-following feature',source_identity='unresolved; feature also present in terminated capture',rf_vs_center_slope=rf_slope,if_vs_center_slope=bb_slope,original_validation_phase_lock=best['validation_phase_lock'],terminated_validation_phase_lock=termnear[0]['validation_phase_lock'],short_fft_spacing_hz=results[915]['short_bin_spacing_hz'],fine_validation_spacing_hz=results[915]['fine_bin_spacing_hz'],short_enbw_hz=results[915]['short_enbw_hz'],fine_enbw_hz=results[915]['fine_enbw_hz'],fine_grid_ratio=64,validation_samples_disjoint_from_training=True,phase_model_refitted_on_validation=False,source_iq_modified=False,full_band_psd_modified=False,notch_applied=False,absolute_phase_calibrated=False,dc_trials_worsened=sum(r['dc_trial_improvement_db']<0 for r in dcrows),dc_trials_total=9,qualification_method='frozen training model with disjoint held-out validation')
-(out/'summary.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary,indent=2),flush=True)
+(out/'summary.json').write_text(json.dumps(summary,indent=2)+'\n', encoding='utf-8');print(json.dumps(summary,indent=2),flush=True)

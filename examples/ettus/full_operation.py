@@ -61,7 +61,7 @@ try:
     cmd=[os.sys.executable,'-m','soapypower','-d',args.device,'-A','RX2','-C','0','-r','28M','-w','28M','--master-clock-rate','56M','--force-rate','-g','20','--dc-correction','on','-b','8192','--repeats','32','--tune-delay','.02','--settle-samples','32768','--lock-sensor','lo_locked','--reopen-stream','--deadline-policy','finish-hop','--require-timestamps','--partial-policy','reject','--no-pyfftw','--precision','single','--max-threads','2','--max-queue-size','4','-s','65536','-S','262144','-F','json','--rf-state','--receiver-profile',str(out/'receiver-profile.json'),'--headroom-retries','4','--rejection-evidence',str(out/'scan-rejected'),'--ensure-coverage','--usable-halfwidth','12M','--dc-mask-width','500k','-f','{}:{}'.format(*frequency_range),'-e',str(args.seconds),'-O','/dev/stdout']
     write_json(out/'scan-command.json',cmd);state.update(status='scanning',frequency_range_hz=list(frequency_range),scan_started_utc=datetime.now(timezone.utc).isoformat(),full_sweeps=0);save();print('SCAN_START',flush=True)
     first=None;previous=None;last_save=time.monotonic();child=None
-    with (out/'scan.log').open('w') as log,gzip.open(out/'scan.jsonl.gz','wb',compresslevel=1) as capture:
+    with (out/'scan.log').open('w', encoding='utf-8') as log,gzip.open(out/'scan.jsonl.gz','wb',compresslevel=1) as capture:
         child=subprocess.Popen(cmd,env=os.environ,stdout=subprocess.PIPE,stderr=log)
         try:
             for line in child.stdout:

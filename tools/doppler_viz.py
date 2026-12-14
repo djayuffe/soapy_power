@@ -96,7 +96,7 @@ def crop(A, c, margin_hz=4e3, dedop_half_hz=None):
         coord = coords[order]
         j = np.clip(np.searchsorted(coord, dd), 1, len(coord) - 1)
         j = np.where(np.abs(coord[j - 1] - dd) < np.abs(coord[j] - dd), j - 1, j)
-        ok = np.isfinite(coord[j]) & (np.abs(coord[j] - dd) <= .51 * step)
+        ok = np.isfinite(coord[j]) & (np.abs(coord[j] - dd) <= 0.51 * step)
         Zd[k, ok] = Z[k, order[j[ok]]]
     with np.errstate(invalid='ignore', divide='ignore'):
         lin = np.where(np.isfinite(Zd), 10 ** (Zd / 10), np.nan)
@@ -217,7 +217,8 @@ def fit_stats(c, dt_span=90.0, n_dt=181, n_off=121):
             if variance <= 0 or not np.isfinite(variance):
                 return out
             from scipy.stats import f as f_distribution
-            levels = 2 * f_distribution.ppf([.682689492, .954499736, .997300204], 2, profile_dof)
+
+            levels = 2 * f_distribution.ppf([0.682689492, 0.954499736, 0.997300204], 2, profile_dof)
             out.update(
                 confidence_levels=levels,
                 profile_dof=profile_dof,
@@ -274,6 +275,7 @@ def math_page(A, c, pdf, out, tag, index):
         grid = Bd['S']
         if all(key in grid for key in ('hop', 'hops', 'T0', 'T1')):
             from waterfall_geometry import dwell_mesh
+
             source_cols = W['source_cols']
             hop = grid['hop'][source_cols]
             cuts = np.r_[0, np.flatnonzero(hop[1:] != hop[:-1]) + 1, len(hop)]
@@ -281,14 +283,34 @@ def math_page(A, c, pdf, out, tag, index):
                 if hop[lo] < 0:
                     continue
                 h = list(grid['hops']).index(hop[lo])
-                edges, paint = dwell_mesh(W['Z'][:, lo:hi], grid['T0'][W['source_rows'], h], grid['T1'][W['source_rows'], h])
+                edges, paint = dwell_mesh(
+                    W['Z'][:, lo:hi], grid['T0'][W['source_rows'], h], grid['T1'][W['source_rows'], h]
+                )
                 if len(edges):
-                    fe = np.r_[W['f'][lo:hi] - W['step']/2, W['f'][hi-1] + W['step']/2]
-                    ax.pcolormesh(edges-t_ref, (fe-f_ref)/1e3, np.ma.masked_invalid(paint.T), cmap=cm, vmin=vmin, vmax=vmax, shading='flat', rasterized=True)
+                    fe = np.r_[W['f'][lo:hi] - W['step'] / 2, W['f'][hi - 1] + W['step'] / 2]
+                    ax.pcolormesh(
+                        edges - t_ref,
+                        (fe - f_ref) / 1e3,
+                        np.ma.masked_invalid(paint.T),
+                        cmap=cm,
+                        vmin=vmin,
+                        vmax=vmax,
+                        shading='flat',
+                        rasterized=True,
+                    )
         else:
             # Synthetic/legacy grids have point timestamps only: explicitly show samples.
-            ax.pcolormesh(W['t']-t_ref, (W['f']-f_ref)/1e3, np.ma.masked_invalid(W['Z'].T), shading='nearest', cmap=cm, vmin=vmin, vmax=vmax, rasterized=True)
-        tt = np.linspace(fp['t'][0]-X['dt'], fp['t'][-1]-X['dt'], 600)
+            ax.pcolormesh(
+                W['t'] - t_ref,
+                (W['f'] - f_ref) / 1e3,
+                np.ma.masked_invalid(W['Z'].T),
+                shading='nearest',
+                cmap=cm,
+                vmin=vmin,
+                vmax=vmax,
+                rasterized=True,
+            )
+        tt = np.linspace(fp['t'][0] - X['dt'], fp['t'][-1] - X['dt'], 600)
         ax.plot(tt - t_ref, (model(tt) - f_ref) / 1e3, color='#7fd1ff', lw=1.0, ls='--', label='fitted model')
         ax.scatter(
             P['t'] - t_ref, (P['f'] - f_ref) / 1e3, s=16, facecolor='none', edgecolor='w', lw=0.9, label='measured'
@@ -308,8 +330,15 @@ def math_page(A, c, pdf, out, tag, index):
         tca = fp['tca']['t'] - X['dt'] - t_ref
         if ext[0] <= tca <= ext[1]:
             ax.axvline(tca, color='#ffffff55', lw=0.8)
-            ax.text(tca, ext[3], 'TCA', color='#c9d4e6', fontsize=7.5, va='top',
-                    ha='right' if tca > (ext[0]+ext[1])/2 else 'left')
+            ax.text(
+                tca,
+                ext[3],
+                'TCA',
+                color='#c9d4e6',
+                fontsize=7.5,
+                va='top',
+                ha='right' if tca > (ext[0] + ext[1]) / 2 else 'left',
+            )
         ax.set_xlim(ext[0], ext[1])
         ax.set_ylim(ext[2], ext[3])
         ax.set_xlabel('seconds since scan start', fontsize=8.5)
@@ -319,7 +348,7 @@ def math_page(A, c, pdf, out, tag, index):
         ax.tick_params(labelsize=7.5)
         # --- de-Dopplered waterfall and its stack --------------------------------------------------------------
         a2 = fig.add_axes([0.40, 0.53, 0.20, 0.33])
-        e2 = [-.5, len(W['t'])-.5, W['dd'][0]-W['step']/2, W['dd'][-1]+W['step']/2]
+        e2 = [-0.5, len(W['t']) - 0.5, W['dd'][0] - W['step'] / 2, W['dd'][-1] + W['step'] / 2]
         a2.imshow(
             W['Zd'].T, origin='lower', aspect='auto', extent=e2, cmap=cm, vmin=vmin, vmax=vmax, interpolation='nearest'
         )
@@ -386,8 +415,14 @@ def math_page(A, c, pdf, out, tag, index):
     # --- line-of-sight velocity --------------------------------------------------------------------------------
     a5 = fig.add_axes([0.05, 0.08, 0.2, 0.33])
     vr = -C * (P['f'] - X['offset'] - X['drift'] * (P['t'] - X['t_mid']) - f_ref) / f_ref / 1e3
-    tt = np.linspace(fp['t'][0]-X['dt'], fp['t'][-1]-X['dt'], 600)
-    a5.plot(tt - t_ref, np.interp(tt + X['dt'], fp['t'], fp['rr'], left=np.nan, right=np.nan) / 1e3, color='#8fa0bd', lw=1.0, label='SGP4 ṙ(t+Δt)')
+    tt = np.linspace(fp['t'][0] - X['dt'], fp['t'][-1] - X['dt'], 600)
+    a5.plot(
+        tt - t_ref,
+        np.interp(tt + X['dt'], fp['t'], fp['rr'], left=np.nan, right=np.nan) / 1e3,
+        color='#8fa0bd',
+        lw=1.0,
+        label='SGP4 ṙ(t+Δt)',
+    )
     a5.scatter(P['t'] - t_ref, vr, s=14, color='#ffd166', zorder=3, label='measured −c·Δf/f')
     a5.axhline(0, color='#ffffff33', lw=0.7)
     a5.set_xlabel('seconds since scan start', fontsize=8.5)
@@ -484,7 +519,13 @@ def math_page(A, c, pdf, out, tag, index):
             linespacing=1.45,
         )
     if S and S['sigma_hz'] == 0:
-        fig.text(.53,.38,'Exact residual fit: noise scale and statistical intervals are undefined.',fontsize=9,color='#ffd166')
+        fig.text(
+            0.53,
+            0.38,
+            'Exact residual fit: noise scale and statistical intervals are undefined.',
+            fontsize=9,
+            color='#ffd166',
+        )
     name = f'{tag}_p10_doppler_{index}_math.png'
     fig.savefig(out / name, dpi=110)
     pdf.savefig(fig)
@@ -508,12 +549,15 @@ def explorer_dwells(A, c, W):
     if not all(key in grid for key in ('hop', 'hops', 'T0', 'T1')):
         return None
     rows, cols = W['source_rows'], W['source_cols']
+
     def times(key):
         x = grid[key][rows] - A['t_ref']
         return [[round(float(v), 3) if np.isfinite(v) else None for v in row] for row in x]
+
     hops = list(grid['hops'])
-    return dict(column_hop=[hops.index(h) if h >= 0 else -1 for h in grid['hop'][cols]],
-                starts=times('T0'), stops=times('T1'))
+    return dict(
+        column_hop=[hops.index(h) if h >= 0 else -1 for h in grid['hop'][cols]], starts=times('T0'), stops=times('T1')
+    )
 
 
 def explorer_data(A, res):
@@ -542,10 +586,10 @@ def explorer_data(A, res):
                 dt=X['dt'],
                 dt_best=X['dt_best'],
                 rms=(c.get('fit') or {}).get('rms_hz'),
-                evidence_tier=c.get('evidence_tier','unassessed'),
+                evidence_tier=c.get('evidence_tier', 'unassessed'),
                 geometry_warning=c.get('geometry_warning'),
                 historical_confidence_label=c.get('historical_confidence_label', c.get('confidence')),
-                below_horizon_prediction_points=c.get('below_horizon_prediction_points',0),
+                below_horizon_prediction_points=c.get('below_horizon_prediction_points', 0),
                 grid=dict(
                     t=(fp['t'][g] - t_ref).tolist(),
                     rr=fp['rr'][g].tolist(),
@@ -554,15 +598,21 @@ def explorer_data(A, res):
                     mask=np.round(fp['mask'][g], 1).tolist(),
                 ),
                 tca=fp['tca']['t'] - t_ref,
-                points=dict(t=np.round(P['t'] - t_ref, 2).tolist(), f=np.round(P['f'] - X['f_ref'], 1).tolist(),
-                            az=np.asarray(P.get('az',[])).tolist(), el=np.asarray(P.get('el',[])).tolist()),
+                points=dict(
+                    t=np.round(P['t'] - t_ref, 2).tolist(),
+                    f=np.round(P['f'] - X['f_ref'], 1).tolist(),
+                    az=np.asarray(P.get('az', [])).tolist(),
+                    el=np.asarray(P.get('el', [])).tolist(),
+                ),
                 ext=dict(
                     t=np.round(np.asarray(E.get('t', [])) - t_ref, 2).tolist(),
                     f=np.round(np.asarray(E.get('f', [])) - X['f_ref'], 1).tolist(),
                 ),
                 wf=dict(
-                    cell_dt=[[float(v) if np.isfinite(v) else None for v in row] for row in W['cell_t']-W['t'][:,None]],
-                    dwells=explorer_dwells(A,c,W),
+                    cell_dt=[
+                        [float(v) if np.isfinite(v) else None for v in row] for row in W['cell_t'] - W['t'][:, None]
+                    ],
+                    dwells=explorer_dwells(A, c, W),
                     t=(W['t'] - t_ref).tolist(),
                     f0=float(W['f'][0] - X['f_ref']),
                     df=W['step'],
@@ -576,8 +626,12 @@ def explorer_data(A, res):
                 ),
             )
         )
-    return dict(scan_s=A['timing']['span_s'], period_s=A['timing']['sweep_period_s'], candidates=items,
-                numerical_scope='display approximation: 16-bit levels over full measured range, full-precision per-bin timing and range rate; no tail clipping for stack calculations')
+    return dict(
+        scan_s=A['timing']['span_s'],
+        period_s=A['timing']['sweep_period_s'],
+        candidates=items,
+        numerical_scope='display approximation: 16-bit levels over full measured range, full-precision per-bin timing and range rate; no tail clipping for stack calculations',
+    )
 
 
 EXPLORER = r"""<!DOCTYPE html>

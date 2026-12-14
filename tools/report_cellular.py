@@ -174,7 +174,7 @@ def extract(path, edge_hz=EDGE_HZ, dc_hz=DC_HZ, bands=None):
     prev = None
     cur = None
     records = 0
-    with open(path) as f:
+    with open(path, encoding='utf-8') as f:
         for line in f:
             r = json.loads(line)
             pw = r.get('power')
@@ -1633,7 +1633,7 @@ Add `--use-cache` to reuse
 in `sessions/` and is not committed.
 """
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(text)
+    Path(path).write_text(text, encoding='utf-8')
     return path
 def session_meta(sess, cache_meta):
     date = None
@@ -1643,7 +1643,7 @@ def session_meta(sess, cache_meta):
     device = antenna = gain = None
     argv = sess / 'features-on.argv0'
     if argv.exists():
-        parts = argv.read_text().split('\x00')
+        parts = argv.read_text(encoding='utf-8').split('\x00')
 
         def after(flag):
             return parts[parts.index(flag) + 1] if flag in parts else None

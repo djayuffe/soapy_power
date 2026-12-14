@@ -10,7 +10,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 U=os.environ.get('SPR_SESSIONS','sessions').rstrip('/')+'/'
-c=json.load(open(U+'fullrange-combined/compare.json')); S=json.load(open(U+'dash_suite.json')); Bn=json.load(open(os.environ.get('SPR_BENCH_JSON','/tmp/bench_full.json')))
+c=json.load(open(U+'fullrange-combined/compare.json', encoding='utf-8')); S=json.load(open(U+'dash_suite.json', encoding='utf-8')); Bn=json.load(open(os.environ.get('SPR_BENCH_JSON','/tmp/bench_full.json'), encoding='utf-8'))
 on,off=c['variants']['features-on'],c['variants']['features-off']; ag=c['agreement']; A,B=S['telemetry_on'],S['telemetry_off']
 BL,OR,GR,RD,GY,PU='#0072B2','#E69F00','#009E73','#D55E00','#6b7280','#CC79A7'
 plt.rcParams.update({'font.size':10,'axes.spines.top':False,'axes.spines.right':False,'axes.grid':True,'grid.alpha':.25,'axes.titlesize':12,'axes.titleweight':'bold','axes.titlelocation':'left'})

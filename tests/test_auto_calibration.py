@@ -56,11 +56,11 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaises(ValueError):configuration(c)
     def test_assist_offline_cli_protects_input_and_publishes_plan(self):
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);source=root/'config.json';source.write_text(json.dumps(config()))
+            root=Path(temp);source=root/'config.json';source.write_text(json.dumps(config()), encoding='utf-8')
             self.assertEqual(main(['assist',str(source),'--offline','-O',str(root/'plan.json')]),0)
             with mock.patch('sys.stderr'),self.assertRaises(SystemExit):
                 main(['assist',str(source),'--offline','-O',str(source),'--force'])
-            self.assertEqual(json.loads(source.read_text())['version'],1)
+            self.assertEqual(json.loads(source.read_text(encoding='utf-8'))['version'],1)
 
 
     def test_cli_interrupt_has_explicit_status_without_a_traceback(self):
@@ -81,7 +81,7 @@ class SourceProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'confirmed'):source('on',1.,-40.)
     def test_hook_acknowledgment_binding_timeout_and_changed_executable(self):
         with tempfile.TemporaryDirectory() as temp:
-            executable=Path(temp)/'source';executable.write_text('synthetic')
+            executable=Path(temp)/'source';executable.write_text('synthetic', encoding='utf-8')
             controller=SourceController(executable)
             def execute(argv,input,stdout,stderr,timeout,check):
                 request=json.loads(input);request['confirmed']=True;stdout.write(json.dumps(request).encode())
@@ -96,7 +96,7 @@ class SourceProtocolTests(unittest.TestCase):
             from subprocess import TimeoutExpired
             with mock.patch('soapypower.auto_calibration.subprocess.run',side_effect=TimeoutExpired('source',1)),self.assertRaisesRegex(ValueError,'timed out'):
                 controller('off',1.)
-            executable.write_text('changed')
+            executable.write_text('changed', encoding='utf-8')
             with self.assertRaisesRegex(ValueError,'changed'):controller('off',1.)
 
 
@@ -143,7 +143,7 @@ class SessionTests(unittest.TestCase):
 
     def run_config(self,c,controller,factory):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
-        root=Path(temporary.name);path=root/'config.json';path.write_text(json.dumps(c))
+        root=Path(temporary.name);path=root/'config.json';path.write_text(json.dumps(c), encoding='utf-8')
         return run_session(path,root/'session',controller,factory),root/'session'
 
     def test_tone_captures_linearity_grid_and_independent_holdouts(self):
@@ -173,10 +173,10 @@ class SessionTests(unittest.TestCase):
         for options in ({'compress':True},{'drifting':True},{'fail':True},{'holdout_bias':True}):
             controller,factory,current=self.simulation(**options)
             with tempfile.TemporaryDirectory() as temp:
-                root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()))
+                root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()), encoding='utf-8')
                 with self.assertRaises((ValueError,RuntimeError)):run_session(path,root/'session',controller,factory)
                 self.assertFalse((root/'session/profile.json').exists())
-                self.assertEqual(json.loads((root/'session/session.json').read_text())['status'],'failed')
+                self.assertEqual(json.loads((root/'session/session.json').read_text(encoding='utf-8'))['status'],'failed')
                 if options.get('fail'):self.assertEqual(current['state'],'off')
 
     def test_prepare_disables_only_advertised_secondary_controls_and_verifies(self):
@@ -196,10 +196,10 @@ class SessionTests(unittest.TestCase):
     def test_existing_session_directory_is_not_overwritten(self):
         controller,factory,_=self.simulation()
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()))
-            target=root/'session';target.mkdir();(target/'evidence').write_text('keep')
+            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()), encoding='utf-8')
+            target=root/'session';target.mkdir();(target/'evidence').write_text('keep', encoding='utf-8')
             with self.assertRaises(FileExistsError):run_session(path,target,controller,factory)
-            self.assertEqual((target/'evidence').read_text(),'keep')
+            self.assertEqual((target/'evidence').read_text(encoding='utf-8'),'keep')
 
     def test_unadvertised_lock_sensor_blocks_before_any_source_switch(self):
         controller,factory,current=self.simulation()
@@ -225,19 +225,19 @@ class SessionTests(unittest.TestCase):
             if Path(path).name=='profile.json':raise OSError('publication failed')
             return original(path,*args,**kwargs)
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()))
+            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()), encoding='utf-8')
             with mock.patch.object(module,'write_json',side_effect=fail_profile),self.assertRaisesRegex(OSError,'publication failed'):
                 run_session(path,root/'session',controller,factory)
             self.assertFalse((root/'session/profile.json').exists())
-            self.assertEqual(json.loads((root/'session/session.json').read_text())['status'],'failed')
+            self.assertEqual(json.loads((root/'session/session.json').read_text(encoding='utf-8'))['status'],'failed')
 
     def test_configuration_mutation_during_capture_prevents_profile(self):
         controller,factory,_=self.simulation()
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()))
+            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()), encoding='utf-8')
             def changing(state,rf,level=None):
                 result=controller(state,rf,level)
-                with path.open('a') as stream:stream.write(' ')
+                with path.open('a', encoding='utf-8') as stream:stream.write(' ')
                 return result
             with self.assertRaisesRegex(ValueError,'changed'):run_session(path,root/'session',changing,factory)
             self.assertFalse((root/'session/profile.json').exists())
@@ -245,13 +245,13 @@ class SessionTests(unittest.TestCase):
     def test_mutated_linearity_capture_is_detected_before_profile_publication(self):
         controller,factory,_=self.simulation()
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()))
+            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()), encoding='utf-8')
             modified=[False]
             def changing(state,rf,level=None):
                 result=controller(state,rf,level)
                 capture=root/'session/capture-0001-on.jsonl'
                 if capture.exists() and not modified[0]:
-                    with capture.open('a') as stream:stream.write(' ')
+                    with capture.open('a', encoding='utf-8') as stream:stream.write(' ')
                     modified[0]=True
                 return result
             with self.assertRaisesRegex(ValueError,'changed'):run_session(path,root/'session',changing,factory)
@@ -269,7 +269,7 @@ class SessionTests(unittest.TestCase):
     def test_passive_termination_runs_unattended_without_a_source_controller(self):
         _,factory,_=self.simulation()
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config('baseline')))
+            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config('baseline')), encoding='utf-8')
             with mock.patch('soapypower.auto_calibration.SourceController',side_effect=AssertionError('no generator needed')):
                 report=run_session(path,root/'session',factory=factory)
             self.assertEqual(report['status'],'completed')
@@ -293,8 +293,8 @@ class SessionTests(unittest.TestCase):
                 if state=='on':raise KeyboardInterrupt('simulated Ctrl-C')
                 return controller(state,rf,level)
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()))
+            root=Path(temp);path=root/'config.json';path.write_text(json.dumps(config()), encoding='utf-8')
             with self.assertRaises(KeyboardInterrupt):run_session(path,root/'session',Interrupting(),factory)
             self.assertFalse((root/'session/profile.json').exists())
-            report=json.loads((root/'session/session.json').read_text())
+            report=json.loads((root/'session/session.json').read_text(encoding='utf-8'))
             self.assertEqual(report['status'],'failed');self.assertEqual(report['last_source_state'],'off')

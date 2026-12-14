@@ -347,7 +347,7 @@ class OutputContractTests(unittest.TestCase):
             now = datetime.datetime.now(datetime.timezone.utc)
             output.write_async((np.array([0, 1]), np.array([1, 2])), now, now, 64)
             output.close()
-            with open(path) as stream:
+            with open(path, encoding='utf-8') as stream:
                 text = stream.read()
             self.assertIn('[input power/Hz]', text)
             self.assertNotIn('dB/Hz', text)

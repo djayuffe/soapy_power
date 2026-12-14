@@ -33,7 +33,7 @@ def test_all_leaf_commands_plan_and_parse_without_execution(tmp_path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     dummy = tmp_path / 'input.json'
-    dummy.write_text('{}')
+    dummy.write_text('{}', encoding='utf-8')
     for command in jobs.catalog()['commands']:
         values = {}
         for o in command['options']:
@@ -81,7 +81,7 @@ def test_rejects_malformed_or_conflicting_options(tmp_path, values):
 @POSIX_ONLY
 def test_artifacts_confined_and_never_overwritten(tmp_path):
     result = jobs.create_artifact(tmp_path, {'name': 'policy.json', 'data': {'x': 1}})
-    assert jobs.artifact(tmp_path, result['path']).read_text().strip() == '{\n  "x": 1\n}'
+    assert jobs.artifact(tmp_path, result['path']).read_text(encoding='utf-8').strip() == '{\n  "x": 1\n}'
     with pytest.raises(ValueError, match="already exists"):
         jobs.create_artifact(tmp_path, {'name': 'policy.json', 'data': {}})
     for path in ('../outside', '/tmp', 'missing'):
@@ -116,7 +116,7 @@ def test_offline_job_through_real_queue_and_runner(tmp_path):
     import shlex
 
     launcher = venv / 'python'
-    launcher.write_text('#!/bin/bash\nexec ' + shlex.quote(sys.executable) + ' "$@"\n')
+    launcher.write_text('#!/bin/bash\nexec ' + shlex.quote(sys.executable) + ' "$@"\n', encoding='utf-8')
     launcher.chmod(0o700)
     process = subprocess.run(
         [sys.executable, str(ROOT / 'tools/macos_runner/runner.py')],
@@ -129,7 +129,7 @@ def test_offline_job_through_real_queue_and_runner(tmp_path):
     detail = jobs.job_detail(tmp_path, ident)
     assert detail['state'] == 'finished', (detail, process.stdout.decode())
     assert (tmp_path / ident / 'result.json').exists()
-    assert json.loads((tmp_path / 'status' / (ident + '.json')).read_text())['exit'] == 0
+    assert json.loads((tmp_path / 'status' / (ident + '.json')).read_text(encoding='utf-8'))['exit'] == 0
     assert not (tmp_path / '.receiver.lock').exists()
 
 
@@ -149,7 +149,7 @@ def test_pause_resume_retry_abort_keep_attempts(tmp_path):
     repo = tmp_path / 'repo'
     repo.mkdir()
     fake = repo / 'fake_rx.py'
-    fake.write_text('import time\nwhile True: time.sleep(.05)\n')
+    fake.write_text('import time\nwhile True: time.sleep(.05)\n', encoding='utf-8')
     sessions = tmp_path / 'sessions'
     sessions.mkdir()
     payload = dict(command='acquisition', values={'device': 'driver=uhd,type=b200'}, seconds=30)
@@ -225,7 +225,7 @@ def test_measured_spurs_keep_masks_and_separate_gain_contexts(tmp_path):
     source = tmp_path / 'capture.jsonl'
     rows = [record(center) for center in (100.1e6, 100.3e6, 100.5e6, 100.7e6)]
     rows += [record(100.2e6, gain=40)]
-    source.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    source.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
     before = source.read_bytes()
     result = analyze_files([source], tmp_path / 'analysis')
     assert result['groups']
@@ -262,13 +262,13 @@ def test_high_resolution_report_preserves_data_and_reports_guard_limits(tmp_path
     rows = [record(100.1e6 + i * 1e5) for i in range(5)]
     for row in rows:
         row.update(first_bin_center_hz=row['metadata']['tuned_center_hz'] - 1e6, step_hz=2e6 / 256)
-    source.write_text(''.join(json.dumps(r) + '\n' for r in rows) + '{"incomplete":')
+    source.write_text(''.join(json.dumps(r) + '\n' for r in rows) + '{"incomplete":', encoding='utf-8')
     before = source.read_bytes()
     result = generate([source], tmp_path / 'analysis')
     assert source.read_bytes() == before
     assert (tmp_path / 'analysis/attempt-001-waterfall.pdf').is_file()
     generate([source], tmp_path / 'analysis')
-    assert (tmp_path / 'analysis/index.html').read_text().count('<h2>Capture guard inventory</h2>') == 1
+    assert (tmp_path / 'analysis/index.html').read_text(encoding='utf-8').count('<h2>Capture guard inventory</h2>') == 1
     assert result['attempts'][0]['records'] == 5
     assert result['attempts'][0]['all_guards_passed'] == 0
     assert result['attempts'][0]['trailing_fragment']
@@ -291,7 +291,7 @@ def test_experiment_trial_inherits_receiver_lease(tmp_path, monkeypatch):
         script = 'import os,sys;from pathlib import Path;Path(sys.argv[1]).write_text(str(os.fstat(int(os.environ["SPR_RADIO_LEASE_FD"])).st_ino))'
         result = subprocess_runner({}, [sys.executable, '-c', script, str(target)], None, 5)
         assert result['returncode'] == 0
-        assert int(target.read_text()) == lease.stat().st_ino
+        assert int(target.read_text(encoding='utf-8')) == lease.stat().st_ino
     finally:
         os.close(fd)
 
@@ -321,7 +321,7 @@ def test_direct_worker_cannot_bypass_receiver_lock(tmp_path):
     payload = dict(command='acquisition', values={'device': 'driver=uhd,type=b200'})
     ident = jobs.queue(payload, tmp_path)['job_id']
     request = tmp_path / 'queue' / (ident + '.json')
-    with (tmp_path / '.receiver.lock').open('w') as stream:
+    with (tmp_path / '.receiver.lock').open('w', encoding='utf-8') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with pytest.raises(ValueError, match='already leased'):
             jobs.worker(ROOT, tmp_path, request)
@@ -341,7 +341,7 @@ def test_a_failed_workbench_capture_records_why(tmp_path):
     repo = tmp_path / 'repo'
     repo.mkdir()
     (repo / 'fake_fail.py').write_text(
-        "import sys\nprint('soapy_power: error: Measurement failed: incomplete measurement: partial_deadline', file=sys.stderr)\nsys.exit(2)\n"
+        "import sys\nprint('soapy_power: error: Measurement failed: incomplete measurement: partial_deadline', file=sys.stderr)\nsys.exit(2)\n", encoding='utf-8'
     )
     sessions = tmp_path / 'sessions'
     sessions.mkdir()
@@ -357,4 +357,4 @@ def test_a_failed_workbench_capture_records_why(tmp_path):
         assert jobs.worker(repo, sessions, sessions / 'queue' / (ident + '.json')) == 2
     detail = jobs.job_detail(sessions, ident)
     assert detail['state'] == 'failed' and detail['error'] == 'incomplete measurement: partial_deadline'
-    assert 'RESULT=expert_failed\nREASON=incomplete measurement: partial_deadline\n' in (sessions / 'last-run.env').read_text()
+    assert 'RESULT=expert_failed\nREASON=incomplete measurement: partial_deadline\n' in (sessions / 'last-run.env').read_text(encoding='utf-8')

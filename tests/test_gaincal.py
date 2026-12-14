@@ -13,7 +13,7 @@ def write_cal(d, gains, adc_db=-138.0, fe_db=-172.0, strong=0.002, rc_from=None)
     rng = np.random.default_rng(2)
     for g in gains:
         if rc_from is not None and g >= rc_from:
-            (d / f'gain_{g}.jsonl').write_text(''); (d / f'gain_{g}.rc').write_text('1'); break
+            (d / f'gain_{g}.jsonl').write_text('', encoding='utf-8'); (d / f'gain_{g}.rc').write_text('1', encoding='utf-8'); break
         lines = []
         for c in CENTERS:
             floor = 10 * np.log10(10 ** (adc_db / 10) + 10 ** ((fe_db + g) / 10))
@@ -22,7 +22,7 @@ def write_cal(d, gains, adc_db=-138.0, fe_db=-172.0, strong=0.002, rc_from=None)
             lines.append(json.dumps(dict(step_hz=244.140625, power=[None if np.isnan(v) else float(v) for v in p],
                                          metadata=dict(tuned_center_hz=c, measurement_status='complete',continuity='verified',
                                                        headroom=dict(max_component=peak, p999_component=peak / 4, threshold_095_fraction=float(peak >= .95))))))
-        (d / f'gain_{g}.jsonl').write_text('\n'.join(lines) + '\n'); (d / f'gain_{g}.rc').write_text('0')
+        (d / f'gain_{g}.jsonl').write_text('\n'.join(lines) + '\n', encoding='utf-8'); (d / f'gain_{g}.rc').write_text('0', encoding='utf-8')
 
 
 class GainCalTests(unittest.TestCase):
@@ -58,9 +58,9 @@ class GainCalTests(unittest.TestCase):
             d=Path(t);write_cal(d,[60,70,76],strong=.00002)
             peaks={60:(.0263,.0184),70:(.0803,.0534),76:(.1733,.1190)}
             for g,(peak,p999) in peaks.items():
-                p=d/f'gain_{g}.jsonl';rows=[json.loads(x) for x in p.read_text().splitlines()]
+                p=d/f'gain_{g}.jsonl';rows=[json.loads(x) for x in p.read_text(encoding='utf-8').splitlines()]
                 for row in rows:row['metadata']['headroom'].update(max_component=peak,p999_component=p999)
-                p.write_text(''.join(json.dumps(x)+'\n' for x in rows))
+                p.write_text(''.join(json.dumps(x)+'\n' for x in rows), encoding='utf-8')
             r=gc.choose(d);self.assertEqual(r['chosen_gain_db'],60);self.assertEqual(r['burst_margin_db'],12)
 
 

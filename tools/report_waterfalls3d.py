@@ -25,7 +25,7 @@ CMAP = plt.get_cmap('turbo'); NORM = colors.Normalize(ZMIN, ZMAX)
 
 
 def load(path):
-    W=json.loads(Path(path).read_text())
+    W=json.loads(Path(path).read_text(encoding='utf-8'))
     first=next((k for k in ('features-on','features-off') if k in W),None)
     if first is None:raise ValueError('No waterfall variants')
     if not np.isfinite(W.get('cell_mhz',np.nan)) or W['cell_mhz']<=0:raise ValueError('Invalid waterfall cell spacing')
@@ -125,13 +125,13 @@ def build(f, g, t, lo, hi, title, nm, suite=None, step=1, orbital=None):
 def main():
     argv=sys.argv[1:];orbits=None
     if '--orbits' in argv:
-        i=argv.index('--orbits');orbits=json.loads(Path(argv[i+1]).read_text());argv=argv[:i]+argv[i+2:]
+        i=argv.index('--orbits');orbits=json.loads(Path(argv[i+1]).read_text(encoding='utf-8'));argv=argv[:i]+argv[i+2:]
     a=[x for x in argv if not x.startswith('--')];gif='--gif' in argv
-    path, outdir = a[0], Path(a[1]); outdir.mkdir(parents=True, exist_ok=True); suite = json.load(open(a[2]))['telemetry_on'] if len(a) > 2 and Path(a[2]).exists() else None
+    path, outdir = a[0], Path(a[1]); outdir.mkdir(parents=True, exist_ok=True); suite = json.load(open(a[2], encoding='utf-8'))['telemetry_on'] if len(a) > 2 and Path(a[2]).exists() else None
     f, d = load(path); made = []
     global TMAX,ZMIN,ZMAX,ZFLOOR,NORM
     TMAX=time_extent(d)
-    metadata=json.loads(Path(path).read_text())
+    metadata=json.loads(Path(path).read_text(encoding='utf-8'))
     for variant in ('features-on','features-off'):
         duration=metadata.get(variant,{}).get('duration_s')
         if isinstance(duration,(float,int)) and np.isfinite(duration) and duration>0:TMAX=max(TMAX,float(np.ceil(duration/50)*50))

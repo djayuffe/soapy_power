@@ -15,7 +15,7 @@ def load(path, usable=0.35, dc_hz=0.5e6, start_hz=70e6, stop_hz=6e9):
     tseries, rseries = [], []
     records = 0
     recorded_unit=None
-    with open(path) as f:
+    with open(path, encoding='utf-8') as f:
         for line in f:
             if not line.strip() or not line.endswith('\n'):continue
             r = json.loads(line)

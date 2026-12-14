@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
 import threading
@@ -204,7 +205,7 @@ def test_restoration_does_not_replace_existing_session(workspace):
     folder.mkdir()
     (folder / 'new.txt').write_text('new', encoding='utf-8')
     restored = operation(c, 'restore', deleted['id'])
-    assert restored['state'] == 'failed' and (folder / 'new.txt').read_text() == 'new'
+    assert restored['state'] == 'failed' and (folder / 'new.txt').read_text(encoding='utf-8') == 'new'
     assert len(c.store.snapshot()['trash']) == 1
 
 
@@ -313,6 +314,7 @@ def test_offline_workbench_sessions_are_in_library_with_visuals(workspace):
     assert operation(c, 'archive', expert.name)['state'] == 'completed'
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: the native runner lease is a flock held by the macOS runner')
 def test_native_runner_lease_prevents_session_mutation(workspace):
     c, folder = workspace
     from soapypower.gui_service import file_lock

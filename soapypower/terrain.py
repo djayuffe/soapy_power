@@ -539,7 +539,7 @@ def fetch(sessions, qth, progress=lambda text: None, getter=_get):
             rasters=rasters,
             errors=errors,
         )
-        (stage / 'manifest.json').write_text(json.dumps(manifest, indent=1) + '\n')
+        (stage / 'manifest.json').write_text(json.dumps(manifest, indent=1) + '\n', encoding='utf-8')
         target = sessions / 'terrain'
         old = sessions / ('.terrain-old-' + uuid.uuid4().hex)
         if target.exists():

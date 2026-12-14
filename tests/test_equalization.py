@@ -166,8 +166,8 @@ class EqualizationRecordTests(unittest.TestCase):
         finally:psd.close()
 
     def test_atomic_cli_output_provenance_and_reference_rejection(self):
-        record=self.data();source=self.root/'input.jsonl';source.write_text(json.dumps(record)+'\n')
-        profile=self.root/'profile.json';profile.write_text(json.dumps(self.calibration().profile))
+        record=self.data();source=self.root/'input.jsonl';source.write_text(json.dumps(record)+'\n', encoding='utf-8')
+        profile=self.root/'profile.json';profile.write_text(json.dumps(self.calibration().profile), encoding='utf-8')
         output=self.root/'output.jsonl'
         args=['equalize',str(source),'--profile',str(profile),'--reference-rf-hz','10000',
               '--reference-baseband-hz','0','-O',str(output)]
@@ -183,14 +183,14 @@ class EqualizationRecordTests(unittest.TestCase):
 
     def test_late_failure_never_publishes_or_replaces_output(self):
         record=self.data();source=self.root/'input.jsonl'
-        source.write_text(json.dumps(record)+'\n'+json.dumps(dict(record,unit='mW/Hz'))+'\n')
-        profile=self.root/'profile.json';profile.write_text(json.dumps(self.calibration().profile))
+        source.write_text(json.dumps(record)+'\n'+json.dumps(dict(record,unit='mW/Hz'))+'\n', encoding='utf-8')
+        profile=self.root/'profile.json';profile.write_text(json.dumps(self.calibration().profile), encoding='utf-8')
         output=self.root/'late.jsonl'
         with self.assertRaises(ValueError):equalize_file(source,profile,output,10000,0)
         self.assertFalse(output.exists())
-        output.write_text('original')
+        output.write_text('original', encoding='utf-8')
         with self.assertRaises(ValueError):equalize_file(source,profile,output,10000,0,overwrite=True)
-        self.assertEqual(output.read_text(),'original')
+        self.assertEqual(output.read_text(encoding='utf-8'),'original')
         self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name.startswith('.')),[])
         with self.assertRaises(ValueError):write_json_lines(output,[],overwrite=True)
-        self.assertEqual(output.read_text(),'original')
+        self.assertEqual(output.read_text(encoding='utf-8'),'original')

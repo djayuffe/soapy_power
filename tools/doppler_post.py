@@ -458,7 +458,7 @@ def analyse_candidate(A, item):
         threshold_db=_f(thr, 3),
         sigma=EXT_SIGMA,
         rms_hz=_f(np.sqrt(np.mean((fe - model(te)) ** 2)), 1) if len(te) else None,
-        tca_distance_s=_f(np.min(np.abs(te - (fp['tca']['t']-dt_used))), 1) if len(te) else None,
+        tca_distance_s=_f(np.min(np.abs(te - (fp['tca']['t'] - dt_used))), 1) if len(te) else None,
     )
     out['extremes'] = _candidate_extremes(A, fp, f_ref, offset, out, period)
     lvr = None
@@ -662,12 +662,20 @@ def run(A):
             continue
         r, _ = analyse_candidate(A, item)
         res['candidates'].append(r)
-    tracks = [dict(t, points=(np.asarray(t['points'][0])+A['t_ref'], t['points'][1])) for b in A['bands'] for t in b.get('tracks', []) if t.get('points') is not None]
+    tracks = [
+        dict(t, points=(np.asarray(t['points'][0]) + A['t_ref'], t['points'][1]))
+        for b in A['bands']
+        for t in b.get('tracks', [])
+        if t.get('points') is not None
+    ]
     for c in res['candidates']:
         c.update(de.assess_candidate(c, tracks, A['info']['step_hz']))
     res['evidence_gates'] = dict(de.GATES)
     res['control_scope'] = 'dependent time-shift checks; eligible comparisons only; no calibrated p-value or FDR'
-    res['evidence_tiers'] = {tier: sum(c['evidence_tier']==tier for c in res['candidates']) for tier in sorted({c['evidence_tier'] for c in res['candidates']})}
+    res['evidence_tiers'] = {
+        tier: sum(c['evidence_tier'] == tier for c in res['candidates'])
+        for tier in sorted({c['evidence_tier'] for c in res['candidates']})
+    }
     res['extremes'] = extremes(A)
     return res
 
@@ -687,7 +695,9 @@ def _sky(ax, qth, fp, A, points, extension, cmap, vmin, vmax):
 
     ax.set_theta_zero_location('N')
     ax.set_theta_direction(-1)
-    ax.set_ylim(*de.elevation_limits(fp['el'], (points or {}).get('el', []), (extension or {}).get('el', []), polar=True))
+    ax.set_ylim(
+        *de.elevation_limits(fp['el'], (points or {}).get('el', []), (extension or {}).get('el', []), polar=True)
+    )
     ax.set_yticks([0, 30, 60, 90])
     ax.set_yticklabels(['90°', '60°', '30°', '0°'], fontsize=8, color='#8fa0bd')
     ax.set_xticks(np.radians([0, 45, 90, 135, 180, 225, 270, 315]))
@@ -839,7 +849,7 @@ def candidate_page(A, c, pdf, out, tag, index):
     ag.plot(ts, fp['el'], color=ah.C2, lw=1.3, label='elevation')
     ag.plot(ts, fp['mask'], color=ah.C2, lw=0.8, ls=':', label='mask')
     ag.set_ylim(*de.elevation_limits(fp['el'], pts['el'] if pts else [], ext['el'] if ext else []))
-    ag.axhline(0, color='#ff9f43', lw=.8)
+    ag.axhline(0, color='#ff9f43', lw=0.8)
     ag.set_ylabel('elevation (°)')
     ag.set_xlabel('seconds since scan start (shaded: scan window)')
     az2 = ag.twinx()
@@ -855,8 +865,8 @@ def candidate_page(A, c, pdf, out, tag, index):
     T = F.get('time_offset') or {}
     X = c['extremes']
     lines = [
-        f"Evidence: {c.get('evidence_tier','unassessed')} | {c.get('geometry_warning') or 'stored geometry; no identity verification'}",
-        f"{_plural(F.get('points', 0), 'point')} detected · {c['along_prediction']['points']} along the prediction (≥{EXT_SIGMA}σ)"
+        f"Evidence: {c.get('evidence_tier', 'unassessed')} | {c.get('geometry_warning') or 'stored geometry; no identity verification'}",
+        f"{_plural(F.get('points', 0), 'point')} detected · {c['along_prediction']['points']} along the prediction (≥{EXT_SIGMA}σ)",
     ]
     if 'offset_hz' in F:
         lines.append(
@@ -1346,27 +1356,59 @@ def pages(A, res, pdf, out, tag, limit=8):
 def write_csvs(A, res, out, tag):
     import csv
 
-    fields = ['norad','name','kind','historical_confidence_label','confidence_basis','evidence_tier',
-              'measured_points','residual_points','fitted_parameters','residual_scale_hz','residual_scale_bins',
-              'observed_frequency_span_bins','below_horizon_prediction_points','minimum_predicted_elevation_deg',
-              'geometry_warning','raw_corroboration','time_shift_controls']
-    with open(out / f'{tag}_doppler_candidates.csv', 'w', newline='') as stream:
+    fields = [
+        'norad',
+        'name',
+        'kind',
+        'historical_confidence_label',
+        'confidence_basis',
+        'evidence_tier',
+        'measured_points',
+        'residual_points',
+        'fitted_parameters',
+        'residual_scale_hz',
+        'residual_scale_bins',
+        'observed_frequency_span_bins',
+        'below_horizon_prediction_points',
+        'minimum_predicted_elevation_deg',
+        'geometry_warning',
+        'raw_corroboration',
+        'time_shift_controls',
+    ]
+    with open(out / f'{tag}_doppler_candidates.csv', 'w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for c in res['candidates']:
-            row = {k:c.get(k) for k in fields}
+            row = {k: c.get(k) for k in fields}
             import json
-            for key in ('raw_corroboration','time_shift_controls'):
+
+            for key in ('raw_corroboration', 'time_shift_controls'):
                 row[key] = json.dumps(row[key], allow_nan=False)
             writer.writerow(row)
-    with open(out / f'{tag}_doppler_controls.csv', 'w', newline='') as stream:
-        writer = csv.DictWriter(stream, fieldnames=['norad','name','offset_s','matched','temporal_opportunity','points','fraction','rms_hz','rms_bins','track_index','span_s'], extrasaction='ignore')
+    with open(out / f'{tag}_doppler_controls.csv', 'w', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(
+            stream,
+            fieldnames=[
+                'norad',
+                'name',
+                'offset_s',
+                'matched',
+                'temporal_opportunity',
+                'points',
+                'fraction',
+                'rms_hz',
+                'rms_bins',
+                'track_index',
+                'span_s',
+            ],
+            extrasaction='ignore',
+        )
         writer.writeheader()
         for c in res['candidates']:
-            for control in c.get('time_shift_controls',[]):
+            for control in c.get('time_shift_controls', []):
                 writer.writerow(dict(norad=c['norad'], name=c['name'], **control))
     t_ref = A['t_ref']
-    with open(out / f'{tag}_doppler_trace.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_doppler_trace.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
         w.writerow(
             [
@@ -1388,8 +1430,11 @@ def write_csvs(A, res, out, tag):
                 'range_km',
                 'range_rate_m_s',
                 'level_db',
-                'historical_confidence_label', 'confidence_basis', 'evidence_tier',
-                'below_horizon_prediction_points', 'geometry_warning',
+                'historical_confidence_label',
+                'confidence_basis',
+                'evidence_tier',
+                'below_horizon_prediction_points',
+                'geometry_warning',
             ]
         )
         for c in res['candidates']:
@@ -1418,11 +1463,14 @@ def write_csvs(A, res, out, tag):
                             f"{P['rng'][k] / 1e3:.3f}",
                             f"{P['rr'][k]:.3f}",
                             '' if not np.isfinite(P['level'][k]) else f"{P['level'][k]:.3f}",
-                            c.get('historical_confidence_label', c.get('confidence')), de.CONFIDENCE_BASIS,
-                            c.get('evidence_tier'), c.get('below_horizon_prediction_points'), c.get('geometry_warning'),
+                            c.get('historical_confidence_label', c.get('confidence')),
+                            de.CONFIDENCE_BASIS,
+                            c.get('evidence_tier'),
+                            c.get('below_horizon_prediction_points'),
+                            c.get('geometry_warning'),
                         ]
                     )
-    with open(out / f'{tag}_pass_azel.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_pass_azel.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
         w.writerow(
             [
@@ -1497,7 +1545,7 @@ def write_csvs(A, res, out, tag):
         'verdict',
         'verdict_short',
     ]
-    with open(out / f'{tag}_doppler_extremes.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_doppler_extremes.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
         w.writerow(keys)
         for r in res['extremes']:

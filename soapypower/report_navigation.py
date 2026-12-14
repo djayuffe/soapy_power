@@ -15,11 +15,12 @@ def finish_pdf(path, *, contents=False):
     try:
         from pypdf import PdfReader, PdfWriter, Transformation
         from pypdf.annotations import Link
-        from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, NameObject
+        from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, NameObject, NumberObject
         from reportlab.pdfgen import canvas
     except ImportError as error:
         warnings.warn('PDF navigation unavailable: install pypdf and reportlab', RuntimeWarning)
-        return dict(available=False, reason=str(error))
+        # first line only: reportlab's own message on Python 3.9 continues with patching instructions
+        return dict(available=False, reason='needs pypdf and reportlab: ' + (str(error).splitlines() or ['missing'])[0])
     path = Path(path)
     reader = PdfReader(path)
     if not reader.pages:
@@ -95,6 +96,16 @@ def finish_pdf(path, *, contents=False):
             writer.add_annotation(
                 k, Link(rect=(35, y * scale + 20, width - 35, (y + 17) * scale + 25), target_page_index=index + count)
             )
+    # Older pypdf (6.17 and earlier) writes target_page_index as a bare page number, which viewers treat as
+    # a remote destination: point internal links at the page objects themselves.
+    for page in writer.pages:
+        for ref in page.get('/Annots', []) or []:
+            annotation = ref.get_object()
+            dest = annotation.get('/Dest')
+            if isinstance(dest, ArrayObject) and dest and isinstance(dest[0], NumberObject):
+                index = int(dest[0])
+                if 0 <= index < len(writer.pages):
+                    dest[0] = writer.pages[index].indirect_reference
     for page in writer.pages:
         page.compress_content_streams()
     # pypdf <7 uses the former method arguments. Neither path changes pixels.

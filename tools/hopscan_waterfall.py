@@ -322,7 +322,7 @@ def viewer(A, W, out, tag):
 
 def write_events(W, out, tag):
     import csv
-    with open(out / f'{tag}_events.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_events.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['f_mhz', 'f_lo_mhz', 'f_hi_mhz', 'width_khz', 'peaks_mhz', 't_start_s', 't_end_s', 'sweeps', 'active_sweeps', 'peak_db', 'mean_db', 'hop', 'offset_khz'])
         for e in W['events']:
             w.writerow([f"{e['f_mhz']:.4f}", f"{e['f_lo_mhz']:.4f}", f"{e['f_hi_mhz']:.4f}", f"{e['width_khz']:.2f}", ' '.join(f'{x:.4f}' for x in e['peaks_mhz']),

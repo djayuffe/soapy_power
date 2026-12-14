@@ -1,4 +1,3 @@
-import copy
 import json
 import math
 from pathlib import Path
@@ -23,7 +22,6 @@ def imported():
 
 
 def test_analytic_sphere_integral_and_closed_form():
-    a=antenna.default()['scenario']
     mean=antenna.normalization(0,2,0,15)
     assert mean == pytest.approx(math.sinh(2)/2,rel=1e-4)
     p=antenna.default();model=antenna.Model(p)
@@ -95,7 +93,7 @@ def test_orientation_rotates_the_same_pattern():
 
 
 def test_profile_persistence_freeze_and_termination(tmp_path):
-    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=63,lon_deg=10,alt_m=20)))
+    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=63,lon_deg=10,alt_m=20)), encoding='utf-8')
     p=antenna.default();saved=antenna.save(tmp_path,p)
     assert saved['sha256']==antenna.digest(p)
     folder=tmp_path/'capture';folder.mkdir()
@@ -107,12 +105,12 @@ def test_profile_persistence_freeze_and_termination(tmp_path):
     assert 'antenna_model' not in meta
     antenna.save(tmp_path,None)
     assert not antenna.status(tmp_path)['configured']
-    assert json.loads((tmp_path/'qth.json').read_text())['lat_deg']==63
+    assert json.loads((tmp_path/'qth.json').read_text(encoding='utf-8'))['lat_deg']==63
 
 
 def test_observer_identity_binds_model_without_changing_legacy(tmp_path):
     from soapypower.satellites import observer_identity
-    qth=tmp_path/'qth.json';qth.write_text(json.dumps(dict(lat_deg=63,lon_deg=10,alt_m=20)))
+    qth=tmp_path/'qth.json';qth.write_text(json.dumps(dict(lat_deg=63,lon_deg=10,alt_m=20)), encoding='utf-8')
     sd=SimpleNamespace(validate_qth=lambda q:q)
     original=observer_identity(sd,qth)
     antenna.save(tmp_path,antenna.default());modified=observer_identity(sd,qth)
@@ -158,7 +156,7 @@ def test_browser_and_backend_response_agree(tmp_path):
     points=[(a,e,f,pol) for a,e,f in [(0,90,137.5e6),(359.4,-23,140e6),(-2,30,130e6),(45,80,150e6),(10,10,155e6)] for pol in ('unknown','RHCP','LHCP','linear')]
     payload=dict(profiles=profiles,points=points)
     runner=tmp_path/'check.cjs'
-    runner.write_text("require("+json.dumps(str(script))+");let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{const p=JSON.parse(input);console.log(JSON.stringify(p.profiles.map(a=>p.points.map(x=>AntennaModel.response(a,...x)))))});")
+    runner.write_text("require("+json.dumps(str(script))+");let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{const p=JSON.parse(input);console.log(JSON.stringify(p.profiles.map(a=>p.points.map(x=>AntennaModel.response(a,...x)))))});", encoding='utf-8')
     result=subprocess.run(['node',str(runner)],input=json.dumps(payload),text=True,capture_output=True,check=True)
     values=json.loads(result.stdout)
     for p,rows in zip(profiles,values):
@@ -171,7 +169,7 @@ def test_browser_and_backend_response_agree(tmp_path):
 
 
 def test_report_uses_only_frozen_profile_and_preserves_missing_points(tmp_path):
-    p=antenna.default();(tmp_path/'qth.json').write_text(json.dumps(dict(antenna=p)))
+    p=antenna.default();(tmp_path/'qth.json').write_text(json.dumps(dict(antenna=p)), encoding='utf-8')
     meta=dict(native=[dict(points=[[1,137.5e6,0,0,0,90],[2,137.5e6,0,0,None,10],[3,435e6,0,0,0,10]])])
     antenna.attach_report(meta,tmp_path)
     rows=meta['native'][0]['metadata']['antenna_model']['points']
@@ -186,26 +184,25 @@ def test_invalid_geometry_cannot_break_report_or_browser():
 
 
 def test_automatic_bundle_embeds_antenna_and_hashes_frozen_context(tmp_path):
-    from soapypower import observatory as obs
     from tools.report_bundle import bundle
     capture=tmp_path/'capture';capture.mkdir()
     p=qfh.compile_profile({'frequencies_mhz':[430,435,440]})
     antenna.save(tmp_path,p);antenna.freeze(tmp_path,capture)
     source=capture/'scan.jsonl'
     source.write_text(json.dumps(dict(time_start='2026-12-13T00:00:00Z',time_stop='2026-12-13T00:00:01Z',
-       first_bin_center_hz=435e6,step_hz=1000,unit='dB',power=[-100,-90,-80,-70]))+'\n')
+       first_bin_center_hz=435e6,step_hz=1000,unit='dB',power=[-100,-90,-80,-70]))+'\n', encoding='utf-8')
     with bundle(capture/'analysis',[source],observatory=True) as stage:
-        (stage/'index.html').write_text('<html><body>Fixture scan</body></html>')
-        (stage/'summary.json').write_text('{}')
+        (stage/'index.html').write_text('<html><body>Fixture scan</body></html>', encoding='utf-8')
+        (stage/'summary.json').write_text('{}', encoding='utf-8')
     report=capture/'analysis'
     assert (report/'antenna-model.png').stat().st_size>10000
     assert (report/'antenna-model.pdf').stat().st_size>1000
-    model=json.loads((report/'antenna-model.json').read_text())
+    model=json.loads((report/'antenna-model.json').read_text(encoding='utf-8'))
     assert model['sha256']==antenna.digest(p)
-    manifest=json.loads((report/'bundle-manifest.json').read_text())
+    manifest=json.loads((report/'bundle-manifest.json').read_text(encoding='utf-8'))
     assert any(k.endswith('antenna-reference.json') for k in manifest['inputs'])
-    assert 'QFH antenna model' in (report/'index.html').read_text()
-    assert 'antenna_model' in (report/'observatory/index.html').read_text()
+    assert 'QFH antenna model' in (report/'index.html').read_text(encoding='utf-8')
+    assert 'antenna_model' in (report/'observatory/index.html').read_text(encoding='utf-8')
 
 
 def test_combined_report_models_bind_to_sources_and_ambiguous_bytes_do_not(tmp_path,monkeypatch):
@@ -217,7 +214,7 @@ def test_combined_report_models_bind_to_sources_and_ambiguous_bytes_do_not(tmp_p
         p=antenna.default();p['cable_loss_db']=i
         antenna.save(root,p)
         folder=root/'capture';folder.mkdir();antenna.freeze(root,folder)
-        path=folder/'scan.jsonl';path.write_text(str(i));paths.append(path);hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+        path=folder/'scan.jsonl';path.write_text(str(i), encoding='utf-8');paths.append(path);hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
     meta={'native':[dict(source_sha256=h,points=[[1,137.5e6,0,0,0,90]]) for h in hashes], 'scans':[dict(sha256=h) for h in hashes]}
     files=antenna.attach_sessions(meta,paths,tmp_path/'out')
     assert len(files)==len(meta['antenna_models'])==2

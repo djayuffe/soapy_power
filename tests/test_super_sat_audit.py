@@ -36,12 +36,12 @@ class AuditTests(unittest.TestCase):
     if change=='gain':q['metadata']['context']['gains']['PGA']=30
     if change=='grid':q['first_bin_center_hz']=201
     if change=='timezone':q['time_start']='2026-11-22T00:00:00'
-    p.write_text(json.dumps(r)+'\n'+json.dumps(q)+'\n')
+    p.write_text(json.dumps(r)+'\n'+json.dumps(q)+'\n', encoding='utf-8')
     with self.subTest(change=change),self.assertRaises(ValueError):an.load(p)
  def test_loader_excludes_estimated_and_masked_bins(self):
   from test_analyze_superscan import synth
   with tempfile.TemporaryDirectory() as tmp:
-   p=Path(tmp)/'r.jsonl';synth(p,1,[]);rows=[json.loads(x) for x in p.read_text().splitlines()];rows[0]['estimated_bins']=[10];rows[0]['masked_bins']=[11];p.write_text('\n'.join(json.dumps(x) for x in rows))
+   p=Path(tmp)/'r.jsonl';synth(p,1,[]);rows=[json.loads(x) for x in p.read_text(encoding='utf-8').splitlines()];rows[0]['estimated_bins']=[10];rows[0]['masked_bins']=[11];p.write_text('\n'.join(json.dumps(x) for x in rows), encoding='utf-8')
    P=an.load(p)[0];self.assertTrue(np.isnan(P[0,0,10:12]).all())
  def test_repeated_captures_at_two_settings_do_not_identify_mixing_order(self):
   lo=np.array([100,100,110,110])*1e6;f=200e6-lo
@@ -72,19 +72,19 @@ class GainEvidenceTests(unittest.TestCase):
   from test_gaincal import write_cal
   for fault in ('missing_percentile','partial','unverified','duplicate'):
    with self.subTest(fault=fault),tempfile.TemporaryDirectory() as tmp:
-    d=Path(tmp);write_cal(d,[20],strong=.0005);p=d/'gain_20.jsonl';rows=[json.loads(x) for x in p.read_text().splitlines()]
+    d=Path(tmp);write_cal(d,[20],strong=.0005);p=d/'gain_20.jsonl';rows=[json.loads(x) for x in p.read_text(encoding='utf-8').splitlines()]
     if fault=='missing_percentile':rows[0]['metadata']['headroom'].pop('p999_component')
     if fault=='partial':rows[0]['metadata']['measurement_status']='partial'
     if fault=='unverified':rows[0]['metadata']['continuity']='unknown'
     if fault=='duplicate':rows[1]=rows[0]
-    p.write_text('\n'.join(json.dumps(x) for x in rows)+'\n')
+    p.write_text('\n'.join(json.dumps(x) for x in rows)+'\n', encoding='utf-8')
     r=gc.choose(d,fallback=10);self.assertEqual(r['chosen_gain_db'],10);self.assertFalse(r['rows'][0]['safe'])
 
 
 @unittest.skipUnless(HAVE_ANALYSIS, 'needs matplotlib and scipy')
 class ReportingContracts(unittest.TestCase):
  def test_runner_retains_guards_after_gain_selection(self):
-  s=(Path(__file__).resolve().parents[1]/'tools/macos_runner/run_session.sh').read_text();body=s[s.index('  ss_args()'):s.index('  ss_plan ||')]
+  s=(Path(__file__).resolve().parents[1]/'tools/macos_runner/run_session.sh').read_text(encoding='utf-8');body=s[s.index('  ss_args()'):s.index('  ss_plan ||')]
   for arg in ['--rf-state','--require-timestamps','--lock-sensor lo_locked','--reopen-stream','--telemetry-policy']:self.assertIn(arg,body)
   main=s[s.index('  T0=$(date +%s); ss_args'):s.index('  # Each gain context')]
   for arg in ['superscan_run.py','--headroom','--headroom-max 0.5','--headroom-p999 0.2','--gain-step 6']:self.assertIn(arg,main)
@@ -126,9 +126,9 @@ class PlanSerializationTests(unittest.TestCase):
  def test_cli_centers_match_plan_at_s_band_without_kilohertz_rounding(self):
   import subprocess
   with tempfile.TemporaryDirectory() as tmp:
-   a=Path(tmp)/'custom.json';b=Path(tmp)/'plan.json';a.write_text(json.dumps({'bands':[dict(name='custom',lo_hz=2200012000,hi_hz=2200112000)]}))
+   a=Path(tmp)/'custom.json';b=Path(tmp)/'plan.json';a.write_text(json.dumps({'bands':[dict(name='custom',lo_hz=2200012000,hi_hz=2200112000)]}), encoding='utf-8')
    r=subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/'tools/satplan.py'),str(a),str(b),'--dither','300'],capture_output=True,text=True,check=True)
    actual=[float(x[:-1])*1e6 for x in r.stdout.strip().split(',')]
-   np.testing.assert_allclose(actual,json.loads(b.read_text())['centers_hz'],rtol=0,atol=.001)
+   np.testing.assert_allclose(actual,json.loads(b.read_text(encoding='utf-8'))['centers_hz'],rtol=0,atol=.001)
 
 if __name__=='__main__':unittest.main()
