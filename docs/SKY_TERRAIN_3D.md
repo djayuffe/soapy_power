@@ -161,3 +161,30 @@ polygons need an existing map cache; the offline ocean layer does not fetch one.
 Sky metadata JSON includes the coast asset SHA-256, scale, license, sea settings,
 water-node fraction and visualization scope. PNGs retain the approximate-coast
 and level-scenario label.
+
+### Finding layers in the camera
+
+Sky POV places map download state and sea projection state above the canvas.
+Enabled road/building checkboxes do not imply a downloaded map cache. Provider
+refusals, service errors and missing data remain explicit. Gateway errors get
+one equivalent GET retry at the same provider; a refusal is not bypassed.
+
+**Face sea** points the camera at a sampled ocean direction, preferring a target
+without a nearer horizon-defining obstacle. It changes only the camera; it does
+not remove terrain. Projected water counts exclude polygons outside the canvas
+but are not a pixel-level occlusion measurement. A DTM-ground display avoids
+turning sampled tree/roof surfaces into a foreground landscape; the DOM display
+remains selectable. Both display choices leave the RF mask unchanged.
+**Bright map water** is the default visualization contrast. **Natural water
+lighting** restores the sun/daylight coloring; neither is an RF model.
+
+**Refine ocean from DTM** connects mesh nodes within 0.5 m of the sea-level scenario (source datum)
+to existing coarse ocean seeds through adjacent near-zero nodes. This recovers
+some coastal water omitted by the world coastline. Isolated near-zero patches,
+unknown heights and negative inland basins are not new ocean seeds. The coarse
+mesh may miss narrow barriers, so this is explicitly labeled a DTM-connected
+visual inference, not a measured land/water classification. The control and
+assumption are retained in metadata. It does not alter the RF terrain mask.
+
+Map job errors persist across GUI restarts. A permanent provider refusal blocks
+further retries to that provider instead of being treated as an empty map result.

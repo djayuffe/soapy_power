@@ -6,11 +6,16 @@ from pathlib import Path
 import threading
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
 ENDPOINT = 'https://overpass-api.de/api/interpreter'
 LIMIT = 12 * 1024 * 1024
+
+
+class ProviderRefusal(ValueError):
+    pass
 
 
 def _geometry(value):
@@ -44,6 +49,10 @@ def _rings(paths):
 
 
 def normalize(value):
+    if isinstance(value, dict) and value.get('error'):
+        if 'permanent' in str(value['error']).lower() and 'ban' in str(value['error']).lower():
+            raise ProviderRefusal('Map provider permanently declined requests from this connection. Another approved provider or local map extract is required.')
+        raise ValueError('Map provider declined this query. No roads downloaded; use a different approved provider or a local map extract.')
     if not isinstance(value, dict) or not isinstance(value.get('elements'), list) or value.get('remark'):
         raise ValueError('Incomplete map response; previous cache retained')
     features, members = [], set()
@@ -76,8 +85,20 @@ def normalize(value):
 class MapContext:
     def __init__(self, sessions):
         self.sessions=Path(sessions)
-        self.lock=threading.Lock()
+        self.lock=threading.RLock()
         self.jobs={}
+
+    def _set_job(self,path,job):
+        with self.lock:
+            self.jobs[str(path)]=job
+            try:
+                path.parent.mkdir(parents=True,exist_ok=True)
+                target=path.with_suffix('.job.json')
+                temp=path.with_suffix('.job.tmp')
+                temp.write_text(json.dumps(job),encoding='utf-8')
+                temp.replace(target)
+            except OSError:
+                pass # keep the in-memory status if disk persistence is unavailable
 
     def _context(self, radius):
         from soapypower.terrain import observer_position
@@ -92,6 +113,14 @@ class MapContext:
         point,path=self._context(radius)
         with self.lock:
             job=dict(self.jobs.get(str(path),{}))
+            target=path.with_suffix('.job.json')
+            if not job and target.is_file() and target.stat().st_size<16384:
+                try:
+                    saved=json.loads(target.read_bytes())
+                    if isinstance(saved,dict):
+                        job=saved if saved.get('state')!='running' else dict(state='interrupted',error='Map download interrupted; no new data saved.')
+                except (OSError,ValueError):
+                    pass
         result=dict(configured=False,job=job,radius_m=radius)
         if path.is_file() and path.stat().st_size<LIMIT*2:
             try:
@@ -105,9 +134,11 @@ class MapContext:
     def start(self, radius=1000):
         point,path=self._context(radius)
         with self.lock:
+            if self.status(radius).get('job',{}).get('refused'):
+                raise ValueError('Map provider declined this connection; another approved provider or local map data is required.')
             if any(j.get('state')=='running' for j in self.jobs.values()):
                 raise RuntimeError('Map context download already running')
-            self.jobs[str(path)]=dict(state='running')
+            self._set_job(path,dict(state='running'))
         threading.Thread(target=self._fetch,args=(point,radius,path),daemon=True).start()
         return dict(state='running',radius_m=radius)
 
@@ -115,17 +146,30 @@ class MapContext:
         try:
             location=f'(around:{radius},{point[0]:.7f},{point[1]:.7f})'
             query='[out:json][timeout:25][maxsize:16777216];('+''.join(f'{selector}{location};' for selector in ['way[highway]','way[building]','relation[building][type=multipolygon]','way[natural=water]','way[waterway]','way[landuse~"^(forest|grass|meadow)$"]','way[leisure=park]','way[natural=wood]'])+');out geom;'
-            request=urllib.request.Request(ENDPOINT,data=urllib.parse.urlencode({'data':query}).encode(),headers={'User-Agent':'soapy_power-map/1 (+https://github.com/djayuffe/soapy_power)'})
-            with urllib.request.urlopen(request,timeout=35) as response:
+            encoded=urllib.parse.urlencode({'data':query})
+            headers={'User-Agent':'soapy_power-map/1 (+https://github.com/djayuffe/soapy_power)'}
+            request=urllib.request.Request(ENDPOINT,data=encoded.encode(),headers=headers)
+            try:
+                response=urllib.request.urlopen(request,timeout=35)
+            except urllib.error.HTTPError as error:
+                if error.code not in (502,503,504):
+                    raise
+                # Some gateways reject POST. Retry once at the same approved provider,
+                # using Overpass's equivalent GET interface. Never log the query URL.
+                error.close()
+                response=urllib.request.urlopen(urllib.request.Request(ENDPOINT+'?'+encoded,headers=headers),timeout=35)
+            with response:
                 raw=response.read(LIMIT+1)
             if len(raw)>LIMIT: raise ValueError('Map response exceeds byte budget')
+            if raw.lstrip().startswith(b'<'):
+                raise ValueError('Map provider returned a service error instead of map data. Existing cache retained.')
             value=json.loads(raw)
             data=dict(schema='geoqfh-map-v1',radius_m=radius,center=point,features=normalize(value),source=dict(provider='OpenStreetMap contributors',license='ODbL-1.0',url='https://www.openstreetmap.org/copyright',endpoint=ENDPOINT,sha256=hashlib.sha256(raw).hexdigest(),fetched_utc=datetime.now(timezone.utc).isoformat(),database_utc=value.get('osm3s',{}).get('timestamp_osm_base')),scope='Visual context only; building heights may be estimated. Not an RF obstruction model.')
             path.parent.mkdir(parents=True,exist_ok=True)
             temp=path.with_suffix('.tmp')
             temp.write_text(json.dumps(data),encoding='utf-8')
             temp.replace(path)
-            with self.lock: self.jobs[str(path)]=dict(state='complete',features=len(data['features']))
+            self._set_job(path,dict(state='complete',features=len(data['features'])))
         except Exception as error:
             # Do not expose query coordinates or remote error bodies in logs/UI.
-            with self.lock: self.jobs[str(path)]=dict(state='failed',error=str(error) if isinstance(error,ValueError) else 'Map provider unavailable; retry later. Existing cache retained.')
+            self._set_job(path,dict(state='failed',refused=isinstance(error,ProviderRefusal),error=str(error) if isinstance(error,ValueError) else 'Map provider unavailable'+(' (HTTP '+str(error.code)+')' if isinstance(error,urllib.error.HTTPError) else ' ('+type(error).__name__+')')+'; retry later. Existing cache retained.'))
