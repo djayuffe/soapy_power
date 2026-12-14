@@ -342,6 +342,7 @@ def _generate(out, options):
                 wr.write(str(out / 'report.pdf'))
                 from soapypower.report_navigation import finish_pdf
                 navigation = finish_pdf(out / 'report.pdf', contents=True)
+                navigation.setdefault('pages', len(wr.pages))  # without navigation the merged PDF is unchanged
                 status.append('PDF navigation ' + ('ok' if navigation['available'] else navigation['reason']))
                 status.append(f"pdf {navigation.get('pages', len(wr.pages))} pages")
         except ImportError:
