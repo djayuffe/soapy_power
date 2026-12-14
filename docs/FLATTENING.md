@@ -54,7 +54,7 @@ Supply `--usable-policy usable-band.json` with explicit thresholds, for example:
 }
 ```
 
-See [usable-band.json](examples/calibration/usable-band.json). Values are
+See [usable-band.json](../examples/calibration/usable-band.json). Values are
 engineering choices for the actual sample rate, filters and measurement;
 there is no universal reliable guard width.
 
@@ -91,7 +91,7 @@ soapy_power_calibration validate-response measured-power.json \
   --output validation.json
 ```
 
-Use [independent-holdouts.json](examples/calibration/independent-holdouts.json)
+Use [independent-holdouts.json](../examples/calibration/independent-holdouts.json)
 as a template. Its null source powers and false confirmation must be replaced
 with actual measurements and checked provenance. Capture source-on/off at
 withheld RF/baseband coordinates and known source power at the physical
@@ -154,7 +154,7 @@ Unknown edges are not magically identified: mark them, protect relevant knots,
 and constrain the maximum allowed change. The method supports 3–512 baseband
 knots and rejects ill-conditioned weights or invalid geometry.
 
-See [smoothing-model.json](examples/calibration/smoothing-model.json). The
+See [smoothing-model.json](../examples/calibration/smoothing-model.json). The
 standard-error array must match the actual RF-by-baseband grid. The template
 contains nulls, not invented measurement errors. `max_change_db` rejects a
 candidate that moves any knot farther than allowed; it does not clip the

@@ -98,7 +98,7 @@ def main(argv=None):
                   calibrated=False)
     text = json.dumps(report, indent=1)
     if options.output:
-        options.output.write_text(text)
+        options.output.write_text(text, encoding='utf-8')
     print(text)
     return 0
 

@@ -150,7 +150,7 @@ class PagesTests(unittest.TestCase):
         A = waterfall(truth)
         name = dv.explorer(A, dict(candidates=[c]), self.out, 't')
         self.assertEqual(name, 't_doppler_explorer.html')
-        html = (self.out / name).read_text()
+        html = (self.out / name).read_text(encoding='utf-8')
         self.assertEqual(html.count('</script>'), 1)                            # only the template's own closing tag
         self.assertNotIn('/Users', html)
         blob = re.search(r'const DATA = (\{.*?\});\n', html, re.S).group(1)

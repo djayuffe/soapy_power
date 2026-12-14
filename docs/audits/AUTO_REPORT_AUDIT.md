@@ -83,7 +83,7 @@ to 4096 candidates, 64 exported tracks, four transmitters per track, and roughly
 721 samples per track; plots label at most eight paths. Limits and reference
 scope are exported. The mask is the frozen observer's azimuth-dependent mask
 (minimum elevation and any published terrain or profile horizon, see
-[HORIZON_GEOQFH.md](HORIZON_GEOQFH.md)); every track carries per-sample
+[HORIZON_GEOQFH.md](../HORIZON_GEOQFH.md)); every track carries per-sample
 `mask_deg`, the CSV adds `mask_deg` and `above_mask`, the pages shade the terrain
 silhouette in the polar and dome views, add a tracks-against-the-mask azimuth
 panel and report each track's fraction above the mask. Below-mask intervals remain gaps

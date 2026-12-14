@@ -1,57 +1,13 @@
 include LICENSE
-include README.rst
-include AUDIT.md
-recursive-include tests *.py
-include RADIO_THEORY.md
-include OPERATIONS.md
-include DEVELOPMENT.md
+include README.md
+include CHANGELOG.md
 include pyproject.toml
-recursive-include tools *.py *.sh *.md
+recursive-include docs *.md
+prune docs/results
+recursive-include tests *.py
+recursive-include tools *.py *.sh *.md *.cjs
 recursive-include patches *.patch
 recursive-include .github/workflows *.yml
-include CALIBRATION.md
-include REMEDIATION.md
 recursive-include examples *.json *.md *.py *.sh
-include BLADERF.md
-include ETTUS.md
-include NOISE_CALIBRATION_AUDIT.md
-include RECEIVER_CHARACTERIZATION.md
-include EQUALIZATION.md
-include FLATTENING.md
-include PASSIVE_REFERENCES.md
-include EXECUTION_AUDIT.md
-include CALIBRATION_STEPS.md
-include SDR_DEVICE_GUIDE.md
-include RUNTIME_AUDIT.md
-include AUTO_CALIBRATION.md
-recursive-include examples/ettus *.sh *.py *.md
-include MEASUREMENT_ROADMAP.md
 recursive-include examples/ettus/results *.png
-include EXPERIMENTS.md
-include SPURS.md
-include IMPLEMENTATION_GAPS.md
-
-recursive-include soapypower/web *.html *.css *.js *.json
-include docs/GUI.md
-include docs/SUPERSCAN.md
-include README.md
-include docs/GUI_AUDIT.md
-
-include docs/GUI_WORKBENCH.md
-
-include docs/SATNOGS_GUI.md
-
-include docs/AUTO_REPORT_AUDIT.md
-
-include docs/SESSION_LIFECYCLE_AUDIT.md
-
-include docs/OVERVIEW_AUDIT.md
-
-include docs/GUI_VISUALS_STOP_AUDIT.md
-
-include docs/VISUALIZATION_INTEGRATION_AUDIT.md
-
-include docs/RUNTIME_DIAGNOSTICS_AUDIT.md
-
-include docs/OBSERVATORY.md
-recursive-include tools *.cjs
+recursive-include soapypower/web *.html *.css *.js *.json *.md *.txt

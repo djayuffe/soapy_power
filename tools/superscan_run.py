@@ -22,7 +22,7 @@ import time
 
 def publish(path, value):
     temp = path.with_name('.' + path.name + '.tmp')
-    with temp.open('w') as f:
+    with temp.open('w', encoding='utf-8') as f:
         json.dump(value, f, indent=2, allow_nan=False)
         f.write('\n')
         f.flush()
@@ -494,14 +494,14 @@ def _supervise(
                 break
             last_class = kind
             if kind == 'headroom':
-                index = json.loads((rejected / 'index.json').read_text())
+                index = json.loads((rejected / 'index.json').read_text(encoding='utf-8'))
                 if not index.get('records'):
                     raise ValueError('headroom failure without retained IQ evidence')
                 for entry in index['records']:
                     meta_path = rejected / entry['metadata_file']
                     if (
                         meta_path.parent.resolve() != rejected.resolve()
-                        or json.loads(meta_path.read_text()).get('reason') != 'headroom_rejected'
+                        or json.loads(meta_path.read_text(encoding='utf-8')).get('reason') != 'headroom_rejected'
                     ):
                         raise ValueError('missing typed headroom rejection')
                     path = rejected / entry['iq_file']

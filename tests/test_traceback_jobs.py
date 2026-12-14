@@ -2,15 +2,13 @@ import hashlib
 import json
 from pathlib import Path
 import time
-from unittest import mock
 
-import numpy as np
 import pytest
 
 from soapypower import traceback_jobs as jobs
 from soapypower.satellite_traceback import Archive, compare
-from test_satellite_traceback import archive, fake_sd, trace, write, L1, L2
-from test_gui_horizon import server, get, post
+from test_satellite_traceback import fake_sd, trace, write, L1, L2
+from test_gui_horizon import get, post
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -19,7 +17,7 @@ def frozen(archive, root):
     from soapypower.satellites import backend
     sd=backend(ROOT)
     write(root,'satdb/meta.json',dict(fetched_utc='2026-12-13T00:00:00Z'))
-    qth=root/'qth.json';qth.write_text(json.dumps(dict(lat_deg=63,lon_deg=10,alt_m=20,min_elevation_deg=0)))
+    qth=root/'qth.json';qth.write_text(json.dumps(dict(lat_deg=63,lon_deg=10,alt_m=20,min_elevation_deg=0)), encoding='utf-8')
     write(root,'gcat/objects.json',[dict(Satcat='NNA',Piece='2026-106E',Name='Taijing-3 05B',traceback_source=dict(fetched_utc='2026-12-13T00:00:00Z'))])
     write(root,'catalog/catalog.json',[dict(norad=69101,name='OBJECT E',l1=L1,l2=L2)])
     capture=root/'superscan-20261213-220000';capture.mkdir()
@@ -61,7 +59,7 @@ def test_worker_publishes_atomic_frozen_report_with_rejection_reasons(archive,mo
     assert jobs.worker(archive.root,path.name)==0
     result=jobs.status(archive.root,path.name)
     assert result['state']=='finished'
-    report=json.loads((path/'analysis/traceback.json').read_text())
+    report=json.loads((path/'analysis/traceback.json').read_text(encoding='utf-8'))
     assert report['capture_reference']['session']==capture.name
     assert not report['doppler_comparison']['candidates'][0]['eligible']
     assert 'lat_deg' not in json.dumps(report['doppler_comparison']['observer'])
@@ -77,7 +75,7 @@ def test_cancel_and_interrupted_worker_keep_previous_outputs(archive):
     jobs.worker(archive.root,path.name)
     assert jobs.status(archive.root,path.name)['state']=='cancelled'
     assert not (path/'analysis').exists()
-    data=json.loads((path/'job.json').read_text());data.update(state='running',created_unix=0);write(path,'job.json',data)
+    data=json.loads((path/'job.json').read_text(encoding='utf-8'));data.update(state='running',created_unix=0);write(path,'job.json',data)
     assert jobs.status(archive.root,path.name)['state']=='interrupted'
 
 
@@ -94,8 +92,8 @@ def test_combined_reports_keep_source_specific_dossiers(archive,tmp_path):
     other=tmp_path/'other';other.mkdir();ref=other/'reference';ref.mkdir()
     import shutil
     shutil.copytree(first/'reference/satdb',ref/'satdb')
-    rows=json.loads((ref/'satdb/satellites.json').read_text());rows[0]['name']='Different archived label';write(ref,'satdb/satellites.json',rows)
-    a=first/'scan.jsonl';b=other/'scan.jsonl';a.write_text('capture A');b.write_text('capture B')
+    rows=json.loads((ref/'satdb/satellites.json').read_text(encoding='utf-8'));rows[0]['name']='Different archived label';write(ref,'satdb/satellites.json',rows)
+    a=first/'scan.jsonl';b=other/'scan.jsonl';a.write_text('capture A', encoding='utf-8');b.write_text('capture B', encoding='utf-8')
     hashes=[hashlib.sha256(p.read_bytes()).hexdigest() for p in (a,b)]
     meta=dict(native=[dict(norad=69101,source_sha256=h) for h in hashes])
     attach_capture_tracebacks(meta,[a,b])
@@ -121,15 +119,15 @@ def test_real_backend_rejection_metadata_is_json_serializable(archive):
     jobs.worker(archive.root,path.name)
     result=jobs.status(archive.root,path.name)
     assert result['state']=='finished',result.get('error')
-    data=json.loads((path/'analysis/traceback.json').read_text())
+    data=json.loads((path/'analysis/traceback.json').read_text(encoding='utf-8'))
     assert all(not c['eligible'] for c in data['doppler_comparison']['candidates'])
     assert len(data['doppler_comparison']['observed_trace']['points'])==8
-    assert len((path/'analysis/observed-trace.csv').read_text().splitlines())==9
+    assert len((path/'analysis/observed-trace.csv').read_text(encoding='utf-8').splitlines())==9
 
 
 def test_gcat_cancellation_before_publish_preserves_existing_cache(archive,tmp_path):
     from soapypower.satellite_traceback import import_gcat
-    tsv=tmp_path/'input.tsv';tsv.write_text('#JCAT\tSatcat\tPiece\tName\nS69101\t69101\t2026-106E\tExample\n')
+    tsv=tmp_path/'input.tsv';tsv.write_text('#JCAT\tSatcat\tPiece\tName\nS69101\t69101\t2026-106E\tExample\n', encoding='utf-8')
     calls=[]
     def cancelled():
         calls.append(1)
@@ -148,6 +146,6 @@ def test_worker_refresh_report_freezes_public_sources(archive,monkeypatch):
     assert result['state']=='finished',result.get('error')
     assert (path/'reference/gcat/objects.json').is_file()
     assert not (path/'reference/qth.json').exists()
-    report=json.loads((path/'analysis/traceback.json').read_text())
+    report=json.loads((path/'analysis/traceback.json').read_text(encoding='utf-8'))
     assert report['gcat_records'][0]['Satcat']=='NNA'
     assert 'not capture-time' in report['reference_scope']

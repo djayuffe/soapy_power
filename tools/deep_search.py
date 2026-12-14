@@ -988,7 +988,7 @@ def page(A, res, pdf, out, tag, title_extra=''):
 def write_csv(res, out, tag):
     import csv
 
-    with open(out / f'{tag}_subnoise.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_subnoise.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
         w.writerow(
             [

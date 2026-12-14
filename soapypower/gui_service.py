@@ -118,7 +118,7 @@ def manage(action, repo, sessions, port, startup_timeout=None):
         if action == 'status':
             if not state and pidfile.exists():
                 try:
-                    legacy = int(pidfile.read_text().strip())
+                    legacy = int(pidfile.read_text(encoding='utf-8').strip())
                 except (OSError, ValueError):
                     legacy = None
                 if process_stamp(legacy):
@@ -135,7 +135,7 @@ def manage(action, repo, sessions, port, startup_timeout=None):
             raise RuntimeError('GUI metadata belongs to a different checkout or session directory')
         if not state and pidfile.exists():
             try:
-                legacy = int(pidfile.read_text().strip())
+                legacy = int(pidfile.read_text(encoding='utf-8').strip())
             except (OSError, ValueError):
                 legacy = None
             if process_stamp(legacy):

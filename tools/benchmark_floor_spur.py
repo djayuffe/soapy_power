@@ -128,7 +128,7 @@ def main(argv=None):
               'floor_vs_temperature': temperature(8 if q else 30)}
     text = json.dumps(result, indent=1)
     if args.output:
-        open(args.output, 'w').write(text)
+        open(args.output, 'w', encoding='utf-8').write(text)
     print(text)
 
 

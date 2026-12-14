@@ -38,7 +38,7 @@ def test_geometry_relations_courtyards_invalid_and_duplicate_members():
 
 
 def test_async_source_cache_stale_and_failed_refresh_preserves_cache(tmp_path,monkeypatch):
-    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=63,lon_deg=10)))
+    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=63,lon_deg=10)), encoding='utf-8')
     service=MapContext(tmp_path)
     assert service.status()['configured'] is False
     raw=json.dumps(fixture_map()).encode()
@@ -58,7 +58,7 @@ def test_async_source_cache_stale_and_failed_refresh_preserves_cache(tmp_path,mo
     assert len(result['features'])==4 and len(queries)==1
     assert 'around%3A1000' in queries[0]
     assert service.status()['features']==result['features'] # cache-only, no HTTP
-    cached=next((tmp_path/'map-context').glob('*.json'))
+    cached=next(p for p in (tmp_path/'map-context').glob('*.json') if not p.name.endswith('.job.json'))
     os.utime(cached,(time.time()-90000,time.time()-90000))
     assert service.status()['stale'] is True
     def fail(*a,**kw): raise OSError('private query must not be exposed')
@@ -70,7 +70,43 @@ def test_async_source_cache_stale_and_failed_refresh_preserves_cache(tmp_path,mo
         time.sleep(.01)
     assert failed['configured'] and failed['source']==result['source']
     assert failed['job']['state']=='failed' and 'private' not in failed['job']['error']
-    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=64,lon_deg=10)))
+    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=64,lon_deg=10)), encoding='utf-8')
     assert not service.status()['configured']
     for radius in (True,2001,-1,'1000'):
         with pytest.raises(ValueError): service.status(radius)
+
+
+def test_post_gateway_failure_retries_get_at_same_provider(tmp_path,monkeypatch):
+    import urllib.error
+    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=63,lon_deg=10)), encoding='utf-8')
+    service=MapContext(tmp_path)
+    requests=[]
+    def getter(request,timeout):
+        requests.append(request)
+        if request.get_method()=='POST':
+            raise urllib.error.HTTPError(request.full_url,502,'Bad Gateway',{},io.BytesIO())
+        return io.BytesIO(json.dumps(fixture_map()).encode())
+    monkeypatch.setattr('urllib.request.urlopen',getter)
+    point,path=service._context(1000)
+    service._fetch(point,1000,path)
+    assert service.status()['configured']
+    assert [r.get_method() for r in requests]==['POST','GET']
+    assert requests[1].full_url.startswith(requests[0].full_url+'?data=')
+
+
+def test_provider_refusal_is_not_an_empty_success():
+    with pytest.raises(ValueError,match='declined'):
+        normalize({'error':'provider refuses queries'})
+
+
+def test_permanent_refusal_survives_restart_and_blocks_retry(tmp_path):
+    from soapypower.map_context import ProviderRefusal
+    with pytest.raises(ProviderRefusal):
+        normalize({'error':'Queries permanently banned'})
+    (tmp_path/'qth.json').write_text(json.dumps(dict(lat_deg=63,lon_deg=10)), encoding='utf-8')
+    service=MapContext(tmp_path);point,path=service._context(1000)
+    service._set_job(path,dict(state='failed',refused=True,error='Provider declined'))
+    restarted=MapContext(tmp_path)
+    assert restarted.status()['job']['refused']
+    with pytest.raises(ValueError,match='declined'):
+        restarted.start()

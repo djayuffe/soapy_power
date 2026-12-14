@@ -98,17 +98,17 @@ class UsableBandTests(unittest.TestCase):
         second['metadata']['tuned_center_hz']+=16
         # RF-dependent profile means hops have different weakest responses.
         profile=self.calibration().profile;profile['points']=[[0,-40],[20000,-20]]
-        path=self.root/'profile.json';path.write_text(json.dumps(profile))
-        source=self.root/'source.jsonl';source.write_text(json.dumps(first)+'\n'+json.dumps(second)+'\n')
+        path=self.root/'profile.json';path.write_text(json.dumps(profile), encoding='utf-8')
+        source=self.root/'source.jsonl';source.write_text(json.dumps(first)+'\n'+json.dumps(second)+'\n', encoding='utf-8')
         output=self.root/'output.jsonl'
         args=['equalize',str(source),'--profile',str(path),'--reference-rf-hz','10000',
               '--reference-baseband-hz','0','--mode','attenuation-only','-O',str(output)]
         self.assertEqual(main(args),0)
-        policy=self.root/'policy.json';policy.write_text('{}')
+        policy=self.root/'policy.json';policy.write_text('{}', encoding='utf-8')
         guarded=args.copy();guarded[guarded.index('-O')+1]=str(policy)
         with mock.patch('sys.stderr'):
             with self.assertRaises(SystemExit):main(guarded+['--usable-policy',str(policy),'--force'])
-        self.assertEqual(policy.read_text(),'{}')
+        self.assertEqual(policy.read_text(encoding='utf-8'),'{}')
         results=list(read_records(output));a,b=[r['metadata']['equalization'] for r in results]
         self.assertEqual(a['attenuation_target_correction_db'],b['attenuation_target_correction_db'])
         self.assertEqual(a['normalization_scope'],'whole_file')
@@ -130,11 +130,11 @@ class HoldoutAndProfileTests(unittest.TestCase):
             cells.append(dict(rf_hz=rf,baseband_hz=bb,start_hz=rf-8,stop_hz=rf+8,input_dbm=-30,on=on,off=off))
         manifest=dict(version=1,reference='SYNTHETIC independent source check',independent_measurements_confirmed=True,
                       max_abs_error_db=0.1,max_ripple_db=0.1,cells=cells)
-        path=self.root/'holdouts.json';path.write_text(json.dumps(manifest))
+        path=self.root/'holdouts.json';path.write_text(json.dumps(manifest), encoding='utf-8')
         model=dict(version=1,standard_uncertainty_db=[[0.01,0.01,0.01,1,0.01,0.01]]*2,
                    strength=100,max_change_db=0.1,breakpoints_hz=[],protected_baseband_hz=[],
                    uncertainty_assumption='independent_knot_standard_errors')
-        mp=self.root/'model.json';mp.write_text(json.dumps(model))
+        mp=self.root/'model.json';mp.write_text(json.dumps(model), encoding='utf-8')
         return profile,manifest,path,model,mp
 
     def test_independent_holdouts_report_bias_ripple_and_profile_fingerprint(self):
@@ -149,7 +149,7 @@ class HoldoutAndProfileTests(unittest.TestCase):
 
     def test_single_holdout_cannot_approve_smoothed_full_response(self):
         profile,manifest,path,_,mp=self.evidence()
-        manifest['cells']=manifest['cells'][:1];path.write_text(json.dumps(manifest))
+        manifest['cells']=manifest['cells'][:1];path.write_text(json.dumps(manifest), encoding='utf-8')
         self.assertTrue(validate_holdout(PowerCalibration(profile),path)['passed'])
         with self.assertRaises(ValueError):smooth_profile(PowerCalibration(profile),mp,path)
 
@@ -158,7 +158,7 @@ class HoldoutAndProfileTests(unittest.TestCase):
         from soapypower.calibration_workflows import _sha256
         profile['method_details']={'capture_sha256':{'trained':_sha256(self.root/manifest['cells'][0]['on'])}}
         with self.assertRaises(ValueError):validate_holdout(PowerCalibration(profile),path)
-        profile.pop('method_details');manifest['independent_measurements_confirmed']=False;path.write_text(json.dumps(manifest))
+        profile.pop('method_details');manifest['independent_measurements_confirmed']=False;path.write_text(json.dumps(manifest), encoding='utf-8')
         with self.assertRaises(ValueError):validate_holdout(PowerCalibration(profile),path)
 
     def test_smoother_preserves_rf_rows_anchors_and_gates_publication(self):
@@ -170,7 +170,7 @@ class HoldoutAndProfileTests(unittest.TestCase):
         self.assertTrue(details['holdout_validation']['passed'])
         self.assertEqual(details['holdout_validation']['response_sha256'],response_sha256(result))
         self.assertLess(result.profile['baseband_correction_db'][0][3],profile['baseband_correction_db'][0][3])
-        model['max_change_db']=0;mp.write_text(json.dumps(model))
+        model['max_change_db']=0;mp.write_text(json.dumps(model), encoding='utf-8')
         with self.assertRaises(ValueError):smooth_profile(cal,mp,path)
 
     def test_smoothed_v2_profile_invalidates_old_interpolation_uncertainty(self):
@@ -185,14 +185,14 @@ class HoldoutAndProfileTests(unittest.TestCase):
         self.assertEqual(profile['uncertainty']['components']['interpolation_db'],0.1)
 
     def test_cli_failed_checks_preserve_source_and_existing_destination(self):
-        profile,manifest,path,model,mp=self.evidence();source=self.root/'profile.json';source.write_text(json.dumps(profile))
+        profile,manifest,path,model,mp=self.evidence();source=self.root/'profile.json';source.write_text(json.dumps(profile), encoding='utf-8')
         output=self.root/'smoothed.json'
         self.assertEqual(main(['smooth-profile',str(source),'--model',str(mp),'--holdouts',str(path),'-O',str(output)]),0)
-        saved=output.read_bytes();manifest['cells'][0]['input_dbm']=-20;path.write_text(json.dumps(manifest))
+        saved=output.read_bytes();manifest['cells'][0]['input_dbm']=-20;path.write_text(json.dumps(manifest), encoding='utf-8')
         with mock.patch('sys.stderr'):
             with self.assertRaises(SystemExit):main(['smooth-profile',str(source),'--model',str(mp),'--holdouts',str(path),'-O',str(output),'--force'])
             with self.assertRaises(SystemExit):main(['smooth-profile',str(source),'--model',str(mp),'--holdouts',str(path),'-O',str(source),'--force'])
         self.assertEqual(output.read_bytes(),saved)
         report=self.root/'failed.json'
         self.assertEqual(main(['validate-response',str(source),'--holdouts',str(path),'-O',str(report),'--require-checks']),1)
-        self.assertFalse(json.loads(report.read_text())['passed'])
+        self.assertFalse(json.loads(report.read_text(encoding='utf-8'))['passed'])

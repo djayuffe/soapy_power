@@ -13,7 +13,7 @@ def run_js(tmp_path, script, *assets):
     if not node:
         pytest.skip('Node needed for browser state tests')
     path = tmp_path / 'check.cjs'
-    path.write_text(script)
+    path.write_text(script, encoding='utf-8')
     subprocess.run([node, str(path), *[str(ROOT / 'soapypower/web' / asset) for asset in assets]],
                    check=True, timeout=90)
 

@@ -43,9 +43,9 @@ frequency masks were invented. RF-fixed lines remain, regardless of whether
 their ultimate origin is external RF or an internally generated fixed-frequency
 product. Those causes require further discrimination experiments.
 
-![Same-capture comparison](examples/ettus/results/full-range-clean-5min.png)
+![Same-capture comparison](../examples/ettus/results/full-range-clean-5min.png)
 
-![LO-centre detail](examples/ettus/results/full-range-lo-detail.png)
+![LO-centre detail](../examples/ettus/results/full-range-lo-detail.png)
 
 Here, raw evidence means uncalibrated PSD JSONL; individual complex-IQ samples
 were not preserved.
@@ -53,7 +53,7 @@ were not preserved.
 This is **relative artefact suppression by measurement selection and overlap
 fusion**. It is not an absolute gain calibration or a measured inverse response.
 The acquisition grid and processing are reproducible from the
-[full-range example](examples/ettus/README.md#five-minute-full-range-loedge-comparison).
+[full-range example](../examples/ettus/README.md#five-minute-full-range-loedge-comparison).
 Raw captures remain outside the repository; the included figures and result
 summary are derived evidence, not the complete raw dataset.
 
@@ -169,7 +169,7 @@ These work packages distinguish implemented primitives from complete physically
 validated policies. The 2026-11-17 integration adds runtime quality/RF-state
 guards, packet-level rejected IQ evidence, mask-aware planning, per-cell
 provenance fusion and held-out diagnostic spur hypotheses. See
-[IMPLEMENTATION_GAPS.md](IMPLEMENTATION_GAPS.md) for the current status; the
+[IMPLEMENTATION_GAPS.md](audits/IMPLEMENTATION_GAPS.md) for the current status; the
 remaining experimental policies below are not claims of calibrated behavior.
 
 1. **RF-state validity separate from transport integrity.** Record analog RF/BB

@@ -81,13 +81,13 @@ def tle_eligibility(l1, l2, t0, t1, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
 
 def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS, catalog=None):
     cache = Path(cache).resolve(); qth_path = Path(qth_path).resolve()
-    qth = validate_qth(json.loads(qth_path.read_text())); horizon_module().state(qth)   # a frozen mask must be valid
+    qth = validate_qth(json.loads(qth_path.read_text(encoding='utf-8'))); horizon_module().state(qth)   # a frozen mask must be valid
     if not math.isfinite(max_age_days) or max_age_days <= 0: raise ValueError('invalid TLE age policy')
     from soapypower.antenna import from_qth
     from_qth(qth)
     files = [cache/(n+'.json') for n in ('tle','satellites','transmitters','meta')]
     if not all(p.is_file() for p in files): raise ValueError('incomplete satellite cache')
-    if not all(isinstance(json.loads(p.read_text()),list) and json.loads(p.read_text()) for p in files[:3]): raise ValueError('empty/invalid satellite cache')
+    if not all(isinstance(json.loads(p.read_text(encoding='utf-8')),list) and json.loads(p.read_text(encoding='utf-8')) for p in files[:3]): raise ValueError('empty/invalid satellite cache')
     # the locator's wide catalogue, frozen with the rest when its cache (a sibling 'catalog' bundle) exists
     wide = Path(catalog).resolve() / 'catalog.json' if catalog else qth_path.parent / 'catalog' / 'catalog.json'
     extra = [wide] if wide.is_file() and load_catalog(wide) else []
@@ -97,7 +97,7 @@ def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS
         if path.is_file():
             if not path.resolve().is_relative_to(qth_path.parent) or path.stat().st_size>64*1024*1024:
                 raise ValueError('Invalid satellite research snapshot path or size')
-            json.loads(path.read_text())
+            json.loads(path.read_text(encoding='utf-8'))
             evidence.append((path,name))
     with bundle(destination, files+extra+[qth_path]+[p for p,n in evidence]) as out:
         db = out/'satdb'; db.mkdir()
@@ -106,7 +106,7 @@ def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS
         for path,name in evidence:
             target=out/name;target.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(path,target)
-        (out/'policy.json').write_text(json.dumps(dict(max_tle_age_days=max_age_days, identity_confirmed_by_psd=False)))
+        (out/'policy.json').write_text(json.dumps(dict(max_tle_age_days=max_age_days, identity_confirmed_by_psd=False)), encoding='utf-8')
     return verify(destination)
 
 
@@ -132,7 +132,7 @@ def _fetch_generation(cache):
         try:
             data = json.loads(_get(SATNOGS.format(what)))
             if not isinstance(data, list) or not data: raise ValueError('empty or malformed response')
-            (cache / f'{what}.json').write_text(json.dumps(data)); meta['sources'][what] = f'satnogs ({len(data)})'
+            (cache / f'{what}.json').write_text(json.dumps(data), encoding='utf-8'); meta['sources'][what] = f'satnogs ({len(data)})'
         except Exception as e:
             failures.append(what)
             meta['sources'][what] = f'failed: {e}'
@@ -157,9 +157,9 @@ def _fetch_generation(cache):
     if failures or not tles:
         raise RuntimeError('incomplete satellite refresh; previous generation preserved: '+','.join(failures or ['tle']))
     if tles:
-        (cache / 'tle.json').write_text(json.dumps(sorted(tles.values(), key=lambda t: t['norad'])))
+        (cache / 'tle.json').write_text(json.dumps(sorted(tles.values(), key=lambda t: t['norad'])), encoding='utf-8')
     meta['tle_count'] = len(tles)
-    (cache / 'meta.json').write_text(json.dumps(meta, indent=1))
+    (cache / 'meta.json').write_text(json.dumps(meta, indent=1), encoding='utf-8')
     return meta
 
 
@@ -185,9 +185,9 @@ def refresh_catalog(cache):
                 meta['sources'][f'celestrak_{g}'] = f'failed: {e}'
         if not rows:
             raise RuntimeError('catalogue refresh failed; previous generation preserved')
-        (stage / 'catalog.json').write_text(json.dumps(sorted(rows.values(), key=lambda t: t['norad'])))
+        (stage / 'catalog.json').write_text(json.dumps(sorted(rows.values(), key=lambda t: t['norad'])), encoding='utf-8')
         meta['catalog_count'] = len(rows)
-        (stage / 'meta.json').write_text(json.dumps(meta, indent=1))
+        (stage / 'meta.json').write_text(json.dumps(meta, indent=1), encoding='utf-8')
     return meta
 
 
@@ -199,7 +199,7 @@ def load_catalog(path):
     if not path.is_file():
         return []
     out = []
-    for row in json.loads(path.read_text()):
+    for row in json.loads(path.read_text(encoding='utf-8')):
         try:
             if valid_tle(row['l1'], row['l2']) and catalog_number(row['l1'][2:7]) == int(row['norad']):
                 out.append(dict(name=str(row.get('name') or row['norad']), norad=int(row['norad']), l1=row['l1'], l2=row['l2'], group=str(row.get('group', ''))))
@@ -214,7 +214,7 @@ def load(cache):
     if not (cache / 'tle.json').exists():
         return {}
     tles = {}
-    for row in json.loads((cache / 'tle.json').read_text()):
+    for row in json.loads((cache / 'tle.json').read_text(encoding='utf-8')):
         try:
             n = int(row['norad'])
             if valid_tle(row['l1'], row['l2']) and catalog_number(row['l1'][2:7]) == n:
@@ -223,13 +223,13 @@ def load(cache):
             continue
     sats = {}
     if (cache / 'satellites.json').exists():
-        for s in json.loads((cache / 'satellites.json').read_text()):
+        for s in json.loads((cache / 'satellites.json').read_text(encoding='utf-8')):
             try:
                 if isinstance(s, dict) and s.get('norad_cat_id'):
                     sats[int(s['norad_cat_id'])] = s
             except (ValueError, TypeError, OverflowError):
                 continue
-    tx = json.loads((cache / 'transmitters.json').read_text()) if (cache / 'transmitters.json').exists() else []
+    tx = json.loads((cache / 'transmitters.json').read_text(encoding='utf-8')) if (cache / 'transmitters.json').exists() else []
     db = {}
     for t in tx:
         if not isinstance(t, dict): continue
@@ -257,9 +257,9 @@ def load_tles(cache):
         return []
     names = {}; statuses = {}
     if (cache / 'satellites.json').exists():
-        statuses = {int(s['norad_cat_id']): s.get('status','unknown') for s in json.loads((cache / 'satellites.json').read_text()) if s.get('norad_cat_id')}
-        names = {int(s['norad_cat_id']): s.get('name') for s in json.loads((cache / 'satellites.json').read_text()) if s.get('norad_cat_id')}
-    return [dict(t, name=names.get(t['norad']) or t['name'],sat_status=statuses.get(t['norad'],'unknown')) for t in json.loads((cache / 'tle.json').read_text())]
+        statuses = {int(s['norad_cat_id']): s.get('status','unknown') for s in json.loads((cache / 'satellites.json').read_text(encoding='utf-8')) if s.get('norad_cat_id')}
+        names = {int(s['norad_cat_id']): s.get('name') for s in json.loads((cache / 'satellites.json').read_text(encoding='utf-8')) if s.get('norad_cat_id')}
+    return [dict(t, name=names.get(t['norad']) or t['name'],sat_status=statuses.get(t['norad'],'unknown')) for t in json.loads((cache / 'tle.json').read_text(encoding='utf-8'))]
 
 
 def match_orbit(times, freqs, tles, qth, track_rms, max_rms=350.0, max_tle_age_days=DEFAULT_MAX_TLE_AGE_DAYS):
@@ -497,7 +497,7 @@ def main():
         age = float(a[a.index('--max-tle-age-days')+1]) if '--max-tle-age-days' in a else DEFAULT_MAX_TLE_AGE_DAYS
         print(json.dumps(snapshot(a[1],a[2],a[a.index('--qth')+1],age),indent=1)); return 0
     if a[0] == 'passes':
-        db = load(a[1]); qth = json.loads(Path(a[2]).read_text())
+        db = load(a[1]); qth = json.loads(Path(a[2]).read_text(encoding='utf-8'))
         t0 = datetime.datetime.fromisoformat(a[3]).timestamp(); t1 = t0 + float(a[4])
         lo = float(a[a.index('--lo-mhz') + 1]) * 1e6 if '--lo-mhz' in a else 0; hi = float(a[a.index('--hi-mhz') + 1]) * 1e6 if '--hi-mhz' in a else 1e12
         for p in predict(db, qth, t0, t1, [dict(lo_hz=lo, hi_hz=hi)]):

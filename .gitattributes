@@ -2,3 +2,7 @@
 patches/*.patch -whitespace
 *.pdf binary
 *.png binary
+# Vendored third-party assets are pinned by SHA-256: never convert their line endings on checkout.
+soapypower/web/geoqfh/vendor/** -text
+soapypower/web/observatory/vendor/** -text
+*.npz binary

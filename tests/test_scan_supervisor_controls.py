@@ -19,7 +19,7 @@ gui=importlib.util.module_from_spec(spec);spec.loader.exec_module(gui)
 
 
 def read(path):
-    try:return json.loads(path.read_text())
+    try:return json.loads(path.read_text(encoding='utf-8'))
     except (OSError,ValueError):return {}
 
 
@@ -33,7 +33,7 @@ def wait_for(predicate, timeout=8):
 
 
 def publish(path, value):
-    temp=path.with_name('.request.tmp');temp.write_text(json.dumps(value));os.replace(temp,path)
+    temp=path.with_name('.request.tmp');temp.write_text(json.dumps(value), encoding='utf-8');os.replace(temp,path)
 
 
 def command(folder,action):
@@ -53,14 +53,14 @@ dt=lambda x:datetime.datetime.fromtimestamp(x,datetime.timezone.utc).isoformat()
 r=dict(power=[-100]*16,step_hz=250,unit='dB(input power/Hz)',time_start=dt(t),time_stop=dt(t+.1),metadata=dict(measurement_status='complete',continuity='verified',sample_rate_hz=4000,context=dict(gains=dict(PGA=gain)),headroom=dict(accepted=True),rf_state=dict(after=dict(validity=dict(passed=True)))))
 p.write_text(json.dumps(r)+'\\n')
 time.sleep(30)
-''')
+''', encoding='utf-8')
     folder=tmp_path/'superscan-20261123-120000'
     script="import sys;sys.path.insert(0,sys.argv[1]);import superscan_run as r;sys.exit(r.supervise(sys.argv[2],[sys.executable,sys.argv[3]],10,60,max_attempts=1,backoff_s=0))"
     proc=subprocess.Popen([sys.executable,'-c',script,str(ROOT/'tools'),str(folder),str(fake)])
     wait_for(lambda:(folder/'attempt-001.jsonl').is_file())
     yield folder,proc
     if proc.poll() is None:
-        (folder/'stop-request.json').write_text('{}')
+        (folder/'stop-request.json').write_text('{}', encoding='utf-8')
         try:proc.wait(timeout=8)
         except subprocess.TimeoutExpired:proc.kill();proc.wait()
 
@@ -77,7 +77,7 @@ def test_pause_resume_retry_abort_preserves_partitions_and_budget(receiver):
     wait_for(lambda:(folder/'attempt-002.jsonl').is_file())
     retry=command(folder,'retry')
     wait_for(lambda:(folder/'attempt-003.jsonl').is_file())
-    (folder/'stop-request.json').write_text('{}')
+    (folder/'stop-request.json').write_text('{}', encoding='utf-8')
     assert proc.wait(timeout=8)==130
     m=read(mfile)
     assert m['status']=='cancelled' and m['current_attempt'] is None
@@ -93,7 +93,7 @@ def test_pause_resume_retry_abort_preserves_partitions_and_budget(receiver):
 def test_abort_while_paused_does_not_open_another_stream(receiver):
     folder,proc=receiver
     command(folder,'pause');wait_for(lambda:read(folder/'captures.json').get('status')=='paused')
-    (folder/'stop-request.json').write_text('{}');assert proc.wait(timeout=8)==130
+    (folder/'stop-request.json').write_text('{}', encoding='utf-8');assert proc.wait(timeout=8)==130
     assert not (folder/'attempt-002.jsonl').exists()
     assert len(read(folder/'captures.json')['captures'])==1
     last=read(folder/'captures.json')['controls'][-1]
@@ -104,16 +104,16 @@ def test_gui_abort_is_recorded_as_a_requested_stop(receiver):
     spec_=importlib.util.spec_from_file_location('superscan_run_stop',ROOT/'tools/superscan_run.py')
     superscan_run=importlib.util.module_from_spec(spec_);spec_.loader.exec_module(superscan_run)
     folder,proc=receiver
-    (folder/'stop-request.json').write_text(json.dumps({'version':1,'action':'stop','source':'gui','requested_utc':'2026-11-30T13:49:31.912378+00:00'}))
+    (folder/'stop-request.json').write_text(json.dumps({'version':1,'action':'stop','source':'gui','requested_utc':'2026-11-30T13:49:31.912378+00:00'}), encoding='utf-8')
     assert proc.wait(timeout=8)==130
     m=read(folder/'captures.json')
     assert m['status']=='cancelled' and m['controls'][-1]['requested_by']=='gui'
     summary=superscan_run.stop_summary(folder)
     assert summary.startswith('BY=gui;AT=2026-11-30T13:49:31.912378+00:00;KEPT_S=') and summary.endswith(';REQ_S={:.0f}'.format(m['requested_seconds']))
-    (folder/'stop-request.json').write_text('{"source": "x;RESULT=ok"}')                 # nothing untrusted reaches the result line
-    m['controls'][-1].pop('requested_by');(folder/'captures.json').write_text(json.dumps(m))
+    (folder/'stop-request.json').write_text('{"source": "x;RESULT=ok"}', encoding='utf-8')                 # nothing untrusted reaches the result line
+    m['controls'][-1].pop('requested_by');(folder/'captures.json').write_text(json.dumps(m), encoding='utf-8')
     assert superscan_run.stop_summary(folder).startswith('BY=unknown;')
-    m['status']='incomplete';(folder/'captures.json').write_text(json.dumps(m))
+    m['status']='incomplete';(folder/'captures.json').write_text(json.dumps(m), encoding='utf-8')
     assert superscan_run.stop_summary(folder) is None
 
 
@@ -164,15 +164,15 @@ def test_legacy_request_recovery_requires_matching_status(tmp_path):
     (2, 'incomplete', 'RESULT=superscan_exit_2;REPORT=0', 2),
 ])
 def test_run_session_reports_an_honoured_stop_as_stopped(tmp_path, rc, status, expect, code):
-    s=(ROOT/'tools/macos_runner/run_session.sh').read_text()
+    s=(ROOT/'tools/macos_runner/run_session.sh').read_text(encoding='utf-8')
     block=s[s.index('  # Exit 130 after an honoured stop request'):]
     block=block[:block.index('\nfi\n')]
     session=tmp_path/'superscan-20261130-142628';session.mkdir()
     controls=[dict(action='abort',source='stop_request',requested_by='gui',requested_utc='2026-11-30T13:49:31+00:00',acknowledged_utc='x')]
-    (session/'captures.json').write_text(json.dumps(dict(status=status,credited_seconds=1365.2,requested_seconds=1800.0,controls=controls)))
+    (session/'captures.json').write_text(json.dumps(dict(status=status,credited_seconds=1365.2,requested_seconds=1800.0,controls=controls)), encoding='utf-8')
     script='finish(){ printf "%s" "$1" > "$OUT"; }\nSESSION="$1"; RC='+str(rc)+'; ARC=0\n'+block+'\n'
     done=subprocess.run(['bash','-c',script,'run_session',str(session)],capture_output=True,text=True,timeout=30,
                         env=dict(os.environ,PY=sys.executable,REPO=str(ROOT),OUT=str(tmp_path/'last.env')))
     assert done.returncode==code,done.stderr
-    assert (tmp_path/'last.env').read_text().replace('\n',';')=='SESSION={};{}'.format(session,expect)
+    assert (tmp_path/'last.env').read_text(encoding='utf-8').replace('\n',';')=='SESSION={};{}'.format(session,expect)
     assert gui.job_summary(dict(state='finished',exit=code,result='SESSION={};{};'.format(session,expect)))[0]==('cancelled' if rc==130 and status=='cancelled' else 'failed')

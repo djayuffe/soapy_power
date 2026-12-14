@@ -80,7 +80,7 @@ def doppler_page_order(path):
 def sources(session):
     session = Path(session).resolve()
     if (session / 'captures.json').exists():
-        manifest = json.loads((session / 'captures.json').read_text())
+        manifest = json.loads((session / 'captures.json').read_text(encoding='utf-8'))
         paths = []
         for entry in manifest['captures']:
             p = (session / entry['file']).resolve()
@@ -143,6 +143,7 @@ def telemetry(source, writer):
             credit += b - a
             dwell += b - a
             from soapypower.doppler_evidence import sample_duration
+
             sample_spans.append(sample_duration(r))
             previous = b
             counts['headroom_pass'] += hr.get('accepted') is True
@@ -287,7 +288,7 @@ def rejected_iq(sessions, output):
         for metadata in sorted(Path(session).glob('rejected-main-*/*.json')):
             if metadata.name == 'index.json':
                 continue
-            r = json.loads(metadata.read_text())
+            r = json.loads(metadata.read_text(encoding='utf-8'))
             if 'iq_file' not in r:
                 continue
             p = (metadata.parent / r['iq_file']).resolve()
@@ -554,9 +555,16 @@ def cover_pdf(report, output):
         for pg in PdfReader(path).pages:
             w.add_page(pg)
         w.add_outline_item(title=label, page_number=start)
-    w.add_metadata({'/Title': 'Complete SDR analysis - ' + ' + '.join(s['session'] for s in report.get('supervision',[])), '/Creator': 'soapy_power', '/Subject': 'All-record spectral analysis, telemetry, satellite geometry and retained-IQ diagnostics; relative uncalibrated measurements'})
+    w.add_metadata(
+        {
+            '/Title': 'Complete SDR analysis - ' + ' + '.join(s['session'] for s in report.get('supervision', [])),
+            '/Creator': 'soapy_power',
+            '/Subject': 'All-record spectral analysis, telemetry, satellite geometry and retained-IQ diagnostics; relative uncalibrated measurements',
+        }
+    )
     w.write(output / 'full-analysis.pdf')
     from soapypower.report_navigation import finish_pdf
+
     report['pdf_navigation'] = finish_pdf(output / 'full-analysis.pdf', contents=True)
 
 
@@ -617,7 +625,10 @@ def synthesis_section(S, stage):
 
 
 def generate(output, sessions, *, render_pdf=True):
-    inputs = list(HERE.glob('*.py')) + [HERE.parent / 'soapypower' / name for name in ('report_layout.py', 'report_telemetry.py', 'doppler_evidence.py', 'report_navigation.py')]
+    inputs = list(HERE.glob('*.py')) + [
+        HERE.parent / 'soapypower' / name
+        for name in ('report_layout.py', 'report_telemetry.py', 'doppler_evidence.py', 'report_navigation.py')
+    ]
     paths = []
     supervision = []
     for session in sessions:
@@ -625,7 +636,7 @@ def generate(output, sessions, *, render_pdf=True):
         paths.extend(sources(session))
         inputs.extend(sorted(session.glob('rejected-main-*')))
         if (session / 'captures.json').exists():
-            m = json.loads((session / 'captures.json').read_text())
+            m = json.loads((session / 'captures.json').read_text(encoding='utf-8'))
             supervision.append(
                 dict(
                     session=session.name,
@@ -658,14 +669,14 @@ def generate(output, sessions, *, render_pdf=True):
     with bundle(output, inputs, observatory=True) as stage:
         parts = []
         all_rows = []
-        with (stage / 'telemetry.csv').open('w', newline='') as f:
+        with (stage / 'telemetry.csv').open('w', newline='', encoding='utf-8') as f:
             writer = csv.DictWriter(f, fieldnames=FIELDS)
             writer.writeheader()
             for n, source in enumerate(paths):
                 part, rows = telemetry(source, writer)
                 all_rows.append(rows)
                 dest = stage / f'part-{n + 1:02d}'
-                with (stage / f'part-{n + 1:02d}.log').open('w') as log:
+                with (stage / f'part-{n + 1:02d}.log').open('w', encoding='utf-8') as log:
                     child = subprocess.run(
                         [
                             sys.executable,
@@ -679,11 +690,11 @@ def generate(output, sessions, *, render_pdf=True):
                         stderr=subprocess.STDOUT,
                     )
                 if child.returncode:
-                    detail = (stage / f'part-{n + 1:02d}.log').read_text(errors='replace')[-6000:]
+                    detail = (stage / f'part-{n + 1:02d}.log').read_text(errors='replace', encoding='utf-8')[-6000:]
                     raise RuntimeError(f'Partition {n + 1} failed (exit {child.returncode}):\n{detail}')
                 verify(dest)
                 part['report_dir'] = dest.name
-                part['analysis'] = json.loads((dest / 'superscan_summary.json').read_text())
+                part['analysis'] = json.loads((dest / 'superscan_summary.json').read_text(encoding='utf-8'))
                 parts.append(part)
         diagnostics(all_rows, parts, stage)
         from soapypower.report_telemetry import generate as telemetry_report
@@ -699,7 +710,9 @@ def generate(output, sessions, *, render_pdf=True):
             rf_dwell_s=sum(p['rf_dwell_s'] for p in parts),
             record_interval_sum_s=sum(p['record_interval_sum_s'] for p in parts),
             rf_dwell_basis='deprecated alias of stored host/read intervals; not RF integration',
-            rf_sample_duration_s=sum(p['rf_sample_duration_s'] for p in parts) if all(p['rf_sample_duration_s'] is not None for p in parts) else None,
+            rf_sample_duration_s=sum(p['rf_sample_duration_s'] for p in parts)
+            if all(p['rf_sample_duration_s'] is not None for p in parts)
+            else None,
             parts=parts,
             feature_telemetry=dict(
                 records=feature_inventory['records'],
@@ -735,10 +748,10 @@ def generate(output, sessions, *, render_pdf=True):
             traceback.print_exc()
             report['synthesis'] = dict(available=False, reason='session synthesis failed; see the log')
         report = finite_json(report)
-        (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
+        (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n', encoding='utf-8')
         if render_pdf:
             cover_pdf(report, stage)
-            (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
+            (stage / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n', encoding='utf-8')
         esc = html.escape
         sections = ''
         for n, p in enumerate(parts):
@@ -783,7 +796,8 @@ def generate(output, sessions, *, render_pdf=True):
             )
             + '<section><h2>Limits</h2><ul>'
             + ''.join('<li>' + esc(x) + '</li>' for x in report['limits'])
-            + '</ul></section>'
+            + '</ul></section>',
+            encoding='utf-8',
         )
     return report
 
@@ -798,7 +812,7 @@ def main():
         r = generate(a.output, a.sessions)
     except Exception:
         failure.parent.mkdir(parents=True, exist_ok=True)
-        failure.write_text(traceback.format_exc())
+        failure.write_text(traceback.format_exc(), encoding='utf-8')
         raise
     failure.unlink(missing_ok=True)
     print(json.dumps({k: r[k] for k in ('records', 'spectral_bins', 'credited_scan_s', 'rf_dwell_s')}))

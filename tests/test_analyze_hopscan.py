@@ -20,7 +20,7 @@ class AnalyzeHopscanTests(unittest.TestCase):
     def synthetic(self, path, sweeps=8, line_offset_bins=410, weak_db=0.0):
         rng = np.random.default_rng(1); n = 8192; step = 244.140625; k = np.arange(n) - n // 2
         skirt = 8.5 * np.exp(-np.log(np.maximum(abs(k), 12) / 12) / 3.5)          # same artifact in every hop
-        with open(path, 'w') as fh:
+        with open(path, 'w', encoding='utf-8') as fh:
             t = 1_700_000_000.0
             for s in range(sweeps):
                 for h, c in enumerate((140.75e6, 142.25e6, 143.75e6)):
@@ -50,7 +50,7 @@ class AnalyzeHopscanTests(unittest.TestCase):
             for name in ('t_analysis.pdf', 't_summary.json', 't_candidates.csv', 't_p1_summary.png', 't_waterfall.png',
                          't_waterfall_raw.png', 't_waterfall_zoom.png', 't_waterfall.html'):
                 self.assertTrue((out / name).exists() and (out / name).stat().st_size > 0, name)
-            summary = json.loads((out / 't_summary.json').read_text())
+            summary = json.loads((out / 't_summary.json').read_text(encoding='utf-8'))
             self.assertEqual((summary['sweeps'], summary['hops']), (8, 3))
             line_mhz = 142.25 + 410 * 244.140625 / 1e6
             hits = [c for c in summary['candidates'] if abs(c['f_mhz'] - line_mhz) < 0.003]
@@ -69,7 +69,7 @@ class AnalyzeHopscanTests(unittest.TestCase):
                 self.assertEqual(ah.main(), 0)
             finally:
                 sys.argv = sys_argv
-            summary = json.loads((out / 't_summary.json').read_text())
+            summary = json.loads((out / 't_summary.json').read_text(encoding='utf-8'))
             weak = 140.75 - 700 * 244.140625 / 1e6
             self.assertFalse([c for c in summary['candidates'] if abs(c['f_mhz'] - weak) < 0.003])   # under the 0.5 dB line search
             I = summary['subnoise']['bands'][0]['integrated']
@@ -86,9 +86,9 @@ class AnalyzeHopscanTests(unittest.TestCase):
         import analyze_hopscan as ah, hopscan_waterfall as hw
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'scan.jsonl'; self.synthetic(src)
-            lines = src.read_text().splitlines()                       # +3 dB gain step on one record (sweep 2, hop 0)
+            lines = src.read_text(encoding='utf-8').splitlines()                       # +3 dB gain step on one record (sweep 2, hop 0)
             r = json.loads(lines[6]); r['power'] = [None if v is None else v + 3.0 for v in r['power']]; lines[6] = json.dumps(r)
-            src.write_text('\n'.join(lines) + '\n')
+            src.write_text('\n'.join(lines) + '\n', encoding='utf-8')
             A = ah.analyse(str(src), Path(d), 't'); W = hw.prepare(A)
             self.assertAlmostEqual(W['blk'][2, 0] - np.median(W['blk'][:, 0]), 3.0, delta=0.1)
             keep = W['keep']; self.assertLess(abs(np.nanmedian(W['R'][2, :keep])), 0.02)      # step removed from the picture

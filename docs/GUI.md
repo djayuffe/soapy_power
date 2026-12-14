@@ -16,7 +16,7 @@ Acquisition and report generation use the existing macOS launchd runner. Install
 
 **Runner queue** lists pending and scheduled requests (start time, series occurrence), the running job and recent results with a readable outcome, for example "B200 not found on USB. Check the USB cable, hub and power" or "Stopped at the 7200 s time limit". A failed, expired or interrupted job from the last six hours is also shown as an alert above the workspace until dismissed. **Cancel** removes a pending request (or every remaining occurrence of a series); for a running job it asks the runner to stop it, gracefully for supervised satellite captures.
 
-The scan dialog can start a scan now, at a time (this Mac's local time) or after a delay, and repeat it every 1–24 hours for a number of occurrences. A one-off scheduled scan is skipped if it cannot start within 30 minutes; an occurrence of a series is skipped if it cannot start within one interval. Scheduled scans can be added while the runner is busy; immediate scans still wait for an idle runner. Scheduling needs runner v2 (see [EXPERIMENTS.md](../EXPERIMENTS.md#macos-hardware-runner-launchd)).
+The scan dialog can start a scan now, at a time (this Mac's local time) or after a delay, and repeat it every 1–24 hours for a number of occurrences. A one-off scheduled scan is skipped if it cannot start within 30 minutes; an occurrence of a series is skipped if it cannot start within one interval. Scheduled scans can be added while the runner is busy; immediate scans still wait for an idle runner. Scheduling needs runner v2 (see [EXPERIMENTS.md](EXPERIMENTS.md#macos-hardware-runner-launchd)).
 
 The configuration dialog supports Ettus satellite, hopscan, full-range, baseline and experiment-suite workflows, and the bladeRF + XB-200 survey profile. Its settings map to the existing queue interface. RTL-SDR acquisition is not exposed by this runner. Some workflows run multiple captures: the dialog explains duration semantics. Antenna and termination selections document the actual physical connection; they do not switch physical loads.
 
@@ -112,7 +112,7 @@ The supervisor reads an atomically published `control-request.json` with version
 
 ## Process ownership, buffering and failure recovery
 
-See [the GUI and runner audit](GUI_AUDIT.md) for corrected findings, exact buffer/concurrency bounds, crash recovery and deployment instructions. The console shows runner job state and distinguishes an interrupted supervisor from the immutable recorded acquisition status. Disconnected or stale snapshots disable mutations. A submitted action may remain pending while the supervisor closes and validates an attempt.
+See [the GUI and runner audit](audits/GUI_AUDIT.md) for corrected findings, exact buffer/concurrency bounds, crash recovery and deployment instructions. The console shows runner job state and distinguishes an interrupted supervisor from the immutable recorded acquisition status. Disconnected or stale snapshots disable mutations. A submitted action may remain pending while the supervisor closes and validates an attempt.
 
 The interface is a local instrument console: acquisition totals, latest qualified/unqualified record, sampled IF history, receiver evidence and a session/control log. Preview masks and missing time remain blank. The display history is bounded and remains in the server while sessions are being polled; it is not the full raw archive.
 
@@ -152,7 +152,7 @@ targets. See [terrain horizon mask and GeoQFH](HORIZON_GEOQFH.md).
 Automatic reports now include all-record telemetry exports, feature inventories,
 telemetry plots and measured-dwell waterfall previews. Full-range sessions support
 GUI report regeneration without reception. See [automatic report and waterfall
-behavior](AUTO_REPORT_AUDIT.md).
+behavior](audits/AUTO_REPORT_AUDIT.md).
 
 ## Session library and transport
 

@@ -77,7 +77,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(m['headroom']['accepted'])
         self.assertEqual(m['headroom']['evaluated_samples'],256)
         self.assertAlmostEqual(m['headroom']['max_component'],.2,places=6)
-        self.assertEqual(json.loads((Path(policy['evidence_dir'])/'index.json').read_text())['records'],[])
+        self.assertEqual(json.loads((Path(policy['evidence_dir'])/'index.json').read_text(encoding='utf-8'))['records'],[])
 
     def test_dc_cannot_hide_unsafe_hop_and_raw_is_retained(self):
         sdr,out = self.capable_receiver()
@@ -88,7 +88,7 @@ class RuntimeTests(unittest.TestCase):
         root = Path(policy['evidence_dir'])
         z = np.load(root/'rejected-000000.npz')['iq']
         np.testing.assert_array_equal(z,np.full(256,.9+.1j,dtype=np.complex64))
-        meta = json.loads((root/'rejected-000000.json').read_text())
+        meta = json.loads((root/'rejected-000000.json').read_text(encoding='utf-8'))
         self.assertEqual(meta['iq_sha256'],hashlib.sha256((root/meta['iq_file']).read_bytes()).hexdigest())
         self.assertFalse(sdr.device.is_streaming)
 
@@ -110,14 +110,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(meta['headroom']['attempt'],1)
         self.assertEqual(meta['context']['gains'],{'overall':10.7})
         self.assertEqual(sdr._gain_cache[10000],{'overall':10.7})
-        self.assertEqual(len(json.loads((Path(policy['evidence_dir'])/'index.json').read_text())['records']),1)
+        self.assertEqual(len(json.loads((Path(policy['evidence_dir'])/'index.json').read_text(encoding='utf-8'))['records']),1)
 
     def test_reject_only_policy_never_invents_gain_changes(self):
         sdr,out = self.capable_receiver();self.signal(sdr,.9)
         policy = self.policy(max_retries=3)
         with self.assertRaises(HeadroomRejected):self.scan(sdr,quality_policy=policy)
         self.assertEqual(sdr.device.gain,20.7)
-        self.assertEqual(len(json.loads((Path(policy['evidence_dir'])/'index.json').read_text())['records']),1)
+        self.assertEqual(len(json.loads((Path(policy['evidence_dir'])/'index.json').read_text(encoding='utf-8'))['records']),1)
 
     def test_transport_failure_keeps_valid_prefix(self):
         sdr,out = self.capable_receiver();self.signal(sdr,.1)
@@ -232,9 +232,9 @@ class RuntimeTests(unittest.TestCase):
     def test_existing_evidence_directory_never_gets_replaced(self):
         sdr,out=self.capable_receiver();policy=self.policy()
         Path(policy['evidence_dir']).mkdir()
-        marker=Path(policy['evidence_dir'])/'original';marker.write_text('preserve')
+        marker=Path(policy['evidence_dir'])/'original';marker.write_text('preserve', encoding='utf-8')
         with self.assertRaises(FileExistsError):self.scan(sdr,quality_policy=policy)
-        self.assertEqual(marker.read_text(),'preserve')
+        self.assertEqual(marker.read_text(encoding='utf-8'),'preserve')
         self.assertFalse(sdr.device.is_streaming)
 
     def test_post_acquisition_lock_loss_rejects_and_retains_iq(self):
@@ -253,7 +253,7 @@ class RuntimeTests(unittest.TestCase):
         policy=self.policy()
         with self.assertRaisesRegex(RuntimeError,'RF tuning component changed'):
             self.scan(sdr,quality_policy=policy)
-        m=json.loads((Path(policy['evidence_dir'])/'rejected-000000.json').read_text())
+        m=json.loads((Path(policy['evidence_dir'])/'rejected-000000.json').read_text(encoding='utf-8'))
         self.assertEqual(m['integrity']['measurement_status'],'complete')
         self.assertFalse(m['integrity']['rf_state']['after']['calibrated_rf_state'])
 
@@ -502,7 +502,7 @@ class NoiseReferenceTests(unittest.TestCase):
     def test_offline_cli_retains_support_and_protects_source(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'source.npz';out=Path(d)/'out.npz';target=Path(d)/'edges.json'
-            np.savez(p,frequency_edges_hz=[0,1,2],density=[1,np.nan]);target.write_text('[0,2]')
+            np.savez(p,frequency_edges_hz=[0,1,2],density=[1,np.nan]);target.write_text('[0,2]', encoding='utf-8')
             analyze(['rebin',str(p),str(out),'--target-edges',str(target)])
             with np.load(out) as a:
                 self.assertEqual(a['density'][0],1);self.assertEqual(a['supported_fraction'][0],.5)
@@ -511,7 +511,7 @@ class NoiseReferenceTests(unittest.TestCase):
     def test_source_change_blocks_atomic_publication(self):
         with tempfile.TemporaryDirectory() as d:
             source=Path(d)/'source.npz';target=Path(d)/'edges.json';out=Path(d)/'result.npz'
-            np.savez(source,frequency_edges_hz=[0,1],density=[1]);target.write_text('[0,1]')
+            np.savez(source,frequency_edges_hz=[0,1],density=[1]);target.write_text('[0,1]', encoding='utf-8')
             def mutate(*a,**k):
                 result=rebin_density(*a,**k)
                 source.write_bytes(b'changed input')
@@ -542,9 +542,9 @@ class NoiseReferenceTests(unittest.TestCase):
               for i in range(5)]
         with tempfile.TemporaryDirectory() as directory:
             source=Path(directory)/'track.json';out=Path(directory)/'atlas.json'
-            source.write_text(json.dumps(rows))
+            source.write_text(json.dumps(rows), encoding='utf-8')
             analyze(['spur-atlas',str(source),str(out),'--tolerance-hz','100'])
-            self.assertEqual(json.loads(out.read_text())['groups'][0]['diagnostic_class'],'if_fixed')
+            self.assertEqual(json.loads(out.read_text(encoding='utf-8'))['groups'][0]['diagnostic_class'],'if_fixed')
 
 
 if __name__ == '__main__':unittest.main()

@@ -142,7 +142,7 @@ def extract_fine(path, bands, res_mhz=FINE_RES_MHZ, edge_hz=EDGE_HZ,
     cur = None
     records = 0
     skipped = 0
-    with open(path) as f:
+    with open(path, encoding='utf-8') as f:
         for line in f:
             r = json.loads(line)
             pw = r.get('power')
@@ -2030,7 +2030,7 @@ def write_markdown(path, blocks, controls, narrow, meta, session_name):
         f'{meta["on_records"]} ON / {meta["off_records"]} OFF records). Raw '
         'JSONL stays in `sessions/` and is not committed.')
     add('')
-    Path(path).write_text('\n'.join(L) + '\n')
+    Path(path).write_text('\n'.join(L) + '\n', encoding='utf-8')
 
 
 def main():

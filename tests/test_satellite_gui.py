@@ -57,14 +57,14 @@ def cache(root, frequency=145825000):
         'meta': {'fetched_utc': '2026-11-27T00:00:00Z', 'sources': {'transmitters': 'synthetic fixture'}},
     }
     for name, data in files.items():
-        (root / (name + '.json')).write_text(json.dumps(data))
+        (root / (name + '.json')).write_text(json.dumps(data), encoding='utf-8')
     return root
 
 
 @pytest.fixture
 def local(tmp_path):
     cache(tmp_path / 'satdb')
-    (tmp_path / 'qth.json').write_text(json.dumps(dict(lat_deg=0.0, lon_deg=0.0, alt_m=0.0, min_elevation_deg=0)))
+    (tmp_path / 'qth.json').write_text(json.dumps(dict(lat_deg=0.0, lon_deg=0.0, alt_m=0.0, min_elevation_deg=0)), encoding='utf-8')
     return tmp_path
 
 
@@ -132,7 +132,7 @@ def test_corrupted_reference_never_falls_back_to_current_orbit(local, monkeypatc
     folder = local / 'superscan-20261127-000000'
     folder.mkdir()
     sd.snapshot(local / 'satdb', folder / 'reference', local / 'qth.json')
-    (folder / 'reference' / 'satdb' / 'tle.json').write_text('[]')
+    (folder / 'reference' / 'satdb' / 'tle.json').write_text('[]', encoding='utf-8')
     result = sat.compute(ROOT, local, spec(folder.name))
     assert result['frame_error'] and not result['curves']
     assert result['catalog']
@@ -193,7 +193,7 @@ def test_refresh_failure_preserves_prior_cache_and_publishes_status(local):
         with pytest.raises(RuntimeError):
             sat.refresh_worker(ROOT, local)
     assert sat.identity(local / 'satdb') == before
-    assert json.loads((local / 'satnogs-refresh.json').read_text())['state'] == 'failed'
+    assert json.loads((local / 'satnogs-refresh.json').read_text(encoding='utf-8'))['state'] == 'failed'
 
 
 def test_refresh_uses_satnogs_tle_without_unnecessary_fallback(local):
@@ -241,17 +241,17 @@ assert.equal(context.answer.az,0);assert.equal(context.answer.count,1);
 assert(context.answer.frequency<100e6);assert.equal(context.answer.wrongContext,0);assert.equal(context.answer.stale,0);
 '''
     path = tmp_path / 'check.cjs'
-    path.write_text(script)
+    path.write_text(script, encoding='utf-8')
     subprocess.run([node, str(path), str(ROOT / 'soapypower/web/satellites.js')], check=True, timeout=90)
 
 
 def test_stale_tle_is_catalog_only_and_cannot_start_a_target(local):
     path = local / 'satdb' / 'tle.json'
-    rows = json.loads(path.read_text())
+    rows = json.loads(path.read_text(encoding='utf-8'))
     line = rows[0]['l1']
     line = line[:18] + '20001.00000000' + line[32:68]
     rows[0]['l1'] = line + str(sum(int(c) if c.isdigit() else int(c == '-') for c in line) % 10)
-    path.write_text(json.dumps(rows))
+    path.write_text(json.dumps(rows), encoding='utf-8')
     value = dict(session=None, lo_hz=100e6, hi_hz=500e6, seconds=120, now=time.time(), frame_time=time.time())
     result = sat.compute(ROOT, local, value)
     assert result['catalog'] and result['stale_or_invalid_tles'] == 1
@@ -276,11 +276,11 @@ def test_satellite_refresh_can_run_while_receiver_lease_is_held(local):
     import fcntl
 
     sd = sat.backend(ROOT)
-    with (local / '.receiver.lock').open('w') as lease:
+    with (local / '.receiver.lock').open('w', encoding='utf-8') as lease:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with mock.patch.object(sd, 'refresh', return_value={'fetched_utc': '2026-11-27T00:00:00Z'}):
             sat.refresh_worker(ROOT, local)
-    assert json.loads((local / 'satnogs-refresh.json').read_text())['state'] == 'finished'
+    assert json.loads((local / 'satnogs-refresh.json').read_text(encoding='utf-8'))['state'] == 'finished'
 
 
 def test_sky_tracks_refined_bounded_and_separate_from_frame_curves(local, monkeypatch):
@@ -347,7 +347,7 @@ assert.equal(r.stable,1000);assert.equal(r.current.az,0);assert.equal(r.current.
 assert.equal(r.outside,null);assert.equal(r.rf,'original-RF-timestamp');
 '''
     path = tmp_path / 'sky.cjs'
-    path.write_text(script)
+    path.write_text(script, encoding='utf-8')
     subprocess.run(
         [node, str(path), str(ROOT / 'soapypower/web/satellites.js'), str(ROOT / 'soapypower/web/skyview.js'),
          str(ROOT / 'soapypower/web/clock.js'), str(ROOT / 'soapypower/web/worldmap.js')],
@@ -391,9 +391,9 @@ def test_global_positions_survive_no_local_pass_and_no_observer(local, monkeypat
 def test_reviewed_target_rejects_observer_change(local):
     payload = sat.prepare(ROOT, local, dict(norad=99001, transmitter_id='test-tx', seconds=300))
     gui_jobs.plan(payload, local)
-    qth = json.loads((local / 'qth.json').read_text())
+    qth = json.loads((local / 'qth.json').read_text(encoding='utf-8'))
     qth['lon_deg'] = 20
-    (local / 'qth.json').write_text(json.dumps(qth))
+    (local / 'qth.json').write_text(json.dumps(qth), encoding='utf-8')
     destination = local / 'expert-target'
     destination.mkdir()
     with pytest.raises(ValueError, match='Observer changed'):
@@ -403,15 +403,15 @@ def test_reviewed_target_rejects_observer_change(local):
 
 def test_malformed_remote_rows_do_not_discard_valid_transmitters(local):
     path = local / 'satdb/transmitters.json'
-    rows = json.loads(path.read_text())
+    rows = json.loads(path.read_text(encoding='utf-8'))
     rows += [None, {'norad_cat_id': 'invalid'}, dict(rows[0], downlink_low='invalid'),
              dict(rows[0], downlink_high=float('nan')), dict(rows[0], baud='invalid')]
-    path.write_text(json.dumps(rows))
+    path.write_text(json.dumps(rows), encoding='utf-8')
     assert len(sat.transmitters(sat.backend(ROOT), local / 'satdb')[99001]['transmitters']) == 1
 
 
 def test_observer_boolean_coordinates_rejected(local):
-    (local / 'qth.json').write_text(json.dumps(dict(lat_deg=True, lon_deg=0)))
+    (local / 'qth.json').write_text(json.dumps(dict(lat_deg=True, lon_deg=0)), encoding='utf-8')
     with pytest.raises(ValueError, match='lat_deg'):
         sat.observer(sat.backend(ROOT), local / 'qth.json')
 

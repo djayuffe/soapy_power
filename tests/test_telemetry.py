@@ -158,7 +158,7 @@ class ReferenceModelTests(unittest.TestCase):
   self.assertEqual(fit_settling(value)['delay_s'],.02)
  def test_cli_fits_and_publishes_model_atomically(self):
   with tempfile.TemporaryDirectory() as directory:
-   p=Path(directory)/'input.json';out=Path(directory)/'model.json';p.write_text(json.dumps(thermal()));main(['fit-thermal',str(p),str(out)]);self.assertEqual(ThermalModel(str(out)).sha256,json.loads(out.read_text())['model_sha256'])
+   p=Path(directory)/'input.json';out=Path(directory)/'model.json';p.write_text(json.dumps(thermal()), encoding='utf-8');main(['fit-thermal',str(p),str(out)]);self.assertEqual(ThermalModel(str(out)).sha256,json.loads(out.read_text(encoding='utf-8'))['model_sha256'])
 
 class LivePathTests(unittest.TestCase):
  setUp=audit.AcquisitionTests.setUp
@@ -237,7 +237,7 @@ class ProfileAndPreservationTests(unittest.TestCase):
  def test_cli_rejects_bad_settling_model_before_hardware(self):
   from soapypower.__main__ import setup_argument_parser,validate_arguments
   with tempfile.TemporaryDirectory() as directory:
-   p=Path(directory)/'bad.json';p.write_text('{}');parser=setup_argument_parser()
+   p=Path(directory)/'bad.json';p.write_text('{}', encoding='utf-8');parser=setup_argument_parser()
    with mock.patch('sys.stderr',io.StringIO()),self.assertRaises(SystemExit):validate_arguments(parser,parser.parse_args(['--settling-model',str(p)]))
 
 class AdditionalBoundaryTests(unittest.TestCase):

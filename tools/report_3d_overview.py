@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 from matplotlib import cm, colors
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401  registers the 3d projection on older matplotlib
 U=os.environ.get('SPR_SESSIONS','sessions').rstrip('/')+'/'
-W=json.load(open(U+'fullrange-combined/waterfall.json')); S=json.load(open(U+'dash_suite.json'))['telemetry_on']
+W=json.load(open(U+'fullrange-combined/waterfall.json', encoding='utf-8')); S=json.load(open(U+'dash_suite.json', encoding='utf-8'))['telemetry_on']
 f=W['start_mhz']+W['cell_mhz']*(np.arange(2965)+.5)
 G={k:np.array([[np.nan if x is None else x for x in r] for r in W[k]['grid']],float) for k in ('features-on','features-off')}
 for k in G: G[k]=G[k][np.isfinite(G[k]).mean(1)>.5]

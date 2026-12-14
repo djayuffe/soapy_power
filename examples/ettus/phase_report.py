@@ -16,7 +16,7 @@ plt.rcParams.update({'font.size':10,'figure.facecolor':'#0c1422','axes.facecolor
 settings=[(20,'off','#ffbd70'),(20,'on','#73c8ff'),(60,'on','#f18bb1')];centers=[70,100,400,915,1800,2440,3500,5800,6000];results={};rows=[];clouds={};arrays={}
 for center in centers:
  for gain,dc,color in settings:
-  name=f'iq-{center}M-g{gain}-dc{dc}';record=json.loads((source/(name+'.json')).read_text());integrity=record['integrity'];context=record['context'];assert integrity['continuity']=='verified' and integrity['measurement_status']=='complete' and integrity['timestamp_coverage']==1 and context['antenna']=='RX2' and context['gains']['PGA']==gain and context['dc_correction']==(dc=='on');iq=np.load(source/(name+'.npz'))['iq'];r=analyze_phase(iq,56e6)
+  name=f'iq-{center}M-g{gain}-dc{dc}';record=json.loads((source/(name+'.json')).read_text(encoding='utf-8'));integrity=record['integrity'];context=record['context'];assert integrity['continuity']=='verified' and integrity['measurement_status']=='complete' and integrity['timestamp_coverage']==1 and context['antenna']=='RX2' and context['gains']['PGA']==gain and context['dc_correction']==(dc=='on');iq=np.load(source/(name+'.npz'))['iq'];r=analyze_phase(iq,56e6)
   assert r['analyzed_samples']==len(iq)==1048576 and r['segment_count']==255
   assert abs(r['noncircularity_abs']-record['noncircularity_abs'])<1e-12
   band=(r['baseband_hz']>=.25e6)&(r['baseband_hz']<14e6);pairband=(r['pair_baseband_hz']>=.25e6)&(r['pair_baseband_hz']<14e6)
@@ -27,7 +27,7 @@ for center in centers:
   if center in (100,915,2440,5800):
    z=iq.astype(complex);z-=z.mean();rms=np.sqrt(np.mean(abs(z)**2));hist,xe,ye=np.histogram2d(z.real/rms,z.imag/rms,bins=100,range=[[-3,3],[-3,3]]);clouds[(center,gain,dc)]=(hist,rms,r['covariance'],float(1-hist.sum()/len(z)),row['ellipse_axis_deg'])
   print('PHASE_DONE',name,'R2',round(row['circular_r2'],4),'axis',row['ellipse_axis_deg'],flush=True)
-with (out/'phase-statistics.csv').open('w') as f:
+with (out/'phase-statistics.csv').open('w', encoding='utf-8') as f:
  w=csv.DictWriter(f,fieldnames=rows[0].keys());w.writeheader();w.writerows(rows)
 np.savez_compressed(out/'phase-spectra-and-statistics.npz',**arrays)
 
@@ -82,12 +82,12 @@ fig.text(.08,.025,'Dashed orientation shown only for noncircularity ≥0.05. Ang
 fig.subplots_adjust(left=.08,right=.95,top=.86,bottom=.1,hspace=.45,wspace=.35);save(fig,'iq-noise-clouds')
 
 # Extend the full-band scalar measurement with stability and phase context.
-d=np.load(source/'terminated-baseline-data.npz');meta=json.loads((source/'sweep-provenance.json').read_text());edges=d['frequency_edges_hz'];f=(edges[:-1]+edges[1:])/2;baseline=d['baseline_mean_db'];hold=d['holdout_db'];difference=d['holdout_difference_db'];inside=(f>=70e6)&(f<=6000e6);unstable=inside&(abs(difference)>3)
+d=np.load(source/'terminated-baseline-data.npz');meta=json.loads((source/'sweep-provenance.json').read_text(encoding='utf-8'));edges=d['frequency_edges_hz'];f=(edges[:-1]+edges[1:])/2;baseline=d['baseline_mean_db'];hold=d['holdout_db'];difference=d['holdout_difference_db'];inside=(f>=70e6)&(f<=6000e6);unstable=inside&(abs(difference)>3)
 starts=np.flatnonzero(unstable&~np.r_[False,unstable[:-1]]);stops=np.flatnonzero(unstable&~np.r_[unstable[1:],False])+1;regions=[]
 for a,b in zip(starts,stops):
  k=a+np.argmax(abs(difference[a:b]));regions.append(dict(start_hz=edges[a],stop_hz=edges[b],cells=int(b-a),largest_change_frequency_hz=f[k],signed_change_db=difference[k],baseline_db=baseline[k],held_out_db=hold[k]))
 regions.sort(key=lambda r:abs(r['signed_change_db']),reverse=True)
-with (out/'unstable-frequency-regions.csv').open('w') as file:
+with (out/'unstable-frequency-regions.csv').open('w', encoding='utf-8') as file:
  w=csv.DictWriter(file,fieldnames=regions[0].keys());w.writeheader();w.writerows(regions)
 fig=plt.figure(figsize=(19,20));gs=fig.add_gridspec(6,3,height_ratios=[1.2,1,.9,1,1,.9],hspace=.65,wspace=.42)
 a=fig.add_subplot(gs[0,:]);a.fill_between(f/1e9,d['baseline_repeat_p10_db'],d['baseline_repeat_p90_db'],color='#73c8ff',alpha=.3,label='3-repeat observed P10–P90');a.plot(f/1e9,baseline,color='#73c8ff',lw=.65,label='Gain 20 · DC on baseline');a.plot(f/1e9,hold,color='#7be0b8',lw=.6,label='Independent final check');a.set_ylabel('dB(input power/Hz)');a.set_title('Full-band measured baseline · retained central IF, origin excluded',loc='left');a.legend(fontsize=9)
@@ -110,4 +110,4 @@ fig.text(.11,.94,'Nominal 50 Ω load · ambient ≈23 °C · RF match unknown ·
 fig.text(.11,.02,'Stability threshold is descriptive and not a detector. Variable peaks remain with the load; RF ingress, mismatch and internal sources are unresolved.\nP10–P90 spans three repeats and is not an uncertainty interval. Phase is local to I/Q axes, not a calibrated RF transfer function.\nNo absolute gain/NF, phase noise in dBc/Hz, group delay, image rejection or inverse correction is derived.',color='#aec1da')
 fig.subplots_adjust(left=.11,right=.95,top=.885,bottom=.09);save(fig,'expanded-full-band')
 summary=dict(captures=27,rf_centers_mhz=centers,raw_iq_samples=27*1048576,selected_duration_per_capture_seconds=1048576/56e6,phase_coherence_gate_squared=.2,ellipse_orientation_gate_noncircularity=.05,angular_radius_gate_fraction_of_rms=.05,cross_spectrum_convention='E[conj(FFT(I))*FFT(Q)], scipy.signal.csd convention',complementary_spectrum_convention='E[FFT(z)(+f)*FFT(z)(-f)]',absolute_phase_calibrated=False,rf_phase_coherent_across_captures=False,group_delay_measured=False,oscillator_phase_noise_measured=False,complex_correction_applied=False,unstable_fullband_cells=int(unstable.sum()),unstable_contiguous_regions=len(regions),maximum_noncircularity=max(r['noncircularity_abs'] for r in rows),maximum_angular_r2=max(r['circular_r2'] for r in rows),captures_with_defined_ellipse_axis=sum(r['ellipse_axis_deg'] is not None for r in rows),unit_test_count=10)
-(out/'phase-analysis-summary.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary,indent=2),flush=True)
+(out/'phase-analysis-summary.json').write_text(json.dumps(summary,indent=2)+'\n', encoding='utf-8');print(json.dumps(summary,indent=2),flush=True)

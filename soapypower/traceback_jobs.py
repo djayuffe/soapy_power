@@ -1,7 +1,6 @@
 """Bounded file-only traceback workers. No SDR lease, tuning or arbitrary URLs."""
 import argparse
 import datetime as dt
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -32,11 +31,11 @@ def status(sessions, ident):
     if ident=='active':
         active=Path(sessions)/'traceback-active.json'
         if not active.is_file():return dict(state='idle')
-        try:ident=json.loads(active.read_text())['id']
+        try:ident=json.loads(active.read_text(encoding='utf-8'))['id']
         except (ValueError,KeyError):return dict(state='idle')
         if not isinstance(ident,str) or not NAME.fullmatch(ident) or not (Path(sessions)/ident).is_dir():return dict(state='idle')
     path=folder(sessions,ident)
-    data=json.loads((path/'job.json').read_text())
+    data=json.loads((path/'job.json').read_text(encoding='utf-8'))
     if data['state'] in ('starting','running') and not (data['state']=='starting' and time.time()-data['created_unix']<10):
         try:
             with file_lock(path/'.worker.lock',blocking=False):
@@ -93,14 +92,14 @@ def submit(repo,sessions,python,payload):
     if isinstance(payload,dict) and payload.get('action')=='retry' and set(payload)=={'action','id'}:
         request=folder(sessions,payload['id'])/'request.json'
         if request.stat().st_size>4*1024*1024:raise ValueError('Previous traceback request exceeds size budget')
-        payload=json.loads(request.read_text())
+        payload=json.loads(request.read_text(encoding='utf-8'))
     value=validate(payload,sessions)
     root=Path(sessions).resolve()
     with file_lock(root/'.traceback-submit.lock'):
         active=root/'traceback-active.json'
         if active.is_file():
             try:
-                old=json.loads(active.read_text())
+                old=json.loads(active.read_text(encoding='utf-8'))
                 running=status(root,old['id'])['state'] in ('starting','running')
             except (ValueError,KeyError,FileNotFoundError):
                 running=False  # A deleted or invalid completed pointer must not block future jobs.
@@ -116,7 +115,7 @@ def submit(repo,sessions,python,payload):
                     cwd=repo,env=dict(os.environ,PYTHONPATH=str(repo)),stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
             threading.Thread(target=child.wait,daemon=True).start()
         except OSError as error:
-            state=json.loads((path/'job.json').read_text());publish(path/'job.json',dict(state,state='failed',error=str(error)))
+            state=json.loads((path/'job.json').read_text(encoding='utf-8'));publish(path/'job.json',dict(state,state='failed',error=str(error)))
             raise
     return status(root,ident)
 
@@ -125,7 +124,7 @@ def worker(sessions,ident):
     from soapypower.satellite_traceback import Archive, compare, export, import_gcat, read
     from soapypower.satellites import backend, sources
     root=Path(sessions).resolve();path=folder(root,ident)
-    state=json.loads((path/'job.json').read_text())
+    state=json.loads((path/'job.json').read_text(encoding='utf-8'))
     def cancelled():
         return (path/'cancel.json').exists()
     def check():

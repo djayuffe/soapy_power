@@ -115,8 +115,7 @@ def generate(paths, output, max_rows=512, max_bins=1024, include_telemetry=True)
         fig, (ax, tune) = plt.subplots(
             2, 1, figsize=(18, 10), gridspec_kw={'height_ratios': [4, 1]}, constrained_layout=True
         )
-        cmap = plt.get_cmap('inferno').copy()
-        cmap.set_bad('#d8dde2')
+        cmap = plt.get_cmap('inferno').with_extremes(bad='#d8dde2')
         # Every row can tune to another RF. Using column index avoids inventing
         # a common RF/IF grid when DSP orientation or spacing changes.
         chronological = (
@@ -179,7 +178,7 @@ def generate(paths, output, max_rows=512, max_bins=1024, include_telemetry=True)
         display='Bounded representative rows; maximum display pooling; missing bins stay masked',
         attempts=summaries,
     )
-    (output / 'capture-summary.json').write_text(json.dumps(payload, indent=2, allow_nan=False) + '\n')
+    (output / 'capture-summary.json').write_text(json.dumps(payload, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     index = output / 'index.html'
     from urllib.parse import quote
 

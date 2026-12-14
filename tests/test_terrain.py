@@ -117,7 +117,9 @@ def test_geotiff_reader_rejects_unsupported_input():
 
 
 def cache(tmp_path, house=None):
-    (tmp_path / 'qth.json').write_text(json.dumps(dict(lat_deg=LAT, lon_deg=LON, alt_m=20.0, min_elevation_deg=0)))
+    (tmp_path / 'qth.json').write_text(
+        json.dumps(dict(lat_deg=LAT, lon_deg=LON, alt_m=20.0, min_elevation_deg=0)), encoding='utf-8'
+    )
     return write_cache(tmp_path, LAT, LON, house=house)
 
 
@@ -256,7 +258,9 @@ def test_cache_for_another_position_is_refused(tmp_path):
     assert terrain.raster_file(tmp_path, 0).name == '0-dtm-250.tif'
     with pytest.raises(ValueError, match='Unknown terrain raster'):
         terrain.raster_file(tmp_path, 9)
-    (tmp_path / 'qth.json').write_text(json.dumps(dict(lat_deg=LAT + 0.01, lon_deg=LON, alt_m=0, min_elevation_deg=0)))
+    (tmp_path / 'qth.json').write_text(
+        json.dumps(dict(lat_deg=LAT + 0.01, lon_deg=LON, alt_m=0, min_elevation_deg=0)), encoding='utf-8'
+    )
     with pytest.raises(ValueError, match='another position'):
         terrain.raster_file(tmp_path, 0)
     with pytest.raises(ValueError, match='another position'):
@@ -271,7 +275,7 @@ def test_status_reports_interrupted_and_young_starting_jobs(tmp_path):
     assert terrain.read_state(tmp_path)['state'] == 'interrupted'
     terrain.write_state(tmp_path, dict(state='starting', mode='refresh'))
     assert terrain.read_state(tmp_path)['state'] == 'starting'
-    (tmp_path / terrain.STATE).write_text('{')
+    (tmp_path / terrain.STATE).write_text('{', encoding='utf-8')
     assert terrain.read_state(tmp_path)['state'] == 'invalid'
     status = terrain.status(tmp_path)
     assert (

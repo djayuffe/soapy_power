@@ -19,7 +19,7 @@ def synth(path, sweeps, signals, t_start=1.7e9):
     """signals: list of (f(t) callable, amplitude dB, active(t) callable); t is seconds since t_start"""
     rng = np.random.default_rng(7); k = np.arange(N) - N // 2
     skirt = 8.5 * np.exp(-np.log(np.maximum(abs(k), 12) / 12) / 3.5); t = t_start
-    with open(path, 'w') as fh:
+    with open(path, 'w', encoding='utf-8') as fh:
         for s in range(sweeps):
             for c in CENTERS:
                 tm = t - t_start; lin = 10 ** ((-134.9 + skirt + rng.normal(0, 0.28, N)) / 10)
@@ -45,7 +45,7 @@ class SuperscanTests(unittest.TestCase):
         import analyze_superscan as an
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
         src = Path(d.name) / 'superscan.jsonl'; synth(src, sweeps, signals, t_start)
-        (Path(d.name) / 'bands.json').write_text(json.dumps(BANDS))
+        (Path(d.name) / 'bands.json').write_text(json.dumps(BANDS), encoding='utf-8')
         out = Path(d.name) / 'out'; argv = sys.argv
         sys.argv = ['x', str(src), str(out), '--tag', 't'] + [x.replace('{d}', d.name) for x in extra]
         self._dir = Path(d.name)
@@ -53,10 +53,10 @@ class SuperscanTests(unittest.TestCase):
             self.assertEqual(an.main(), 0)
         finally:
             sys.argv = argv
-        manifest=json.loads((out / 'bundle-manifest.json').read_text())
+        manifest=json.loads((out / 'bundle-manifest.json').read_text(encoding='utf-8'))
         for helper in ('doppler_evidence.py','report_navigation.py'):
             self.assertTrue(any(path.endswith('/'+helper) for path in manifest['inputs']), helper)
-        return out, json.loads((out / 't_summary.json').read_text())
+        return out, json.loads((out / 't_summary.json').read_text(encoding='utf-8'))
 
     def test_leo_pass_is_tracked_fitted_and_stable_and_rising_lines_are_not_doppler(self):
         always = lambda t: True
@@ -156,13 +156,13 @@ class IdentificationTests(unittest.TestCase):
         f_rx = lambda x: 437.2e6 * (1 - np.interp(x + t_start, tt, rr) / sd.C) + 1500.0      # 1.5 kHz transmitter offset
         d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__('shutil').rmtree(d))
         db = Path(d) / 'satdb'; db.mkdir()
-        (db / 'tle.json').write_text(json.dumps([dict(name='TESTSAT-1', norad=99001, l1=l1, l2=l2), dict(name='TESTSAT-2', norad=99002, l1=m1, l2=m2)]))
+        (db / 'tle.json').write_text(json.dumps([dict(name='TESTSAT-1', norad=99001, l1=l1, l2=l2), dict(name='TESTSAT-2', norad=99002, l1=m1, l2=m2)]), encoding='utf-8')
         (db / 'transmitters.json').write_text(json.dumps([
             dict(norad_cat_id=99001, downlink_low=437.2e6, mode='CW', baud=None, alive=True, status='active', description='beacon'),
-            dict(norad_cat_id=99002, downlink_low=436.5e6, mode='GMSK', baud=9600, alive=True, status='active', description='telemetry')]))
-        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99001, name='TESTSAT-1', status='alive'), dict(norad_cat_id=99002, name='TESTSAT-2', status='alive')]))
-        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=2)))
-        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH))
+            dict(norad_cat_id=99002, downlink_low=436.5e6, mode='GMSK', baud=9600, alive=True, status='active', description='telemetry')]), encoding='utf-8')
+        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99001, name='TESTSAT-1', status='alive'), dict(norad_cat_id=99002, name='TESTSAT-2', status='alive')]), encoding='utf-8')
+        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=2)), encoding='utf-8')
+        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH), encoding='utf-8')
         out, s = self.run_tool([(f_rx, 14, lambda x: True)], sweeps=120, t_start=t_start,
                                extra=['--qth', str(Path(d) / 'qth.json'), '--satdb', str(db)])
         ids = s['identification']['ids']
@@ -188,11 +188,11 @@ class IdentificationTests(unittest.TestCase):
         f_rx = lambda x: 435.6e6 * (1 - np.interp(x + t_start, tt, rr) / sd.C) - 2200.0
         d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__('shutil').rmtree(d))
         db = Path(d) / 'satdb'; db.mkdir()
-        (db / 'tle.json').write_text(json.dumps([dict(name='FAINTSAT', norad=99011, l1=l1, l2=l2)]))
-        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99011, downlink_low=435.6e6, mode='CW', alive=True, status='active', description='beacon')]))
-        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99011, name='FAINTSAT', status='alive')]))
-        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)))
-        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH))
+        (db / 'tle.json').write_text(json.dumps([dict(name='FAINTSAT', norad=99011, l1=l1, l2=l2)]), encoding='utf-8')
+        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99011, downlink_low=435.6e6, mode='CW', alive=True, status='active', description='beacon')]), encoding='utf-8')
+        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99011, name='FAINTSAT', status='alive')]), encoding='utf-8')
+        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)), encoding='utf-8')
+        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH), encoding='utf-8')
         out, s = self.run_tool([(f_rx, -9.5, lambda x: True)], sweeps=120, t_start=t_start, extra=['--qth', str(Path(d) / 'qth.json'), '--satdb', str(db)])
         I = s['identification']
         self.assertEqual(s['doppler_tracks'], 0)
@@ -213,11 +213,11 @@ class IdentificationTests(unittest.TestCase):
         f_line = 435.6e6 * (1 - np.interp(t_start + 70, tt, rr) / sd.C) - 2200.0          # sits under the curve all run
         d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__('shutil').rmtree(d))
         db = Path(d) / 'satdb'; db.mkdir()
-        (db / 'tle.json').write_text(json.dumps([dict(name='FAINTSAT', norad=99011, l1=l1, l2=l2)]))
-        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99011, downlink_low=435.6e6, mode='CW', alive=True, status='active', description='beacon')]))
-        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99011, name='FAINTSAT', status='alive')]))
-        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)))
-        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH))
+        (db / 'tle.json').write_text(json.dumps([dict(name='FAINTSAT', norad=99011, l1=l1, l2=l2)]), encoding='utf-8')
+        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99011, downlink_low=435.6e6, mode='CW', alive=True, status='active', description='beacon')]), encoding='utf-8')
+        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99011, name='FAINTSAT', status='alive')]), encoding='utf-8')
+        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)), encoding='utf-8')
+        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH), encoding='utf-8')
         out, s = self.run_tool([(lambda x: f_line, -8.0, lambda x: True)], sweeps=40, t_start=t_start, extra=['--qth', str(Path(d) / 'qth.json'), '--satdb', str(db)])
         I = s['identification']
         self.assertFalse([i for i in I['ids'] if i['norad'] == 99011], I['ids'])
@@ -350,11 +350,11 @@ class DopplerPostReportTests(unittest.TestCase):
         f_rx = lambda x: 437.2e6 * (1 - np.interp(x + t_start + tau, tt, rr) / sd.C) + 1500.0 + drift * (x - 200)
         d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__('shutil').rmtree(d))
         db = Path(d) / 'satdb'; db.mkdir()
-        (db / 'tle.json').write_text(json.dumps([dict(name='TESTSAT-1', norad=99001, l1=l1, l2=l2)]))
-        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99001, downlink_low=437.2e6, mode='CW', baud=None, alive=True, status='active', description='beacon')]))
-        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99001, name='TESTSAT-1', status='alive')]))
-        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)))
-        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH))
+        (db / 'tle.json').write_text(json.dumps([dict(name='TESTSAT-1', norad=99001, l1=l1, l2=l2)]), encoding='utf-8')
+        (db / 'transmitters.json').write_text(json.dumps([dict(norad_cat_id=99001, downlink_low=437.2e6, mode='CW', baud=None, alive=True, status='active', description='beacon')]), encoding='utf-8')
+        (db / 'satellites.json').write_text(json.dumps([dict(norad_cat_id=99001, name='TESTSAT-1', status='alive')]), encoding='utf-8')
+        (db / 'meta.json').write_text(json.dumps(dict(fetched_utc='2026-11-22T00:00:00+00:00', tle_count=1)), encoding='utf-8')
+        (Path(d) / 'qth.json').write_text(json.dumps(self.QTH), encoding='utf-8')
         out, s = self.run_tool([(f_rx, 14, lambda x: True)], sweeps=120, t_start=t_start, extra=['--qth', str(Path(d) / 'qth.json'), '--satdb', str(db)])
         P = s['doppler_post']
         self.assertTrue(P['available'], P)
@@ -377,7 +377,7 @@ class DopplerPostReportTests(unittest.TestCase):
                      't_pass_azel.csv', 't_doppler_extremes.csv', 't_doppler_explorer.html'):
             self.assertTrue((out / name).exists(), name)
         self.assertEqual(P['explorer'], 't_doppler_explorer.html')
-        html = (out / 't_doppler_explorer.html').read_text()
+        html = (out / 't_doppler_explorer.html').read_text(encoding='utf-8')
         import re
         X = json.loads(re.search(r'const DATA = (\{.*?\});\n', html, re.S).group(1))
         k = next(k for k in X['candidates'] if k['norad'] == 99001)
@@ -391,15 +391,15 @@ class DopplerPostReportTests(unittest.TestCase):
                 return set().union(*(keys(v) for v in value))
             return set()
         self.assertFalse(keys(X) & {'qth', 'latitude', 'longitude', 'lat', 'lon', 'lat_deg', 'lon_deg', 'alt_m'})
-        trace = list(csv.DictReader((out / 't_doppler_trace.csv').open()))
+        trace = list(csv.DictReader((out / 't_doppler_trace.csv').open(encoding='utf-8')))
         self.assertEqual(len([r for r in trace if r['source'] == 'detected']), F['points'])
         self.assertLess(np.median([abs(float(r['residual_hz'])) for r in trace]), 60)
-        azel = [r for r in csv.DictReader((out / 't_pass_azel.csv').open()) if r['norad'] == '99001']
+        azel = [r for r in csv.DictReader((out / 't_pass_azel.csv').open(encoding='utf-8')) if r['norad'] == '99001']
         self.assertEqual(azel[0]['step_s'], '1')
         el_ = np.array([float(r['el_deg']) for r in azel])
         self.assertLessEqual(abs(el_[0]), 0.5); self.assertLessEqual(abs(el_[-1]), 0.5); self.assertGreater(el_.max(), 60)   # AOS to LOS
         self.assertTrue({'0', '1'} <= {r['in_scan'] for r in azel})
-        self.assertNotIn('lat', (out / 't_pass_azel.csv').read_text().splitlines()[0])            # observer position never written
+        self.assertNotIn('lat', (out / 't_pass_azel.csv').read_text(encoding='utf-8').splitlines()[0])            # observer position never written
 
 
 class DopplerPageOrderTests(unittest.TestCase):

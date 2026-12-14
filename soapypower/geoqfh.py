@@ -109,8 +109,8 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
         for p in (cache / n for n in ('meta.json', 'tle.json', 'satellites.json', 'transmitters.json'))
         if p.exists()
     )
-    gcat=Path(sessions)/'gcat/objects.json'
-    gcat_stamp=(gcat.stat().st_mtime_ns,gcat.stat().st_size) if gcat.is_file() else None
+    gcat = Path(sessions) / 'gcat/objects.json'
+    gcat_stamp = (gcat.stat().st_mtime_ns, gcat.stat().st_size) if gcat.is_file() else None
     key = (str(cache.resolve()), stamp, gcat_stamp, scope, lo_mhz, hi_mhz)
     with _cache_lock:
         if key in _cache:
@@ -146,11 +146,13 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
                 ]
             )
     from soapypower.satellite_traceback import Archive
-    research=Archive(sessions)
-    tx_metadata={}
+
+    research = Archive(sessions)
+    tx_metadata = {}
     for tx in research.transmitters:
-        if tx.get('norad_cat_id'):tx_metadata.setdefault(str(tx['norad_cat_id']),[]).append(tx)
-    metadata={}
+        if tx.get('norad_cat_id'):
+            tx_metadata.setdefault(str(tx['norad_cat_id']), []).append(tx)
+    metadata = {}
     lines, transmitters, count = [], [], 0
     for row in _read(cache / 'tle.json'):
         try:
@@ -178,10 +180,27 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
         transmitters += downlinks.get(n, [])
         count += 1
         from soapypower.satellite_traceback import cospar
-        piece=cospar(l1)
-        gcat_records=[dict(g,association='source SATCAT match' if str(g.get('Satcat','')).lstrip('0')==str(n) else 'COSPAR-only association; provisional') for g in research.gcat if str(g.get('Satcat','')).lstrip('0')==str(n) or piece and g.get('Piece')==piece]
-        metadata[str(n)]=dict(norad=n,cospar=piece,catalog_record=sats.get(n,{}),transmitters=tx_metadata.get(str(n),[]),
-            gcat_records=gcat_records,tle=dict(l1=l1,l2=l2),evidence_status='Catalog assertions and predicted orbit; not received or decoded identity')
+
+        piece = cospar(l1)
+        gcat_records = [
+            dict(
+                g,
+                association='source SATCAT match'
+                if str(g.get('Satcat', '')).lstrip('0') == str(n)
+                else 'COSPAR-only association; provisional',
+            )
+            for g in research.gcat
+            if str(g.get('Satcat', '')).lstrip('0') == str(n) or piece and g.get('Piece') == piece
+        ]
+        metadata[str(n)] = dict(
+            norad=n,
+            cospar=piece,
+            catalog_record=sats.get(n, {}),
+            transmitters=tx_metadata.get(str(n), []),
+            gcat_records=gcat_records,
+            tle=dict(l1=l1, l2=l2),
+            evidence_status='Catalog assertions and predicted orbit; not received or decoded identity',
+        )
     result = dict(
         source='soapy_power SatNOGS cache',
         satellite_metadata=metadata,

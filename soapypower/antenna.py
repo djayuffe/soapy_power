@@ -127,7 +127,6 @@ def direction(az, el):
 
 
 def raw(u, a):
-    h, t = math.radians(a['heading']), math.radians(a['tilt'])
     axis = direction(a['heading'], 90-a['tilt'])
     north = direction(a['heading'], -a['tilt'])
     q = max(-1, min(1, sum(x*y for x,y in zip(u,axis))))
@@ -227,7 +226,7 @@ class Model:
 def status(sessions):
     from pathlib import Path
     path = Path(sessions)/'qth.json'
-    qth = json.loads(path.read_text()) if path.is_file() else {}
+    qth = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
     profile = from_qth(qth)
     return dict(configured=profile is not None, profile=profile, sha256=digest(profile) if profile else None,
                 scope='User-defined receive model. Actual connected antenna is not detected.')
@@ -263,7 +262,7 @@ def attach_report(meta, reference=None, sidecar=None):
         return
     if path.stat().st_size > 8*1024*1024:
         raise ValueError('Frozen antenna reference exceeds size budget')
-    data=json.loads(path.read_text())
+    data=json.loads(path.read_text(encoding='utf-8'))
     if sidecar:
         meta['antenna_reference']=data
         profile=validate(data['profile']) if data.get('active') is True and data.get('profile') else None
@@ -329,7 +328,7 @@ def figure(profile, output, stem="antenna-model"):
     notes.text(0,1,'\n\n'.join(textwrap.fill(line,80) for line in lines),va='top',fontsize=9)
     fig.suptitle('Receive antenna model · frozen acquisition assumptions',fontsize=16)
     fig.savefig(output/(stem+'.png'),dpi=240);fig.savefig(output/(stem+'.pdf'));plt.close(fig)
-    (output/(stem+'.json')).write_text(json.dumps(dict(profile=p,sha256=model.sha256,preview=preview(p)),indent=2,allow_nan=False)+'\n')
+    (output/(stem+'.json')).write_text(json.dumps(dict(profile=p,sha256=model.sha256,preview=preview(p)),indent=2,allow_nan=False)+'\n', encoding='utf-8')
 
 
 def freeze(sessions, folder, input_kind='antenna'):
@@ -342,7 +341,7 @@ def freeze(sessions, folder, input_kind='antenna'):
         raise ValueError('Invalid RF input kind')
     path=Path(folder)/'antenna-reference.json'
     if path.exists():
-        return json.loads(path.read_text())  # a resume/retry in the same session cannot rewrite history
+        return json.loads(path.read_text(encoding='utf-8'))  # a resume/retry in the same session cannot rewrite history
     with file_lock(Path(sessions)/'.observer.lock'):
         value=status(sessions)
     value.update(input_kind=input_kind,active=value['configured'] and input_kind=='antenna',
@@ -431,7 +430,7 @@ def context(sessions, session=None):
         if sidecar.is_file():
             if sidecar.resolve().parent != (root/session).resolve() or sidecar.stat().st_size>4*1024*1024:
                 raise ValueError('Invalid frozen antenna reference path or size')
-            data=json.loads(sidecar.read_text())
+            data=json.loads(sidecar.read_text(encoding='utf-8'))
             if not isinstance(data,dict) or type(data.get('active')) is not bool:
                 raise ValueError('Invalid frozen antenna context')
             if data.get('profile') is not None:

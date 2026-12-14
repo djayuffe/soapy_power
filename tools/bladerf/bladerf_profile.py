@@ -26,7 +26,7 @@ def same_domain(a_hz, b_hz):
 
 
 def load_json(path):
-    with open(path) as handle:
+    with open(path, encoding='utf-8') as handle:
         return json.load(handle)
 
 

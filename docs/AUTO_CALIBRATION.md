@@ -109,7 +109,7 @@ Frames overlap and are not independent statistical observations.
 
 ## Known-tone source
 
-Use [auto-tone.json](examples/calibration/auto-tone.json). Fill its deliberately
+Use [auto-tone.json](../examples/calibration/auto-tone.json). Fill its deliberately
 null source fields with measurements:
 
 ```json
@@ -138,7 +138,7 @@ Change the physical setup/gain and start a new session after investigating.
 
 ## Characterized hot/cold source
 
-Use [auto-hot-cold.json](examples/calibration/auto-hot-cold.json). Fill cold/hot
+Use [auto-hot-cold.json](../examples/calibration/auto-hot-cold.json). Fill cold/hot
 source temperatures in kelvin, matched source/receiver impedances, passive path
 loss and path temperature. Temperatures can be scalars or increasing RF/value
 tables covering every requested point. Derive hot temperature from calibrated
@@ -204,7 +204,7 @@ source limits, calibrated output/path and synchronous state-holding contract.
 
 Nonzero exit, timeout, malformed/stale replies, an executable changed during the
 run or replies larger than 64 KiB stop calibration. Source hooks have a timeout;
-SDR/driver and blocking output operations retain the [soft real-time limits](RUNTIME_AUDIT.md).
+SDR/driver and blocking output operations retain the [soft real-time limits](audits/RUNTIME_AUDIT.md).
 The CLI handles Ctrl-C/SIGTERM as interruptions so waiting prompts and captures
 can enter cleanup. Driver calls still must return before Python can handle a
 signal. On a failed active/unknown state, the assistant attempts an explicit hook `off`

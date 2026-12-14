@@ -151,7 +151,7 @@ and displayed baseband origin need not coincide.
 See [the measured comparison](results/full-range-clean-5min.png),
 [the LO detail](results/full-range-lo-detail.png),
 [the compact result record](results/full-range-clean-5min.json), and the
-[measurement roadmap](../../MEASUREMENT_ROADMAP.md) for terminology, missing
+[measurement roadmap](../../docs/MEASUREMENT_ROADMAP.md) for terminology, missing
 measurements and the calibration ladder. Raw data and individual IQ samples are
 not part of the repository example. The JSONL files record uncalibrated PSD;
 they are not continuous complex-IQ recordings.

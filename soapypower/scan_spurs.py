@@ -157,7 +157,7 @@ def analyze_files(paths, output, max_records=192, max_groups=12, max_bins=8192):
             try:
                 report = analyze_sweeps(captures, dc_mask_hz=0, orders=(1, 3, 5, 7), alpha=1e-3)
                 name = 'group-%02d.json' % (len(reports) + 1)
-                (output / name).write_text(json.dumps(report, indent=1, allow_nan=False) + '\n')
+                (output / name).write_text(json.dumps(report, indent=1, allow_nan=False) + '\n', encoding='utf-8')
                 reports.append(
                     dict(
                         file=name,
@@ -196,7 +196,7 @@ def analyze_files(paths, output, max_records=192, max_groups=12, max_bins=8192):
         groups=reports,
         skipped=skipped,
     )
-    (output / 'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
+    (output / 'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     cards = ''.join(
         '<tr>'
         + ''.join('<td>' + html.escape(str(g[k])) + '</td>' for k in ('file', 'views', 'tracks', 'signals', 'spurs'))

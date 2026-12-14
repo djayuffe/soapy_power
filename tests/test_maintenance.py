@@ -185,10 +185,10 @@ class IntegrationTests(unittest.TestCase):
     def test_jsonl_errors_identify_line_and_empty_inputs_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'records.jsonl'
-            path.write_text(json.dumps(record()) + '\n{}\n')
+            path.write_text(json.dumps(record()) + '\n{}\n', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'line 2'):
                 list(read_records(path))
-            path.write_text('\n')
+            path.write_text('\n', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'no records'):
                 list(read_records(path))
 
@@ -199,7 +199,7 @@ class OfflineWorkflowTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.csv = self.root / 'measurements.csv'
-        self.csv.write_text('rf_hz,baseband_hz,input_dbm,raw_power\n1000,-512,-30,1\n1000,512,-30,0.5\n2000,-512,-30,1\n2000,512,-30,0.5\n')
+        self.csv.write_text('rf_hz,baseband_hz,input_dbm,raw_power\n1000,-512,-30,1\n1000,512,-30,0.5\n2000,-512,-30,1\n2000,512,-30,0.5\n', encoding='utf-8')
 
     def build(self, **kwargs):
         return build_profile(architecture.context(), self.csv, 'test reference', 'test input', -512, **kwargs)
@@ -212,12 +212,12 @@ class OfflineWorkflowTests(unittest.TestCase):
     def test_incomplete_grid_and_unmeasured_reference_rejected(self):
         with self.assertRaisesRegex(ValueError, 'reference baseband'):
             build_profile(architecture.context(), self.csv, 'test', 'input', 0)
-        self.csv.write_text(self.csv.read_text().rsplit('2000,512', 1)[0])
+        self.csv.write_text(self.csv.read_text(encoding='utf-8').rsplit('2000,512', 1)[0], encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'complete grid'):
             self.build()
 
     def test_repeated_cells_need_acceptance_limit_and_average_linear_response(self):
-        with self.csv.open('a') as stream:
+        with self.csv.open('a', encoding='utf-8') as stream:
             stream.write('1000,-512,-30,2\n')
         with self.assertRaisesRegex(ValueError, 'explicit'):
             self.build()
@@ -229,7 +229,7 @@ class OfflineWorkflowTests(unittest.TestCase):
         data = record('input power/Hz')
         data['metadata'] = {'context': architecture.context(), 'calibration': None}
         capture = self.root / 'capture.jsonl'
-        capture.write_text(json.dumps(data) + '\n')
+        capture.write_text(json.dumps(data) + '\n', encoding='utf-8')
         context_path, profile_path = self.root / 'context.json', self.root / 'profile.json'
         self.assertEqual(main(['context', str(capture), '-O', str(context_path)]), 0)
         self.assertEqual(main(['build', '--context', str(context_path), '--measurements', str(self.csv),
@@ -242,7 +242,7 @@ class OfflineWorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertAlmostEqual(json.loads(result.stdout)['power'], 8)
         data['metadata']['context']['agc'] = True
-        capture.write_text(json.dumps(data))
+        capture.write_text(json.dumps(data), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'AGC'):
             extract_context(capture)
 

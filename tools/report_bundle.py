@@ -22,11 +22,27 @@ import uuid
 PRIVATE_INPUTS = {'qth.json'}  # observer position: recorded by name only, never by digest
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
+def portable(path, base):
+    """`path` relative to `base` with '/' separators. An input on another volume (Windows drives) has no relative
+    path: it is named relative to the repository (`repo/...`) or by file name alone (`external/...`), never by an
+    absolute local path."""
+    try:
+        return Path(os.path.relpath(path, base)).as_posix()
+    except ValueError:
+        try:
+            return 'repo/' + Path(path).resolve().relative_to(REPO).as_posix()
+        except ValueError:
+            return 'external/' + Path(path).name
+
+
 def recorded_inputs(digests, base):
     """Input record for a manifest: paths relative to the bundle's parent (no local home paths) and no digest
     of private inputs. The full digests are still compared before publication."""
     return {
-        os.path.relpath(k, base): ('withheld (private input)' if Path(k).name in PRIVATE_INPUTS else v)
+        portable(k, base): ('withheld (private input)' if Path(k).name in PRIVATE_INPUTS else v)
         for k, v in digests.items()
     }
 
@@ -85,14 +101,25 @@ def bundle(destination, inputs=(), *, observatory=False):
         began = time.monotonic()
         if observatory:
             from soapypower.observatory import assets
+
             inputs = list(inputs) + assets()
             reference_inputs = set()
             for source in inputs:
                 if (Path(source).parent / 'antenna-reference.json').is_file():
                     reference_inputs.add(Path(source).parent / 'antenna-reference.json')
                 reference = Path(source).parent / 'reference'
-                for name in ('satdb/satellites.json', 'satdb/transmitters.json', 'satdb/tle.json',
-                             'satdb/meta.json', 'satdb/catalog.json', 'catalog/catalog.json', 'catalog/meta.json', 'satellite-claims.json', 'gcat/objects.json', 'qth.json'):
+                for name in (
+                    'satdb/satellites.json',
+                    'satdb/transmitters.json',
+                    'satdb/tle.json',
+                    'satdb/meta.json',
+                    'satdb/catalog.json',
+                    'catalog/catalog.json',
+                    'catalog/meta.json',
+                    'satellite-claims.json',
+                    'gcat/objects.json',
+                    'qth.json',
+                ):
                     path = reference / name
                     if path.is_file():
                         reference_inputs.add(path)
@@ -105,6 +132,7 @@ def bundle(destination, inputs=(), *, observatory=False):
             yield stage
             if observatory:
                 from soapypower.observatory import integrate_report
+
                 integrate_report(stage, inputs)
             if hashes(inputs) != before:
                 raise RuntimeError('source evidence changed during generation; publication refused')
@@ -119,9 +147,9 @@ def bundle(destination, inputs=(), *, observatory=False):
                 output_files=len(files),
                 output_bytes=sum(Path(k).stat().st_size for k in files),
                 inputs=recorded_inputs(before, dest.parent),
-                files={str(Path(k).relative_to(stage)): v for k, v in files.items()},
+                files={Path(k).relative_to(stage).as_posix(): v for k, v in files.items()},
             )
-            (stage / 'bundle-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+            (stage / 'bundle-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
             # Complete every file before exposing the generation to readers.
             for p in stage.rglob('*'):
                 if p.is_file():
@@ -161,7 +189,7 @@ def prune(destination, keep=2):
 
         def created(p):  # completed generations carry their publication time
             try:
-                return json.loads((p / 'bundle-manifest.json').read_text())['created_utc']
+                return json.loads((p / 'bundle-manifest.json').read_text(encoding='utf-8'))['created_utc']
             except (OSError, ValueError, KeyError, TypeError):
                 return None
 
@@ -177,10 +205,10 @@ def prune(destination, keep=2):
 
 def verify(directory):
     directory = Path(directory).resolve()
-    manifest = json.loads((directory / 'bundle-manifest.json').read_text())
-    expected = manifest['files']
+    manifest = json.loads((directory / 'bundle-manifest.json').read_text(encoding='utf-8'))
+    expected = {k.replace('\\', '/'): v for k, v in manifest['files'].items()}  # manifests are '/'-separated
     actual = {
-        str(Path(k).relative_to(directory)): v
+        Path(k).relative_to(directory).as_posix(): v
         for k, v in hashes(
             [p for p in directory.rglob('*') if p.is_file() and p != directory / 'bundle-manifest.json']
         ).items()

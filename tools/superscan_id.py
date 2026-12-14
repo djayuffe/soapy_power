@@ -262,8 +262,8 @@ def identify(A, satdb_dir=None, qth_path=None):
         res['reason'] = 'no satellite database (queue.sh --satdb-refresh 1)'; return res
     if not qth_path or not Path(qth_path).exists():
         res['reason'] = 'no observer position (sessions/qth.json)'; return res
-    qth = sd.validate_qth(json.loads(Path(qth_path).read_text())); db = sd.load(satdb_dir); tles = sd.load_tles(satdb_dir)
-    meta = json.loads(Path(satdb_dir, 'meta.json').read_text()) if Path(satdb_dir, 'meta.json').exists() else {}
+    qth = sd.validate_qth(json.loads(Path(qth_path).read_text(encoding='utf-8'))); db = sd.load(satdb_dir); tles = sd.load_tles(satdb_dir)
+    meta = json.loads(Path(satdb_dir, 'meta.json').read_text(encoding='utf-8')) if Path(satdb_dir, 'meta.json').exists() else {}
     res['db_meta'] = dict(fetched_utc=meta.get('fetched_utc'), satellites_with_downlinks=len(db), tle_count=meta.get('tle_count'))
     bands = [Bd['band'] for Bd in A['bands']]
     t0, t1 = t_ref, t_ref + A['timing']['span_s']
@@ -271,9 +271,9 @@ def identify(A, satdb_dir=None, qth_path=None):
     max_age = sd.DEFAULT_MAX_TLE_AGE_DAYS
     if (reference/'bundle-manifest.json').exists() and Path(satdb_dir).name == 'satdb':
         sd.verify(reference)
-        policy = json.loads((reference/'policy.json').read_text())
+        policy = json.loads((reference/'policy.json').read_text(encoding='utf-8'))
         max_age = float(policy['max_tle_age_days'])
-        manifest = json.loads((reference/'bundle-manifest.json').read_text())
+        manifest = json.loads((reference/'bundle-manifest.json').read_text(encoding='utf-8'))
         created = __import__('datetime').datetime.fromisoformat(manifest['created_utc']).timestamp()
         res['reference_basis'] = 'capture-time snapshot' if created <= t0 else 'retrospective snapshot'
         res['observer_frozen'] = Path(qth_path).resolve() == (reference/'qth.json').resolve()

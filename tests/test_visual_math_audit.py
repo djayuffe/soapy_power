@@ -164,7 +164,7 @@ def test_browser_stack_matches_python_without_tail_clipping(tmp_path):
     script += 'const db=v=>cand.wf.vmin+(v-1)/65533*(cand.wf.vmax-cand.wf.vmin);\n' + functions + dedop
     script += "console.log(JSON.stringify(dedop({dt:cand.dt,off:cand.offset,dr:cand.drift})));"
     p = tmp_path / 'stack.js'
-    p.write_text(script)
+    p.write_text(script, encoding='utf-8')
     result = json.loads(subprocess.check_output([node, str(p)], text=True))
     actual = np.array([np.nan if v is None else v for v in result['prof']])
     np.testing.assert_array_equal(np.isfinite(actual), np.isfinite(w['prof']))

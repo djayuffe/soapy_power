@@ -88,7 +88,7 @@ check acquisition success before publishing measurement files.
 
 ## Calibration and uncertainty scope
 
-[CALIBRATION.md](CALIBRATION.md) adds the progression from terminated/antenna
+[CALIBRATION.md](../CALIBRATION.md) adds the progression from terminated/antenna
 baselines to measured tone, hot/cold and independently known-NF grids. A 75 ohm
 termination alone never creates an absolute profile. Noise methods explicitly
 require confirmation of source/receiver assumptions. Captures must be complete,

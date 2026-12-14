@@ -78,7 +78,7 @@ components or independently validate the band-response approximation.
    frozen. Use fresh validation data after changing a campaign or acceptance
    rule, rather than tuning the curve repeatedly against the same holdouts.
 
-[overlap-reference.json](examples/calibration/overlap-reference.json) contains
+[overlap-reference.json](../examples/calibration/overlap-reference.json) contains
 an explicitly incomplete template. Replace null standard errors with measured
 **standard errors in dB**, not expanded uncertainty or FFT-segment scatter.
 Set stationarity/path confirmations only after reviewing the actual campaign.
@@ -152,7 +152,7 @@ soapy_power_calibration gain-compare gain-reference.json \
   --output gain-comparison.json --require-checks
 ```
 
-[gain-reference.json](examples/calibration/gain-reference.json) is a template.
+[gain-reference.json](../examples/calibration/gain-reference.json) is a template.
 Only actual gain-register values may differ between the two contexts; all other
 hardware, correction, DSP and path settings must match. AGC remains off. Each
 configuration must be internally stable and every coordinate needs repeated
@@ -207,7 +207,7 @@ soapy_power_calibration interval-audit capture.npy --intervals activity-windows.
   --output activity-diagnostic.json
 ```
 
-[activity-windows.json](examples/calibration/activity-windows.json) describes
+[activity-windows.json](../examples/calibration/activity-windows.json) describes
 sorted, nonoverlapping, in-bounds half-open sample ranges labeled `active` or
 `quiet`. At least one of each is required. The command reports interval mean
 raw power and sample-count-weighted means/ratio. It checks selected samples in

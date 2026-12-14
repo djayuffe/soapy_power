@@ -24,7 +24,9 @@ POSIX_ONLY = pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: flock lease
 
 @pytest.fixture
 def server(tmp_path):
-    (tmp_path / 'qth.json').write_text(json.dumps(dict(lat_deg=LAT, lon_deg=LON, alt_m=20.0, min_elevation_deg=1.0)))
+    (tmp_path / 'qth.json').write_text(
+        json.dumps(dict(lat_deg=LAT, lon_deg=LON, alt_m=20.0, min_elevation_deg=1.0)), encoding='utf-8'
+    )
     control = gui.Control(ROOT, tmp_path, queue=lambda args: 'test-job')
     http = gui.Server(('127.0.0.1', 0), control)
     thread = threading.Thread(target=http.serve_forever, daemon=True)
@@ -99,7 +101,7 @@ def test_catalogue_scopes_from_the_local_cache(tmp_path):
     l1, l2 = rows[0]['l1'], rows[0]['l2']
     rows.append(dict(norad=99001, name='bad checksum', l1=l1[:68] + str((int(l1[68]) + 1) % 10), l2=l2))
     rows.append(dict(norad=99002, name='catalogue number mismatch', l1=l1, l2=l2))
-    (tmp_path / 'satdb/tle.json').write_text(json.dumps(rows))
+    (tmp_path / 'satdb/tle.json').write_text(json.dumps(rows), encoding='utf-8')
     assert geoqfh.catalog(tmp_path, 'all')['satellites'] == 1
     assert geoqfh.catalog_number('A0001') == 100001 and geoqfh.catalog_number('I0001') is None
 
@@ -223,13 +225,13 @@ def test_catalogue_endpoint(server):
 
 def test_map_context_cache_api_and_csrf_download(server, monkeypatch):
     control, url = server
-    result=json.loads(get(url+'/api/geoqfh/map?radius_m=1000').read())
-    assert not result['configured'] and result['radius_m']==1000
-    monkeypatch.setattr(control.map_context,'start',lambda radius: {'state':'running','radius_m':radius})
-    assert json.loads(post(control,url,'/api/geoqfh/map',{'radius_m':500}).read())['radius_m']==500
+    result = json.loads(get(url + '/api/geoqfh/map?radius_m=1000').read())
+    assert not result['configured'] and result['radius_m'] == 1000
+    monkeypatch.setattr(control.map_context, 'start', lambda radius: {'state': 'running', 'radius_m': radius})
+    assert json.loads(post(control, url, '/api/geoqfh/map', {'radius_m': 500}).read())['radius_m'] == 500
     with pytest.raises(urllib.error.HTTPError) as error:
-        post(control,url,'/api/geoqfh/map',{'radius_m':500},token='invalid')
-    assert error.value.code==403
+        post(control, url, '/api/geoqfh/map', {'radius_m': 500}, token='invalid')
+    assert error.value.code == 403
     with pytest.raises(urllib.error.HTTPError) as error:
-        get(url+'/api/geoqfh/map?radius_m=999999')
-    assert error.value.code==400
+        get(url + '/api/geoqfh/map?radius_m=999999')
+    assert error.value.code == 400

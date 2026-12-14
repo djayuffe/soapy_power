@@ -85,7 +85,7 @@ interpolation, extrapolation or automatic power-profile export.
    source powers for both configurations. The CW must fall inside the integration
    band, sufficiently far from its edges to include leakage. Subtract the
    baseline in linear power. Each level requires at least 10 dB net-tone SNR.
-7. Fill [the manifest template](examples/calibration/receiver-characterization.json)
+7. Fill [the manifest template](../examples/calibration/receiver-characterization.json)
    using actual captures and temperatures, then run:
 
    ```sh

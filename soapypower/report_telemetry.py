@@ -34,7 +34,7 @@ def generate(paths, output, max_points=1024):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     inventory, records, fragments = {}, 0, 0
-    with (output / 'telemetry-records.jsonl').open('w') as export:
+    with (output / 'telemetry-records.jsonl').open('w', encoding='utf-8') as export:
         for path in paths:
             with Path(path).open('rb') as source:
                 for index, line in enumerate(source):
@@ -116,11 +116,11 @@ def generate(paths, output, max_points=1024):
     report = dict(records=records, trailing_fragments=fragments, fields=inventory, figures=figures,
         scope='Every complete record exported. All scalar fields inventoried; varying numeric fields plotted with bounded samples. Constants and categories tabulated. Missing values remain unknown.',
         phase='PSD records cannot recover waveform phase. Only explicitly recorded phase fields are inventoried; retained IQ analysis is separate.')
-    with (output/'inventory.csv').open('w',newline='') as stream:
+    with (output/'inventory.csv').open('w',newline='', encoding='utf-8') as stream:
         writer=csv.writer(stream);writer.writerow(['field','present','numeric','missing_or_absent','minimum','maximum','mean','standard_deviation','categories','other_category_records'])
         for key,v in sorted(inventory.items()):writer.writerow([key,v['present'],v['numeric'],v['missing']+v['absent_records'],v['minimum'],v['maximum'],v['mean'],v['standard_deviation'],json.dumps(v['values']),v['other_values']])
-    (output/'inventory.json').write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
+    (output/'inventory.json').write_text(json.dumps(report, indent=2, allow_nan=False)+'\n', encoding='utf-8')
     esc=lambda x:html.escape(str(x))
     table=''.join(f'<tr><td>{esc(key)}</td><td>{v["numeric"]}</td><td>{v["absent_records"]+v["missing"]}</td><td>{esc(v["minimum"])}</td><td>{esc(v["maximum"])}</td><td>{esc(v["values"])}</td></tr>' for key,v in sorted(inventory.items()))
-    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Recorded telemetry</title><style>body{max-width:1400px;margin:24px auto;padding:16px;font:14px system-ui;color:#25394a;background:#f4f6f8}img{max-width:100%}td,th{padding:8px;border-bottom:1px solid #ccd4db;text-align:left;overflow-wrap:anywhere}table{width:100%;table-layout:fixed}</style><h1>Recorded telemetry and feature evidence</h1><p>'+esc(report['scope'])+'</p><p>'+esc(report['phase'])+'</p><p><a href="inventory.json">Complete inventory</a> · <a href="inventory.csv">Inventory CSV</a> · <a href="telemetry-records.jsonl">Every-record metadata export</a></p>'+''.join(f'<img loading="lazy" src="{name}" alt="Telemetry time series">' for name in figures)+'<table><thead><tr><th>Field</th><th>Numeric count</th><th>Missing / absent</th><th>Minimum</th><th>Maximum</th><th>Categories</th></tr></thead><tbody>'+table+'</tbody></table>')
+    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Recorded telemetry</title><style>body{max-width:1400px;margin:24px auto;padding:16px;font:14px system-ui;color:#25394a;background:#f4f6f8}img{max-width:100%}td,th{padding:8px;border-bottom:1px solid #ccd4db;text-align:left;overflow-wrap:anywhere}table{width:100%;table-layout:fixed}</style><h1>Recorded telemetry and feature evidence</h1><p>'+esc(report['scope'])+'</p><p>'+esc(report['phase'])+'</p><p><a href="inventory.json">Complete inventory</a> · <a href="inventory.csv">Inventory CSV</a> · <a href="telemetry-records.jsonl">Every-record metadata export</a></p>'+''.join(f'<img loading="lazy" src="{name}" alt="Telemetry time series">' for name in figures)+'<table><thead><tr><th>Field</th><th>Numeric count</th><th>Missing / absent</th><th>Minimum</th><th>Maximum</th><th>Categories</th></tr></thead><tbody>'+table+'</tbody></table>', encoding='utf-8')
     return report

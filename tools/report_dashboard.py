@@ -10,7 +10,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 U=os.environ.get('SPR_SESSIONS','sessions').rstrip('/')+'/'
-c=json.load(open(U+'fullrange-combined/compare.json')); s=json.load(open(U+'dash_suite.json')); b=json.load(open(os.environ.get('SPR_BENCH_JSON','/tmp/bench_full.json')))
+c=json.load(open(U+'fullrange-combined/compare.json', encoding='utf-8')); s=json.load(open(U+'dash_suite.json', encoding='utf-8')); b=json.load(open(os.environ.get('SPR_BENCH_JSON','/tmp/bench_full.json'), encoding='utf-8'))
 on,off=c['variants']['features-on'],c['variants']['features-off']
 BL,OR,GR,RD,GY='#0072B2','#E69F00','#009E73','#D55E00','#6b7280'
 plt.rcParams.update({'font.size':9,'axes.spines.top':False,'axes.spines.right':False,'axes.grid':True,'grid.alpha':.25,'axes.titlesize':10.5,'axes.titleweight':'bold','axes.titlelocation':'left'})
@@ -68,5 +68,5 @@ ax.set_xticks(xs); ax.set_xticklabels([n.split(' ')[0] for n in names]); ax.set_
 tot=b['classification']['total']; ax.text(.02,.55,f"new: {tot['new']['tp']} found, {tot['new']['fp']} false, {tot['new']['missed']} missed",transform=ax.transAxes,fontsize=8)
 ax=fig.add_subplot(gs[4,4:]); ax.errorbar([0.0243],[1],xerr=[0.031],fmt='o',color=OR,capsize=4,label='OLS +0.024 ± 0.031'); ax.errorbar([-0.0184],[0],xerr=[0.0565],fmt='o',color=BL,capsize=4,label='Kalman −0.018 ± 0.057')
 ax.axvline(0,color=GY,lw=1); ax.set_yticks([]); ax.set_ylim(-.7,1.7); ax.set_xlabel('floor vs temperature, dB/°C'); ax.set_title('Real session: slope unresolved'); ax.legend(frameon=False,loc='upper left',fontsize=8)
-fig.text(.06,.012,'Sources: fullrange-combined/compare.json, suite sessions okt-20261117-214125/214317, tools/benchmark_floor_spur.py, EXPERIMENTS.md. Antenna input: on/off cell differences include changing RF environment.',fontsize=8,color=GY)
+fig.text(.06,.012,'Sources: fullrange-combined/compare.json, suite sessions okt-20261117-214125/214317, tools/benchmark_floor_spur.py, docs/EXPERIMENTS.md. Antenna input: on/off cell differences include changing RF environment.',fontsize=8,color=GY)
 fig.savefig('soapy_power_dashboard.png',bbox_inches='tight')

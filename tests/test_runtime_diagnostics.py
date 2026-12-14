@@ -111,7 +111,7 @@ def test_catalog_visit_and_depth_limits_are_explicit(tmp_path, monkeypatch):
     assert 'traversal' in catalog['truncation_reason']
     nested = tmp_path / 'superscan-20261206-130000' / 'analysis'
     (nested / 'a' / 'b').mkdir(parents=True)
-    (nested / 'index.html').write_text('report')
+    (nested / 'index.html').write_text('report', encoding='utf-8')
     (nested / 'a' / 'b' / 'figure.png').write_bytes(b'png')
     monkeypatch.setattr(gui, 'VISUAL_VISIT_LIMIT', 100)
     monkeypatch.setattr(gui, 'VISUAL_DEPTH_LIMIT', 2)
@@ -136,12 +136,12 @@ def test_report_build_metadata_integrity_and_legacy_compatibility(tmp_path):
     assert public['generation_id'] == manifest['generation_id'] and 'inputs' not in public and 'files' not in public
     path = destination / 'bundle-manifest.json'
     broken = {**manifest, 'output_files': 999}
-    path.write_text(json.dumps(broken))
+    path.write_text(json.dumps(broken), encoding='utf-8')
     with pytest.raises(ValueError, match='integrity'):
         verify(destination)
     for key in ['generation_id', 'started_utc', 'build_duration_s', 'output_files', 'output_bytes']:
         manifest.pop(key)
-    path.write_text(json.dumps(manifest))
+    path.write_text(json.dumps(manifest), encoding='utf-8')
     assert verify(destination)['status'] == 'completed'
 
 

@@ -161,14 +161,14 @@ def test_pending_requests_runner_heartbeat_and_busy(tmp_path):
         repeat_every_s=3600,
         queued_utc=now,
     )
-    (queue / 'broken.json').write_text('not a plist')
+    (queue / 'broken.json').write_text('not a plist', encoding='utf-8')
     control = gui.Control(ROOT, tmp_path, queue=lambda args: 'scan-1')
     pending = control.pending()
     assert [p['id'] for p in pending] == ['later', 'series-o2']
     assert not any(p['due'] for p in pending) and pending[1]['occurrence'] == 2
     assert pending[0]['kind'].startswith('Satellite scan')
     (tmp_path / 'runner.json').write_text(
-        json.dumps(dict(version=2, pid=os.getpid(), state='waiting', tz='Europe/Oslo'))
+        json.dumps(dict(version=2, pid=os.getpid(), state='waiting', tz='Europe/Oslo')), encoding='utf-8'
     )
     assert control.runner()['state'] == ('stopped' if os.name == 'nt' else 'waiting')  # no runner on Windows
     assert not control.busy()  # only scheduled requests: immediate scans may still start
@@ -177,9 +177,9 @@ def test_pending_requests_runner_heartbeat_and_busy(tmp_path):
 
         with locked(tmp_path / '.runner.lock'):  # the waiting runner holds its lock
             assert not control.busy()
-            (tmp_path / 'runner.json').write_text(json.dumps(dict(version=2, pid=os.getpid(), state='running')))
+            (tmp_path / 'runner.json').write_text(json.dumps(dict(version=2, pid=os.getpid(), state='running')), encoding='utf-8')
             assert control.busy()
-    (tmp_path / 'runner.json').write_text(json.dumps(dict(version=2, pid=2**22 + 12345, state='waiting')))
+    (tmp_path / 'runner.json').write_text(json.dumps(dict(version=2, pid=2**22 + 12345, state='waiting')), encoding='utf-8')
     assert control.runner()['state'] == 'stopped'  # heartbeat of a dead runner
     write_request(queue / 'now.json', queued_utc=now)
     assert control.busy()
@@ -213,14 +213,14 @@ def test_jobs_carry_kind_message_and_session(tmp_path):
                 exit=0,
                 result='SESSION={}/superscan-20261129-120000;RESULT=superscan_exit_0;REPORT=0;'.format(tmp_path),
             )
-        )
+        ), encoding='utf-8'
     )
     job = gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()[0]
     assert job['outcome'] == 'ok' and job['session'] == 'superscan-20261129-120000'
     assert job['kind'].startswith('Satellite scan · 30.0 min')
     (tmp_path / 'queue/cancelled').mkdir()
     write_request(tmp_path / 'queue/cancelled/scan-y.json', hopscan=1, superscan=0)
-    (tmp_path / 'status/scan-y.json').write_text(json.dumps(dict(id='scan-y', state='cancelled')))
+    (tmp_path / 'status/scan-y.json').write_text(json.dumps(dict(id='scan-y', state='cancelled')), encoding='utf-8')
     jobs = {j['id']: j for j in gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()}
     assert jobs['scan-y']['kind'].startswith('140–150 MHz hop scan') and jobs['scan-y']['outcome'] == 'cancelled'
 
@@ -232,7 +232,7 @@ def test_cancel_through_queue_script(tmp_path):
     control = gui.Control(ROOT, tmp_path)
     assert 'cancelled scan-1' in control.cancel('scan-1')['detail']
     assert (tmp_path / 'queue/cancelled/scan-1.json').exists()
-    assert json.loads((tmp_path / 'status/scan-1.json').read_text())['state'] == 'cancelled'
+    assert json.loads((tmp_path / 'status/scan-1.json').read_text(encoding='utf-8'))['state'] == 'cancelled'
     with pytest.raises(ValueError, match='nothing pending'):
         control.cancel('scan-2')
     listing = subprocess.run(
@@ -251,14 +251,14 @@ def test_an_older_workbench_failure_is_explained_from_its_own_log(tmp_path):
     folder.mkdir()
     (folder / 'job.log').write_text(
         'usage: soapy_power ...\n   [--receiver-profile RECEIVER_PROFILE]\n'
-        'soapy_power: error: Measurement failed: incomplete measurement: partial_deadline\n'
+        'soapy_power: error: Measurement failed: incomplete measurement: partial_deadline\n', encoding='utf-8'
     )
-    (folder / 'job.json').write_text(json.dumps(dict(state='failed', exit=2)))
+    (folder / 'job.json').write_text(json.dumps(dict(state='failed', exit=2)), encoding='utf-8')
     (tmp_path / 'status').mkdir()
     (tmp_path / 'status' / (folder.name + '.json')).write_text(
         json.dumps(
             dict(id=folder.name, state='finished', exit=2, result='SESSION={};RESULT=expert_failed;'.format(folder))
-        )
+        ), encoding='utf-8'
     )
     job = gui.Control(ROOT, tmp_path, queue=lambda args: 'x').jobs()[0]
     assert job['outcome'] == 'failed' and job['session'] == folder.name
@@ -268,7 +268,7 @@ def test_an_older_workbench_failure_is_explained_from_its_own_log(tmp_path):
     from soapypower import gui_jobs
 
     assert gui_jobs.failure_reason(folder) == 'incomplete measurement: partial_deadline'
-    (folder / 'job.log').write_text('x=1; y\nsoapy_power: error: Measurement failed: a=b; c\n')
+    (folder / 'job.log').write_text('x=1; y\nsoapy_power: error: Measurement failed: a=b; c\n', encoding='utf-8')
     assert gui_jobs.failure_reason(folder) == 'a:b, c'  # cannot break the runner's result fields
     assert gui_jobs.failure_reason(tmp_path / 'missing') is None
 
@@ -322,7 +322,7 @@ def test_running_stop_is_shown_as_report_after_acknowledgement(tmp_path):
         job = c.jobs()[0]
     assert job['outcome'] == 'reporting' and job['session'] == folder.name
     assert job['stop_acknowledged'] and 'RX stopped' in job['message'] and 'partial report' in job['message']
-    assert json.loads((statuses / (ident + '.json')).read_text())['state'] == 'running'  # no invented completion
+    assert json.loads((statuses / (ident + '.json')).read_text(encoding='utf-8'))['state'] == 'running'  # no invented completion
     (folder / 'captures.json').write_text(
         json.dumps(dict(status='running', supports_stop_request=True)), encoding='utf-8'
     )

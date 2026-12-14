@@ -1,10 +1,10 @@
 # SDR architecture, integrity and calibration audit — 2026-10-28
 
 This audit extends the work based on `1683b77` and the calibration/integrity
-review of `8395c2f` on `djayuffe/soapy_power`. See [RADIO_THEORY.md](RADIO_THEORY.md) for the full measurement
+review of `8395c2f` on `djayuffe/soapy_power`. See [RADIO_THEORY.md](../RADIO_THEORY.md) for the full measurement
 model, architecture matrix, calibration procedure and remaining physical limits.
-Maintenance procedures are in [OPERATIONS.md](OPERATIONS.md) and repeatable
-software checks in [DEVELOPMENT.md](DEVELOPMENT.md).
+Maintenance procedures are in [OPERATIONS.md](../OPERATIONS.md) and repeatable
+software checks in [DEVELOPMENT.md](../DEVELOPMENT.md).
 
 ## Scope and implemented corrections
 
@@ -88,8 +88,8 @@ external settings/profile records to identify units and provenance.
 
 Current baseline is `8395c2f`; this update incorporates the attached report
 review and the practical calibration workflow work. See
-[REMEDIATION.md](REMEDIATION.md) for per-finding implementation and remaining
-limits, and [CALIBRATION.md](CALIBRATION.md) for physical reference procedures.
+[REPORT_REMEDIATION.md](REPORT_REMEDIATION.md) for per-finding implementation and remaining
+limits, and [CALIBRATION.md](../CALIBRATION.md) for physical reference procedures.
 
 Run `python tools/validate.py`. The suite now contains **131 tests**, including
 independent 70-digit direct-DFT and 80-digit aggregation references, fault
@@ -116,7 +116,7 @@ Added normalized manual RX DC/IQ controls, readback/quantization checks,
 correction identity in context, per-retune reapplication and capability caching
 to avoid repeated AGC support probes during context readback. The measured
 power-calibration workflow remains serial/channel/gain specific. See
-[BLADERF.md](BLADERF.md) and its measured-tone manifest template.
+[BLADERF.md](../BLADERF.md) and its measured-tone manifest template.
 
 The suite contains 136 tests: Python 3.12 checks NumPy, SciPy and FFTW separately
 (the FFTW-only test skips on the other two backends). Python 3.9 checks the
@@ -162,7 +162,7 @@ bladeRF, native gain-table import or automated IQ coefficient search is claimed.
   drivers remain outside the exercised environments.
 
 Primary sources and architecture reasoning are linked in
-[RADIO_THEORY.md](RADIO_THEORY.md). The existing hardware-free mathematical
+[RADIO_THEORY.md](../RADIO_THEORY.md). The existing hardware-free mathematical
 contracts are verified; physical calibration accuracy remains empirical.
 
 ## Version 1.8.0: USRP controls and IQ noise audit
@@ -172,7 +172,7 @@ lock gating distinct from RX LO lock, USRP serial/frontend mapping identity, and
 explicit manual-correction readback tolerances. Added independent offline IQ
 noise diagnostics with linear PSD averaging, bounded frame work, overlap-aware
 amplitude statistics, DC/variation warnings and protected JSON output.
-See [ETTUS.md](ETTUS.md) and [NOISE_CALIBRATION_AUDIT.md](NOISE_CALIBRATION_AUDIT.md)
+See [ETTUS.md](../ETTUS.md) and [NOISE_CALIBRATION_AUDIT.md](../NOISE_CALIBRATION_AUDIT.md)
 for device-specific limits, equations and colored Mermaid workflow.
 The suite contains 148 tests; no physical USRP validation is claimed.
 
@@ -184,7 +184,7 @@ measured-cell receiver characterization workflow, centered/scaled SVD fits,
 conditional covariance, scalar Friis extraction, CW/contrast/residual gates and
 optional correlated-input Monte Carlo. Native stream format/full-scale and
 hardware-time capability are now included in context when exposed.
-See [RECEIVER_CHARACTERIZATION.md](RECEIVER_CHARACTERIZATION.md) for equations,
+See [RECEIVER_CHARACTERIZATION.md](../RECEIVER_CHARACTERIZATION.md) for equations,
 input schema, colored workflow, conditional uncertainty and physical limits.
 
 Validation: 161 tests across NumPy, SciPy and FFTW on Python 3.12, plus the
@@ -201,7 +201,7 @@ relative PSD shaping from a measured RF/baseband power profile, logarithmic
 Tikhonov weights with an explicit boost cap, residual-bias/provenance metadata,
 strict context/coverage checks and atomic streaming JSONL output. Reference
 workflows reject already equalized data. Absolute calibration and noise
-characterization semantics remain separate. See [EQUALIZATION.md](EQUALIZATION.md).
+characterization semantics remain separate. See [EQUALIZATION.md](../EQUALIZATION.md).
 
 Validation: 173 tests pass across NumPy, SciPy and FFTW on Python 3.12; the
 Python 3.9 NumPy fallback passes with unavailable-backend checks skipped.
@@ -215,7 +215,7 @@ usable-band policy and classified masks; constrained, independently weighted
 baseband smoothing with protected endpoints/knots and breakpoints; and frozen
 profile validation against independent source-on/off tone captures. Smoothed
 profiles require passing holdouts before atomic publication and do not inherit
-a false complete uncertainty claim. See [FLATTENING.md](FLATTENING.md).
+a false complete uncertainty claim. See [FLATTENING.md](../FLATTENING.md).
 
 Validation: 188 tests pass across NumPy, SciPy and FFTW on Python 3.12, plus
 the Python 3.9 NumPy fallback (unavailable-backend checks skip). Wheel/sdist
@@ -230,7 +230,7 @@ gates; a distinct relative profile accepted only for relative equalization;
 fixed gain-state comparison; isolated-tone frequency/drift checks; and selected
 quiet/active interval diagnostics. No GSM/TETRA/DAB/LTE decoder, absolute public
 signal level, receiver NF, coherent phase reference or automatic hardware PPM
-correction is inferred. See [PASSIVE_REFERENCES.md](PASSIVE_REFERENCES.md).
+correction is inferred. See [PASSIVE_REFERENCES.md](../PASSIVE_REFERENCES.md).
 
 Validation: 202 tests pass across NumPy, SciPy and FFTW on Python 3.12, plus
 the Python 3.9 NumPy fallback (unavailable-backend checks skip). Package builds,
@@ -292,7 +292,7 @@ mutation, never replaces an existing session, checks hook acknowledgments/timeou
 attempts safe hook cleanup after failure, and publishes a profile only after
 measurement acceptance and receiver cleanup. Converter LO and IQ orientation use
 one RF-to-hardware mapping, covered in all four sign/conjugation combinations.
-See [AUTO_CALIBRATION.md](AUTO_CALIBRATION.md) for configuration, limits,
+See [AUTO_CALIBRATION.md](../AUTO_CALIBRATION.md) for configuration, limits,
 physical prerequisites and the source-control protocol.
 
 Validation: 253 tests pass on Python 3.12.10 with NumPy 2.5.4, SciPy 1.18.1 and

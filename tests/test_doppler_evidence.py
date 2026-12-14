@@ -172,8 +172,8 @@ def test_native_post_pipeline_publishes_evidence_geometry_and_control_exports(tm
     assert 'confidence' not in item and item['evidence_tier'] == 'limited sampling'
     json.dumps(de.json_ready(dp.public(res)), allow_nan=False)
     dp.write_csvs(A, res, tmp_path, 'fixture')
-    with (tmp_path / 'fixture_doppler_candidates.csv').open() as stream:
+    with (tmp_path / 'fixture_doppler_candidates.csv').open(encoding='utf-8') as stream:
         row = next(csv.DictReader(stream))
         assert row['historical_confidence_label'] == 'strong' and 'confidence' not in row
-    with (tmp_path / 'fixture_doppler_controls.csv').open() as stream:
+    with (tmp_path / 'fixture_doppler_controls.csv').open(encoding='utf-8') as stream:
         assert len(list(csv.DictReader(stream))) == 4

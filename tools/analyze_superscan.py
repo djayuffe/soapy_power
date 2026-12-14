@@ -81,7 +81,7 @@ def fit_heading(fig, x, y, text, **kwargs):
 # ---------------------------------------------------------------------------------------------- loading
 def load(path):
     order, recs, io = [], [], []; meta0 = None; capture_signature = None; statuses = set(); conts = set(); last_h = None; sw = 0; sample_spans = []
-    with open(path) as fh:
+    with open(path, encoding='utf-8') as fh:
         for line in fh:
             if not line.strip():
                 continue
@@ -910,7 +910,7 @@ def _generate(output_override=None):
     src, out = Path(a[0]), Path(output_override or a[1]); out.mkdir(parents=True, exist_ok=True)
     if bpath is None and (src.parent / 'bands.json').exists():
         bpath = str(src.parent / 'bands.json')
-    cfg = json.loads(Path(bpath).read_text()) if bpath else {}
+    cfg = json.loads(Path(bpath).read_text(encoding='utf-8')) if bpath else {}
     A = analyse(src, cfg); A['cfg'] = cfg
     frozen = src.parent/'reference'
     if frozen.exists():
@@ -948,7 +948,7 @@ def _generate(output_override=None):
         deep = dict(available=False, reason=f'sub-noise search failed: {type(error).__name__}: {error}', bands=[], stack=[])
     gcp = src.parent / 'gaincal.json'
     if gcp.exists():
-        A['gaincal'] = json.loads(gcp.read_text()); A['gaincal_png'] = str(src.parent / 'gaincal.png')
+        A['gaincal'] = json.loads(gcp.read_text(encoding='utf-8')); A['gaincal_png'] = str(src.parent / 'gaincal.png')
     allt = [t for Bd in A['bands'] for t in Bd['tracks']]
     A['summary'] = s = dict(tag=tag, file=src.name, start=A['start'], **{k: v for k, v in A['info'].items()}, timing=A['timing'],
                             doppler_tracks=sum(t['kind'] == 'doppler' for t in allt), drift_tracks=sum(t['kind'] in ('drift', 'common-mode drift') for t in allt),
@@ -1001,8 +1001,8 @@ def _generate(output_override=None):
     views = [viewer(A, Bd, out, tag) for Bd in A['bands']]
     from soapypower.observatory import analysis_source
     analysis_source(A, src, out)
-    (out / f'{tag}_summary.json').write_text(json.dumps(de.json_ready(s), indent=1, allow_nan=False))
-    with open(out / f'{tag}_tracks.csv', 'w', newline='') as fh:
+    (out / f'{tag}_summary.json').write_text(json.dumps(de.json_ready(s), indent=1, allow_nan=False), encoding='utf-8')
+    with open(out / f'{tag}_tracks.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['band', 'kind', 'model', 'f_median_mhz', 't_start_s', 't_end_s', 'points', 'shift_hz', 'rate_peak_hz_s', 'rms_hz', 'tca_s', 'f0_mhz', 'mean_level_db',
                                         'observed_format', 'observed_bw_hz', 'id_name', 'id_norad', 'id_mode', 'id_baud', 'id_offset_hz', 'id_rms_hz', 'historical_id_confidence_label', 'format_check'])
         for t in sorted(allt, key=lambda t: (t['kind'] != 'doppler', t['f_median_hz'])):
@@ -1011,24 +1011,24 @@ def _generate(output_override=None):
                         f"{t['rate_peak_hz_s']:.2f}", f"{t['rms_hz']:.0f}", '' if t['tca_s'] is None else f"{t['tca_s']:.1f}", f"{t['f0_hz'] / 1e6:.6f}", f"{t['mean_level_db']:.2f}",
                         t['format']['cls'], f"{t['format']['bw_hz']:.0f}", i.get('name', ''), i.get('norad', ''), i.get('mode', ''), i.get('baud', ''),
                         f"{i['offset_hz']:.0f}" if i else '', f"{i['rms_hz']:.0f}" if i.get('rms_hz') is not None else '', i.get('confidence', ''), i.get('format_check', '')])
-    with open(out / f'{tag}_plan.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_plan.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); keys = ['name', 'lo_hz', 'hi_hz', 'width_hz', 'planned_hops', 'recorded_hops', 'stitched_hops', 'two_view_pct', 'single_view_pct', 'uncovered_pct',
                                     'data_pct', 'visits', 'revisit_s', 'longest_gap_s', 'occupancy_pct', 'busy_bins_pct', 'threshold_db']
         w.writerow(keys)
         for r in s['plan']['bands']:
             w.writerow(['' if r[k] is None else (f'{r[k]:.4f}' if isinstance(r[k], float) else r[k]) for k in keys])
-    with open(out / f'{tag}_passes.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_passes.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['norad', 'name', 'sat_status', 'max_el_deg', 't_max_el_s', 't_rise_s', 't_set_s', 'heard', 'downlinks'])
         for p in A['id'].get('passes', []):
             w.writerow([p['norad'], p['name'], p['sat_status'], f"{p['max_el']:.1f}", f"{p['t_max_el_s']:.0f}", f"{p['t_rise_s']:.0f}", f"{p['t_set_s']:.0f}", p['heard'],
                         '; '.join(f"{x['f_mhz']:.4f} {x['mode']} {int(x['baud'] or 0)}{'' if x['alive'] else ' (dead)'}" for x in p['transmitters'])])
-    with open(out / f'{tag}_lines.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_lines.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['band', 'f_mhz', 'excess_db', 'width_khz', 'sweeps_pct', 'origin', 'views'])
         for Bd in A['bands']:
             for c in Bd['lines']:
                 w.writerow([Bd['band']['name'], f"{c['f_mhz']:.5f}", f"{c['excess_db']:.2f}", f"{c['width_khz']:.2f}", f"{c['sweeps_pct']:.0f}", c.get('origin', ''),
                             '; '.join(f"LO {v['lo_mhz']:.2f} {v['offset_khz']:+.0f} kHz {v['excess_db']:+.2f} dB" for v in c.get('views', []))])
-    with open(out / f'{tag}_events.csv', 'w', newline='') as fh:
+    with open(out / f'{tag}_events.csv', 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['band', 'f_mhz', 't_start_s', 't_end_s', 'sweeps', 'peak_db', 'width_khz', 'on_doppler_track'])
         for Bd in A['bands']:
             for e in Bd['events']:

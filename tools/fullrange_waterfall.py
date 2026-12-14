@@ -9,7 +9,7 @@ def run(path, usable=0.35, dc_hz=0.5e6, return_origin=False):
     rows=[]; prev=None; pas=-1; t0=None; last_stop=None
     from datetime import datetime
     recorded_unit=None
-    with open(path) as f:
+    with open(path, encoding='utf-8') as f:
         for line in f:
             if not line.strip() or not line.endswith('\n'):continue
             r=json.loads(line)

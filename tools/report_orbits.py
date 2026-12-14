@@ -17,7 +17,7 @@ def generate(session, waterfall, output, reference=None):
                 reference='session frozen reference' if own.exists() else 'explicit archived reference' if chosen else None,
                 variants={},max_tracks=64,max_transmitters_per_track=4)
     if chosen is not None and (chosen/'unavailable.json').is_file() and not (chosen/'bundle-manifest.json').is_file():
-        marker=json.loads((chosen/'unavailable.json').read_text())
+        marker=json.loads((chosen/'unavailable.json').read_text(encoding='utf-8'))
         if marker.get('status')!='unavailable':raise ValueError('Invalid reference availability marker')
         chosen=None;result['reason']='The recording explicitly marked its orbital reference unavailable; no substitute was used.'
     if chosen is None:
@@ -32,7 +32,7 @@ def generate(session, waterfall, output, reference=None):
         profile=from_qth(qth)
         sidecar=Path(session)/'antenna-reference.json'
         if sidecar.is_file():
-            frozen=json.loads(sidecar.read_text())
+            frozen=json.loads(sidecar.read_text(encoding='utf-8'))
             profile=frozen.get('profile') if frozen.get('active') is True else None
             if profile and digest(profile)!=frozen.get('sha256'):
                 raise ValueError('Frozen antenna profile digest mismatch')
@@ -72,7 +72,7 @@ def generate(session, waterfall, output, reference=None):
                 scope='All qualified tracks exported; figures label at most eight tracks')
         result['status']='ready' if any(v['status']=='ready' for v in result['variants'].values()) else 'unavailable'
         if result['status']!='ready':result['reason']='No qualified recording-time anchors in the waterfall cache'
-    (output/'orbital-context.json').write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')
+    (output/'orbital-context.json').write_text(json.dumps(result,indent=2,allow_nan=False)+'\n', encoding='utf-8')
     with (output/'orbital-az-el.csv').open('w',newline='',encoding='utf-8') as stream:
         writer=csv.writer(stream);writer.writerow(['variant','norad','name','elapsed_s','az_deg','el_deg','range_rate_m_s','mask_deg','above_mask'])
         for variant,data in result['variants'].items():

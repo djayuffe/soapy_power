@@ -54,7 +54,7 @@ def load_compare(sess):
     path = sess / 'compare.json'
     if not path.exists():
         raise SystemExit(f'missing {path}; run fullrange_compare.py first')
-    c = json.loads(path.read_text())
+    c = json.loads(path.read_text(encoding='utf-8'))
     variants = c.get('variants', {})
     if 'features-on' not in variants or 'features-off' not in variants:
         raise SystemExit('compare.json lacks features-on/features-off')
@@ -70,7 +70,7 @@ def load_waterfall(sess):
     path = sess / 'waterfall.json'
     if not path.exists():
         raise SystemExit(f'missing {path}; run fullrange_waterfall.py first')
-    w = json.loads(path.read_text())
+    w = json.loads(path.read_text(encoding='utf-8'))
     f = w['start_mhz'] + w['cell_mhz'] * (np.arange(len(w['features-on']['grid'][0])) + .5)
     out = {}
     for key in ('features-on', 'features-off'):
@@ -89,7 +89,7 @@ def read_telemetry(path, seconds):
     t0 = None
     prev = None
     p = -1
-    with open(path) as fh:
+    with open(path, encoding='utf-8') as fh:
         for line in fh:
             r = json.loads(line)
             meta = r.get('metadata') or {}
@@ -141,7 +141,7 @@ def session_meta(sess, compare, on):
     device = antenna = gain = None
     argv = sess / 'features-on.argv0'
     if argv.exists():
-        parts = argv.read_text().split('\x00')
+        parts = argv.read_text(encoding='utf-8').split('\x00')
 
         def after(flag):
             return parts[parts.index(flag) + 1] if flag in parts else None

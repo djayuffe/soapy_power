@@ -64,7 +64,7 @@ class Stage:
             doppler_post=dict(candidates=list(cands)),
             locator=locator or dict(signals=[], blind=dict(entries=[])),
         )
-        with open(d / 'superscan_doppler_trace.csv', 'w', newline='') as fh:
+        with open(d / 'superscan_doppler_trace.csv', 'w', newline='', encoding='utf-8') as fh:
             w = csv.writer(fh)
             w.writerow(
                 [
@@ -111,7 +111,7 @@ class Stage:
                         r['level'],
                     ]
                 )
-        with open(d / 'superscan_pass_azel.csv', 'w', newline='') as fh:
+        with open(d / 'superscan_pass_azel.csv', 'w', newline='', encoding='utf-8') as fh:
             w = csv.writer(fh)
             w.writerow(
                 [
@@ -357,7 +357,7 @@ class SynthesisTests(unittest.TestCase):
         def bad(x):
             raise ValueError(x)
 
-        J = json.loads((out / 'synthesis.json').read_text(), parse_constant=bad)
+        J = json.loads((out / 'synthesis.json').read_text(encoding='utf-8'), parse_constant=bad)
         self.assertEqual(J['totals']['satellites_heard'], 4)
         self.assertEqual(len(J['sky']['n']), 12)
         html = (out / 'atlas.html').read_text(encoding='utf-8')

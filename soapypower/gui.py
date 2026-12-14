@@ -269,7 +269,9 @@ def scan_plan(payload):
     workflow = payload.get('workflow', 'satellite')
     if payload.get('device', 'b200') != 'b200' or workflow not in LONG_WORKFLOWS:
         return None
-    defaults = bandplan.FOCUSED_DEFAULTS if workflow == 'satellite' and payload.get('plan') in bandplan.FOCUSED_TARGETS else {}
+    defaults = (
+        bandplan.FOCUSED_DEFAULTS if workflow == 'satellite' and payload.get('plan') in bandplan.FOCUSED_TARGETS else {}
+    )
     rate = number(payload.get('rate_msps', defaults.get('rate_msps', 2)), 2, 8, 'Sample rate', True)
     if rate not in bandplan.RATES:
         raise ValueError('Sample rate must be 2, 4 or 8 MS/s')
@@ -283,7 +285,12 @@ def scan_plan(payload):
         bands = payload.get('bands') if name == 'custom' else None
         if name != 'custom' and payload.get('bands') not in (None, ''):
             raise ValueError('Custom bands need the custom band plan')
-        p = bandplan.build(name, rate, number(payload.get('dither_khz', defaults.get('dither_khz', 300)), 0, 9999, 'LO dither', True), bands)
+        p = bandplan.build(
+            name,
+            rate,
+            number(payload.get('dither_khz', defaults.get('dither_khz', 300)), 0, 9999, 'LO dither', True),
+            bands,
+        )
     return p, float(dwell)
 
 
@@ -307,6 +314,7 @@ def acquisition_arguments(payload):
     if 'range_mhz' in payload and workflow != 'hopscan':
         raise ValueError('A frequency range applies to the hop scan')
     from soapypower import bandplan
+
     focused = workflow == 'satellite' and payload.get('plan') in bandplan.FOCUSED_TARGETS
     gain = payload.get('gain', bandplan.FOCUSED_DEFAULTS['gain'] if focused else 60)
     if gain != 'auto':
@@ -636,6 +644,7 @@ class Control:
 
         self.terrain = TerrainService(self.repo, self.sessions)
         from soapypower.map_context import MapContext
+
         self.map_context = MapContext(self.sessions)
 
     def satellite_view(self, query):
@@ -1416,7 +1425,9 @@ class Control:
         )
         basis = dict(measured or model)
         basis.pop('sessions', None)
-        out = bandplan.summary(p, seconds, dwell, args[args.index('--superscan-gain') + 1] if not hop else data.get('gain', 60), **basis)
+        out = bandplan.summary(
+            p, seconds, dwell, args[args.index('--superscan-gain') + 1] if not hop else data.get('gain', 60), **basis
+        )
         out.update(supported=True, workflow=data.get('workflow', 'satellite'), seconds=seconds, dwell_s=dwell)
         out['calibration'] = dict(
             source='measured' if measured else 'model',
@@ -1628,7 +1639,7 @@ class Control:
                     raise ValueError('Supervisor does not support abort')
                 path = folder / 'stop-request.json'
                 try:
-                    with path.open('x') as f:
+                    with path.open('x', encoding='utf-8') as f:
                         json.dump(
                             {
                                 'version': 1,
@@ -1662,7 +1673,7 @@ class Control:
             )
             path = folder / 'control-request.json'
             temp = path.with_name('.control-' + value['id'] + '.tmp')
-            with temp.open('x') as f:
+            with temp.open('x', encoding='utf-8') as f:
                 json.dump(value, f)
                 f.flush()
                 os.fsync(f.fileno())
@@ -1693,12 +1704,19 @@ class Control:
 
     def observatory_link(self, folder):
         """Only published, session-contained 3D reports may be opened."""
-        for name in ('analysis/observatory/index.html', 'report/observatory/index.html',
-                     'analysis/uber-3d/index.html', 'report/uber-3d/index.html'):
+        for name in (
+            'analysis/observatory/index.html',
+            'report/observatory/index.html',
+            'analysis/uber-3d/index.html',
+            'report/uber-3d/index.html',
+        ):
             path = folder / name
             try:
-                if (path.is_file() and (folder / name.split('/')[0]).resolve().is_relative_to(folder.resolve())
-                        and path.resolve().is_relative_to((folder / name.split('/')[0]).resolve())):
+                if (
+                    path.is_file()
+                    and (folder / name.split('/')[0]).resolve().is_relative_to(folder.resolve())
+                    and path.resolve().is_relative_to((folder / name.split('/')[0]).resolve())
+                ):
                     return '/files/' + quote(folder.name) + '/' + name
             except (OSError, RuntimeError):
                 continue
@@ -1778,7 +1796,7 @@ class Control:
                         prefix = '/artifacts/' if folder.name.startswith('expert-') else '/files/'
                         result.append(
                             dict(
-                                name=str(relative),
+                                name=relative.as_posix(),
                                 size_bytes=target.stat().st_size,
                                 modified_ns=target.stat().st_mtime_ns,
                                 url=prefix + quote(folder.name) + '/' + quote(relative.as_posix(), safe='/'),
@@ -1793,7 +1811,15 @@ class Control:
         primary = {'index.html', 'atlas.html', 'full-analysis.pdf', 'report.pdf', 'synthesis.pdf'}
         result = sorted(
             {row['url']: row for row in result}.values(),
-            key=lambda x: (0 if x['name'].endswith(('/observatory/index.html', '/uber-3d/index.html')) else 1 if Path(x['name']).name in primary else 2, x['name'].count('/'), x['name']),
+            key=lambda x: (
+                0
+                if x['name'].endswith(('/observatory/index.html', '/uber-3d/index.html'))
+                else 1
+                if Path(x['name']).name in primary
+                else 2,
+                x['name'].count('/'),
+                x['name'],
+            ),
         )
         with self.lock:
             self.visual_cache[key] = (signature, stamp, result, truncated[0])
@@ -1847,7 +1873,7 @@ class Control:
             if len(found) > 5000
             else None,
             report_url=self.report_link(folder),
-                observatory_url=self.observatory_link(folder),
+            observatory_url=self.observatory_link(folder),
         )
 
     def detail(self, name):
@@ -2309,7 +2335,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, result)
             elif url.path == '/api/satellites/traceback-job':
                 from soapypower.traceback_jobs import status
-                self.send(200, status(control.sessions, parse_qs(url.query).get('id',[''])[0]))
+
+                self.send(200, status(control.sessions, parse_qs(url.query).get('id', [''])[0]))
             elif url.path == '/api/satellites/traceback':
                 from soapypower.satellite_traceback import Archive
                 from soapypower.satellites import sources
@@ -2498,7 +2525,16 @@ class Handler(BaseHTTPRequestHandler):
         locked = False
         try:
             n = int(self.headers.get('Content-Length', '0'))
-            if not 0 < n <= (4*1024*1024 if self.path in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job') else 16384) or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+            if (
+                not 0
+                < n
+                <= (
+                    4 * 1024 * 1024
+                    if self.path in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job')
+                    else 16384
+                )
+                or self.headers.get('Content-Type', '').split(';')[0] != 'application/json'
+            ):
                 raise ValueError('Expected a small JSON request')
             if self.headers.get('Transfer-Encoding'):
                 raise ValueError('Transfer encoding is unsupported')
@@ -2532,11 +2568,14 @@ class Handler(BaseHTTPRequestHandler):
                 result = c.store.action(data)
             elif self.path == '/api/satellites/traceback-job':
                 from soapypower.traceback_jobs import submit
-                result=submit(c.repo,c.sessions,c.satellites.python(),data)
+
+                result = submit(c.repo, c.sessions, c.satellites.python(), data)
             elif self.path == '/api/satellites/traceback-cancel':
                 from soapypower.traceback_jobs import cancel
-                if set(data)!={'id'}:raise ValueError('Expected traceback job ID only')
-                result=cancel(c.sessions,data['id'])
+
+                if set(data) != {'id'}:
+                    raise ValueError('Expected traceback job ID only')
+                result = cancel(c.sessions, data['id'])
             elif self.path == '/api/antenna':
                 from soapypower import antenna
 
@@ -2554,9 +2593,16 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == '/api/antenna/compile':
                 # Bounded CPU child with no receiver lease or device access.
                 from soapypower import antenna
-                answer = subprocess.run([c.satellites.python(), '-m', 'soapypower.qfh', '-'],
-                    input=json.dumps(data), text=True, capture_output=True, timeout=12,
-                    cwd=c.repo, env=dict(os.environ, PYTHONPATH=str(c.repo)))
+
+                answer = subprocess.run(
+                    [c.satellites.python(), '-m', 'soapypower.qfh', '-'],
+                    input=json.dumps(data),
+                    text=True,
+                    capture_output=True,
+                    timeout=12,
+                    cwd=c.repo,
+                    env=dict(os.environ, PYTHONPATH=str(c.repo)),
+                )
                 if answer.returncode:
                     raise ValueError(answer.stderr[-1500:] or 'QFH field generation failed')
                 profile = antenna.validate(json.loads(answer.stdout))

@@ -68,13 +68,13 @@ class OverlapCaptureTests(unittest.TestCase):
         manifest=dict(version=1,reference='SYNTHETIC stable unknown-level RF references',stationarity_confirmed=True,
                       context_unchanged_confirmed=True,narrowband_response_confirmed=True,max_band_fraction=0.2,
                       reference_baseband_hz=128,cells=cells)
-        path=self.root/'overlap.json';path.write_text(json.dumps(manifest))
+        path=self.root/'overlap.json';path.write_text(json.dumps(manifest), encoding='utf-8')
         return manifest,path
     def test_capture_to_relative_profile_and_equalization_without_absolute_claim(self):
         manifest,path=self.evidence();cal=build_overlap(path)
         np.testing.assert_allclose(cal.profile['response_db'],[-3,0,-2],atol=1e-10)
         with self.assertRaises(ValueError):PowerCalibration(cal.profile)
-        profile=self.root/'relative.json';profile.write_text(json.dumps(cal.profile))
+        profile=self.root/'relative.json';profile.write_text(json.dumps(cal.profile), encoding='utf-8')
         loaded=load_response_profile(profile);self.assertEqual(loaded.profile_id,cal.profile_id)
         with self.assertRaises(ValueError):loaded.offsets_db([99999],[128])
         source=self.root/'display.jsonl';self.capture(source.name,15000,128,density=1e-6)
@@ -87,34 +87,34 @@ class OverlapCaptureTests(unittest.TestCase):
         with mock.patch('sys.stdout',new=io.StringIO()):self.assertEqual(main(['validate',str(profile)]),0)
     def test_repeat_instability_and_validation_failure_rejected(self):
         manifest,path=self.evidence()
-        name=manifest['cells'][0]['capture'];record=json.loads((self.root/name).read_text());record['power']=[p*2 for p in record['power']]
-        (self.root/name).write_text(json.dumps(record)+'\n')
+        name=manifest['cells'][0]['capture'];record=json.loads((self.root/name).read_text(encoding='utf-8'));record['power']=[p*2 for p in record['power']]
+        (self.root/name).write_text(json.dumps(record)+'\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'stable'):build_overlap(path)
         manifest,path=self.evidence()
         for cell in manifest['cells']:
             if cell['split']=='validation' and cell['baseband_hz']==256:
-                name=cell['capture'];record=json.loads((self.root/name).read_text());record['power']=[p*1.5 for p in record['power']]
-                (self.root/name).write_text(json.dumps(record)+'\n')
+                name=cell['capture'];record=json.loads((self.root/name).read_text(encoding='utf-8'));record['power']=[p*1.5 for p in record['power']]
+                (self.root/name).write_text(json.dumps(record)+'\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'validation'):build_overlap(path)
     def test_context_and_reused_capture_fail_closed(self):
         manifest,path=self.evidence();a,b=manifest['cells'][:2]
-        b['capture']=a['capture'];path.write_text(json.dumps(manifest))
+        b['capture']=a['capture'];path.write_text(json.dumps(manifest), encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'reuse'):build_overlap(path)
         manifest,path=self.evidence();name=manifest['cells'][0]['capture']
-        record=json.loads((self.root/name).read_text());record['metadata']['context']['agc']=True
-        (self.root/name).write_text(json.dumps(record)+'\n')
+        record=json.loads((self.root/name).read_text(encoding='utf-8'));record['metadata']['context']['agc']=True
+        (self.root/name).write_text(json.dumps(record)+'\n', encoding='utf-8')
         with self.assertRaises(ValueError):build_overlap(path)
     def test_unknown_gain_readback_is_not_proof_of_fixed_configuration(self):
         manifest,path=self.evidence()
         for cell in manifest['cells']:
-            name=cell['capture'];record=json.loads((self.root/name).read_text())
+            name=cell['capture'];record=json.loads((self.root/name).read_text(encoding='utf-8'))
             record['metadata']['context']['gains']=None
-            (self.root/name).write_text(json.dumps(record)+'\n')
+            (self.root/name).write_text(json.dumps(record)+'\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'known gains'):build_overlap(path)
 
     def test_wide_channel_is_not_mislabeled_as_pointwise_if_response(self):
         manifest,path=self.evidence();manifest['max_band_fraction']=0.01
-        path.write_text(json.dumps(manifest))
+        path.write_text(json.dumps(manifest), encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'too broad'):build_overlap(path)
 
     def test_cli_does_not_overwrite_evidence(self):
@@ -153,11 +153,11 @@ class PassiveIQTests(unittest.TestCase):
         path=self.root/'intervals.npy';np.save(path,np.r_[np.ones(100,dtype=complex),np.full(200,2+0j)])
         manifest=dict(version=1,reference='operator-provided synthetic quiet/active windows',intervals=[
             dict(start_sample=0,stop_sample=100,label='quiet'),dict(start_sample=100,stop_sample=300,label='active')])
-        mp=self.root/'windows.json';mp.write_text(json.dumps(manifest))
+        mp=self.root/'windows.json';mp.write_text(json.dumps(manifest), encoding='utf-8')
         report=interval_audit(path,mp)
         self.assertAlmostEqual(report['active_over_quiet_db'],10*math.log10(4))
         self.assertFalse(report['noise_figure_identifiable'])
-        manifest['intervals'][1]['start_sample']=99;mp.write_text(json.dumps(manifest))
+        manifest['intervals'][1]['start_sample']=99;mp.write_text(json.dumps(manifest), encoding='utf-8')
         with self.assertRaises(ValueError):interval_audit(path,mp)
 
 
@@ -170,22 +170,22 @@ class GainStateTests(unittest.TestCase):
             ref='ref'+str(repeat)+'.jsonl';obs='obs'+str(repeat)+'.jsonl'
             self.capture(ref,density=1e-9,tone=10**(delta/10))
             record=self.capture(obs,density=1e-8,tone=10*10**(delta/10))
-            record['metadata']['context']['gains']={'overall':30.7};(self.root/obs).write_text(json.dumps(record)+'\n')
+            record['metadata']['context']['gains']={'overall':30.7};(self.root/obs).write_text(json.dumps(record)+'\n', encoding='utf-8')
             cells.append(dict(rf_hz=10000,baseband_hz=128,start_hz=9992,stop_hz=10008,
                 background_start_hz=9920,background_stop_hz=9952,reference=ref,observed=obs,repeat_id=str(repeat)))
         manifest=dict(version=1,reference='SYNTHETIC A/B gain state repeat',stationarity_confirmed=True,
                       nominal_gain_step_db=10,cells=cells)
-        path=self.root/'gain.json';path.write_text(json.dumps(manifest));return manifest,path
+        path=self.root/'gain.json';path.write_text(json.dumps(manifest), encoding='utf-8');return manifest,path
     def test_measured_gain_step_and_failed_nominal_check(self):
         manifest,path=self.evidence();report=compare_gain_states(path)
         self.assertTrue(report['passed']);self.assertAlmostEqual(report['points'][0]['mean_gain_delta_db'],10)
         self.assertFalse(report['isolated_lna_noise_figure_identifiable'])
-        manifest['nominal_gain_step_db']=20;path.write_text(json.dumps(manifest))
+        manifest['nominal_gain_step_db']=20;path.write_text(json.dumps(manifest), encoding='utf-8')
         output=self.root/'failed.json'
         self.assertEqual(main(['gain-compare',str(path),'-O',str(output),'--require-checks']),1)
-        self.assertFalse(json.loads(output.read_text())['passed'])
+        self.assertFalse(json.loads(output.read_text(encoding='utf-8'))['passed'])
     def test_only_gain_register_changes_are_allowed(self):
         manifest,path=self.evidence();name=manifest['cells'][0]['observed']
-        record=json.loads((self.root/name).read_text());record['metadata']['context']['antenna']='OTHER'
-        (self.root/name).write_text(json.dumps(record)+'\n')
+        record=json.loads((self.root/name).read_text(encoding='utf-8'));record['metadata']['context']['antenna']='OTHER'
+        (self.root/name).write_text(json.dumps(record)+'\n', encoding='utf-8')
         with self.assertRaises(ValueError):compare_gain_states(path)

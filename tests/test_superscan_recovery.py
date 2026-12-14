@@ -54,7 +54,7 @@ def executor(outcomes):
     calls=[]
     def execute(args,log,raw,stall):
         gain=float(args[args.index('-g')+1]);code,text,t,n=outcomes[len(calls)];calls.append(gain)
-        write(raw,[record(t+i*.7,gain) for i in range(n)]);log.write_text(text)
+        write(raw,[record(t+i*.7,gain) for i in range(n)]);log.write_text(text, encoding='utf-8')
         return code,False
     return execute,calls
 
@@ -62,7 +62,7 @@ def executor(outcomes):
 def test_transport_abort_reopens_without_counting_downtime(tmp_path):
     execute,calls=executor([(-6,'uhd::usb_error USBError -4 LIBUSB_ERROR_NO_DEVICE',0,1),(0,'',1000,2)])
     assert run.supervise(tmp_path,['fake'],1.5,60,execute=execute,sleep=lambda _:None)==0
-    m=json.loads((tmp_path/'captures.json').read_text())
+    m=json.loads((tmp_path/'captures.json').read_text(encoding='utf-8'))
     assert len(m['captures'])==2 and m['credited_seconds']==pytest.approx(1.7)
     assert calls==[60,60] and m['attempts'][0]['failure_class']=='transport'
 
@@ -70,7 +70,7 @@ def test_transport_abort_reopens_without_counting_downtime(tmp_path):
 def test_unrelated_native_abort_is_not_retried_or_reported_success(tmp_path):
     execute,calls=executor([(-6,'unrelated native memory assertion',0,2)])
     assert run.supervise(tmp_path,['fake'],.5,60,execute=execute,sleep=lambda _:None)!=0
-    assert len(calls)==1 and json.loads((tmp_path/'captures.json').read_text())['status']=='incomplete'
+    assert len(calls)==1 and json.loads((tmp_path/'captures.json').read_text(encoding='utf-8'))['status']=='incomplete'
 
 
 def test_repeated_device_absence_is_bounded(tmp_path):
@@ -85,19 +85,19 @@ def test_headroom_backoff_preserves_raw_and_gain_partitions(tmp_path):
         gain=float(args[args.index('-g')+1]);calls.append(gain);write(raw,[record(len(calls)*100,gain)])
         if len(calls)==1:
             p=Path(args[args.index('--rejection-evidence')+1]);p.mkdir();(p/'iq.npz').write_bytes(b'raw evidence')
-            (p/'meta.json').write_text(json.dumps(dict(reason='headroom_rejected')))
-            (p/'index.json').write_text(json.dumps(dict(records=[dict(iq_file='iq.npz',iq_sha256=hashlib.sha256(b'raw evidence').hexdigest(),metadata_file='meta.json')])))
-            log.write_text('headroom rejected; original IQ retained');return 2,False
-        log.write_text('');return 0,False
+            (p/'meta.json').write_text(json.dumps(dict(reason='headroom_rejected')), encoding='utf-8')
+            (p/'index.json').write_text(json.dumps(dict(records=[dict(iq_file='iq.npz',iq_sha256=hashlib.sha256(b'raw evidence').hexdigest(),metadata_file='meta.json')])), encoding='utf-8')
+            log.write_text('headroom rejected; original IQ retained', encoding='utf-8');return 2,False
+        log.write_text('', encoding='utf-8');return 0,False
     assert run.supervise(tmp_path,['fake'],1.,60,execute=execute,sleep=lambda _:None)==0
-    m=json.loads((tmp_path/'captures.json').read_text());assert calls==[60,54] and [c['gain_db'] for c in m['captures']]==[60,54]
+    m=json.loads((tmp_path/'captures.json').read_text(encoding='utf-8'));assert calls==[60,54] and [c['gain_db'] for c in m['captures']]==[60,54]
     assert (tmp_path/'attempt-001.jsonl').is_file() and (tmp_path/'rejected-main-1/iq.npz').is_file()
 
 
 def test_missing_rejected_iq_fails_closed(tmp_path):
     execute,_=executor([(2,'headroom rejected; original IQ retained',0,1)])
     with pytest.raises(FileNotFoundError):run.supervise(tmp_path,['fake'],10,60,execute=execute,sleep=lambda _:None)
-    assert json.loads((tmp_path/'captures.json').read_text())['status']=='failed'
+    assert json.loads((tmp_path/'captures.json').read_text(encoding='utf-8'))['status']=='failed'
 
 
 def test_watchdog_terminates_stalled_process(tmp_path):
@@ -119,14 +119,14 @@ with open(path,'w') as f:
   r['time_start']=datetime.datetime.fromtimestamp(base+i*.7,datetime.timezone.utc).isoformat();r['time_stop']=datetime.datetime.fromtimestamp(base+i*.7+.5,datetime.timezone.utc).isoformat();f.write(json.dumps(r)+'\\n');f.flush()
 if base==0:
  print('uhd::usb_error: LIBUSB_ERROR_NO_DEVICE',file=sys.stderr,flush=True);os.abort()
-''')
+''', encoding='utf-8')
     assert run.supervise(tmp_path/'run',[sys.executable,str(script)],2.,60,backoff_s=0)==0
-    m=json.loads((tmp_path/'run/captures.json').read_text());assert len(m['attempts'])==2 and m['attempts'][0]['exit']==-signal.SIGABRT
+    m=json.loads((tmp_path/'run/captures.json').read_text(encoding='utf-8'));assert len(m['attempts'])==2 and m['attempts'][0]['exit']==-signal.SIGABRT
 
 
 def test_nested_report_bundles_verify(tmp_path):
     with bundle(tmp_path/'report') as outer:
-        with bundle(outer/'part') as inner:(inner/'test').write_text('nested')
+        with bundle(outer/'part') as inner:(inner/'test').write_text('nested', encoding='utf-8')
     verify(tmp_path/'report');verify(tmp_path/'report/part')
 
 
@@ -141,7 +141,7 @@ def test_tall_identification_rows_paginate_without_loss():
 
 def test_scan_set_rejects_duplicate_or_escaped_capture_paths(tmp_path):
     from analyze_scan_set import sources
-    (tmp_path/'captures.json').write_text(json.dumps(dict(captures=[dict(file='../outside.jsonl')])))
+    (tmp_path/'captures.json').write_text(json.dumps(dict(captures=[dict(file='../outside.jsonl')])), encoding='utf-8')
     with pytest.raises(ValueError):sources(tmp_path)
 
 
@@ -150,14 +150,14 @@ def test_scan_set_full_report_on_known_truth_capture(tmp_path):
     from test_analyze_superscan import synth,BANDS
     from analyze_scan_set import generate
     session=tmp_path/'session';session.mkdir();synth(session/'superscan.jsonl',12,[])
-    (session/'bands.json').write_text(json.dumps(BANDS))
+    (session/'bands.json').write_text(json.dumps(BANDS), encoding='utf-8')
     report=generate(tmp_path/'report',[session])
     assert report['records']==72 and len(report['parts'])==1
     assert (tmp_path/'report/full-analysis.pdf').stat().st_size>10000
-    assert len((tmp_path/'report/telemetry.csv').read_text().splitlines())==73
+    assert len((tmp_path/'report/telemetry.csv').read_text(encoding='utf-8').splitlines())==73
     syn=tmp_path/'report/synthesis'
     assert len(report['synthesis']['pages'])==5 and all((syn/x).exists() for x in report['synthesis']['pages']+report['synthesis']['files'])
-    assert 'Session synthesis' in (tmp_path/'report/index.html').read_text()
+    assert 'Session synthesis' in (tmp_path/'report/index.html').read_text(encoding='utf-8')
     from pypdf import PdfReader
     assert 'Session synthesis' in [o.title for o in PdfReader(tmp_path/'report/full-analysis.pdf').outline]
     verify(tmp_path/'report')
@@ -165,14 +165,14 @@ def test_scan_set_full_report_on_known_truth_capture(tmp_path):
 
 def test_cli_cancellation_marks_manifest_and_terminates_child(tmp_path):
     import subprocess
-    device=tmp_path/'device.py';device.write_text("import time,sys\nfrom pathlib import Path\np=Path(sys.argv[sys.argv.index('-O')+1]);p.write_text('')\ntime.sleep(30)\n")
+    device=tmp_path/'device.py';device.write_text("import time,sys\nfrom pathlib import Path\np=Path(sys.argv[sys.argv.index('-O')+1]);p.write_text('')\ntime.sleep(30)\n", encoding='utf-8')
     child=subprocess.Popen([sys.executable,str(Path(run.__file__)),str(tmp_path/'run'),'--seconds','10','--gain','60','--',sys.executable,str(device)])
     try:
         deadline=time.monotonic()+8
         while not (tmp_path/'run/attempt-001.jsonl').exists() and time.monotonic()<deadline:time.sleep(.05)
         assert (tmp_path/'run/attempt-001.jsonl').exists()
         child.terminate();assert child.wait(timeout=8)==130
-        assert json.loads((tmp_path/'run/captures.json').read_text())['status']=='cancelled'
+        assert json.loads((tmp_path/'run/captures.json').read_text(encoding='utf-8'))['status']=='cancelled'
     finally:
         if child.poll() is None:child.kill();child.wait()
 
@@ -181,6 +181,6 @@ def test_partial_final_sweep_is_not_labelled_complete(tmp_path):
     needs('matplotlib', 'scipy')
     from test_analyze_superscan import synth
     from analyze_superscan import load
-    p=tmp_path/'scan.jsonl';synth(p,2,[]);lines=p.read_text().splitlines();p.write_text('\n'.join(lines[:-1])+'\n')
+    p=tmp_path/'scan.jsonl';synth(p,2,[]);lines=p.read_text(encoding='utf-8').splitlines();p.write_text('\n'.join(lines[:-1])+'\n', encoding='utf-8')
     info=load(p)[-1]
     assert info['sweeps']==2 and info['complete_sweeps']==1 and info['partial_sweeps']==1

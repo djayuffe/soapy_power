@@ -70,7 +70,7 @@ class LocatorTests(unittest.TestCase):
         cls.sl = sl
         cls.dir = Path(tempfile.mkdtemp())
         cls.rows = catalogue_rows()
-        (cls.dir / 'catalog.json').write_text(json.dumps(cls.rows))
+        (cls.dir / 'catalog.json').write_text(json.dumps(cls.rows), encoding='utf-8')
         cls.target = cls.rows[7]
         seg, cls.tca, cls.max_el = a_pass(cls.target)
         cls.t = cls.tca + np.arange(-200, 220, 8.0)
@@ -154,7 +154,7 @@ class LocatorTests(unittest.TestCase):
         l1, l2 = _tle(99999, EPOCH, inc, raan, mm, (ma + 0.01) % 360)  # 0.01° behind: under a second along track
         rows = self.rows + [dict(name='TWIN', norad=99999, l1=l1, l2=l2, group='active')]
         p = self.dir / 'twin.json'
-        p.write_text(json.dumps(rows))
+        p.write_text(json.dumps(rows), encoding='utf-8')
         cat = sl.Catalogue(None, [p], self.t[0], self.t[-1])
         r, _ = sl.locate_one(signal(self.target, self.t), cat, QTH)
         self.assertEqual(r['verdict'], 'ambiguous', r['why'])
@@ -209,7 +209,7 @@ class LocatorTests(unittest.TestCase):
         )
         sess = self.dir / 'session'
         (sess / 'reference' / 'satdb').mkdir(parents=True)
-        (sess / 'reference' / 'qth.json').write_text(json.dumps(QTH))
+        (sess / 'reference' / 'qth.json').write_text(json.dumps(QTH), encoding='utf-8')
         shutil.copy(self.dir / 'catalog.json', sess / 'reference' / 'satdb' / 'catalog.json')
         res = sl.run(
             A,
@@ -251,7 +251,7 @@ class LocatorTests(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertIn('TEST-7', rows[1])
         sig = sl.dump(A['_locator']['sigs'], t_ref, out, 't', A['_locator']['known'])
-        self.assertNotIn(str(self.dir), (out / sig).read_text())  # no local paths in a published output
+        self.assertNotIn(str(self.dir), (out / sig).read_text(encoding='utf-8'))  # no local paths in a published output
         again, _ = sl.rerun(out / sig, sess)  # later, from the saved signals and the session's reference
         self.assertEqual([x['verdict'] for x in again['signals']], [x['verdict'] for x in res['signals']])
         self.assertEqual(again['blind']['correct'], 1)
@@ -281,17 +281,17 @@ class CatalogueRefreshTests(unittest.TestCase):
         cache = self.dir / 'satdb'
         cache.mkdir()
         for n in ('tle', 'satellites', 'transmitters'):
-            (cache / (n + '.json')).write_text('[{"test":1}]')
-        (cache / 'meta.json').write_text('{}')
+            (cache / (n + '.json')).write_text('[{"test":1}]', encoding='utf-8')
+        (cache / 'meta.json').write_text('{}', encoding='utf-8')
         q = self.dir / 'qth.json'
-        q.write_text(json.dumps(QTH))
+        q.write_text(json.dumps(QTH), encoding='utf-8')
         man = sd.snapshot(cache, self.dir / 'reference', q)
         self.assertIn(Path('satdb/catalog.json'), {Path(k) for k in man['files']})
         self.assertEqual(len(sd.load_catalog(self.dir / 'reference' / 'satdb')), 3)
 
     def test_invalid_catalogue_rows_are_dropped(self):
         p = self.dir / 'catalog.json'
-        p.write_text(json.dumps([dict(name='X', norad=1, l1='1 bad', l2='2 bad'), dict(norad='x')]))
+        p.write_text(json.dumps([dict(name='X', norad=1, l1='1 bad', l2='2 bad'), dict(norad='x')]), encoding='utf-8')
         self.assertEqual(sd.load_catalog(p), [])
 
 
