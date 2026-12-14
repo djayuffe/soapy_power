@@ -133,6 +133,8 @@ def observer(sd, path):
         horizon.state(value)
     except ValueError as error:
         raise ValueError('Invalid observer horizon mask: ' + str(error)) from None
+    from soapypower.antenna import from_qth
+    from_qth(value)  # Reject a malformed model instead of silently inventing a response.
     return value
 
 
@@ -141,6 +143,10 @@ def observer_identity(sd, path):
 
     value = observer(sd, path)
     geometry = {key: float(value.get(key, 0)) for key in ('lat_deg', 'lon_deg', 'alt_m', 'min_elevation_deg')}
+    from soapypower.antenna import from_qth, digest
+    profile = from_qth(value)
+    if profile is not None:
+        geometry['antenna_sha256'] = digest(profile)
     mask = horizon.digest(value)
     if mask is not None:  # identities of observers without a horizon are unchanged
         geometry['horizon_sha256'] = mask
@@ -291,6 +297,9 @@ def compute(repo, sessions, spec):
 
         result['observer'] = {k: qth.get(k, 0) for k in ('lat_deg', 'lon_deg', 'alt_m', 'min_elevation_deg')}
         result['horizon'] = horizon.public(qth)
+        from soapypower.antenna import from_qth, digest
+        profile = from_qth(qth)
+        result['antenna'] = dict(profile=profile, sha256=digest(profile) if profile else None)
     import sgp4  # noqa: F401 -- explicit capability failure instead of empty passes
 
     result['propagation'] = dict(
@@ -424,6 +433,8 @@ def compute(repo, sessions, spec):
             verify(frame_cache.parent)
         frame_db = transmitters(sd, frame_cache)
         frame_observer = observer(sd, frame_qth)
+        from soapypower.antenna import context as antenna_context
+        frame_antenna_context = antenna_context(sessions, spec.get('session'))
     except (OSError, ValueError, TypeError, KeyError) as error:
         result['frame_error'] = str(error)
         return result
@@ -436,6 +447,7 @@ def compute(repo, sessions, spec):
         frame_cache_identity=identity(frame_cache),
         frame_min_el_deg=frame_observer.get('min_elevation_deg', 0),
         frame_horizon=horizon_public(frame_observer),
+        frame_antenna=frame_antenna_context.get('profile') if frame_antenna_context.get('active') else None,
         frame_time_start=float(times[0]),
         frame_time_stop=float(times[-1]),
     )
@@ -558,6 +570,13 @@ def freeze(repo, sessions, folder, target, seconds=300):
         raise ValueError('Observer changed before freezing; RX was not started')
     from soapypower.gui_jobs import publish
 
+    from soapypower.antenna import from_qth, digest
+    frozen_profile=from_qth(observer(sd,Path(folder)/'reference/qth.json'))
+    sidecar=Path(folder)/'antenna-reference.json'
+    if sidecar.is_file():
+        context=json.loads(sidecar.read_text())
+        if context.get('sha256') != (digest(frozen_profile) if frozen_profile else None):
+            raise ValueError('Antenna changed while freezing the target; prepare and review again')
     publish(
         Path(folder) / 'satellite-target.json',
         dict(
@@ -566,6 +585,7 @@ def freeze(repo, sessions, folder, target, seconds=300):
             transmitter=tx,
             frozen_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
             identity_confirmed=False,
+            antenna_model_sha256=digest(frozen_profile) if frozen_profile else None,
         ),
     )
 

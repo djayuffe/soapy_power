@@ -13,6 +13,9 @@
     </script>
     <script defer src="/workbench.js"></script>
     <script defer src="/satellites.js"></script>
+    <script defer src="/antenna-model.js"></script>
+    <script defer src="/antenna.js"></script>
+    <script defer src="/traceback.js"></script>
     <script defer src="/skyview.js"></script>
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
@@ -517,6 +520,29 @@
           <label><span>Spectrum annotation</span><span><input type="checkbox" id="satellite-overlay" checked> Predicted downlinks</span></label>
         </div>
         <div class="satellite-connection"><span id="satellite-health" role="status">Connecting…</span><button id="satellite-retry">Reconnect predictions</button><label>Target duration<select id="satellite-duration"><option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option></select></label></div>
+        <details id="antenna-panel"><summary>QFH antenna model · shared receive profile</summary>
+          <p class="quality-note">Model gain, polarization and noise assumptions inform planning and reports. Measured spectrum levels remain unchanged. <a href="/geoqfh/#antenna" target="_blank" rel="noopener">Open 3D pattern, cuts and link budget in GeoQFH ↗</a></p>
+          <p id="antenna-status" role="status">Reading antenna profile…</p><div id="antenna-fields" class="satellite-toolbar"></div>
+          <div class="actions"><button id="antenna-preview-button">Preview model</button><button id="antenna-save">Save receive model</button><button id="antenna-clear">Clear model</button><button id="antenna-reload">Reload saved model</button><button id="antenna-export">Export profile JSON</button><label>Import profile or gain grid<input id="antenna-import-file" type="file" accept=".json"></label></div>
+          <canvas id="antenna-preview" width="720" height="240" style="max-width:100%;height:auto" role="img" aria-label="Antenna net-gain preview: azimuth north clockwise across, elevation minus 90 to plus 90 vertically. Grey means unavailable."></canvas>
+          <details><summary>QFH wire geometry · prescribed-current model</summary><p>Two crossed bifilar loops. Dimensions in metres, orientation in installed ENU. Uniform or cosine declared loop currents; feed phase and amplitude are explicit. This does not solve impedance, coupling, self-phasing, mast or ground. Dimensions below are an exploratory scenario, not a construction design.</p>
+            <label>Geometry JSON<textarea id="qfh-geometry" rows="12" spellcheck="false">{"diameter_m":0.15,"height_m":0.25,"turns":0.5,"loop_ratio":1,"phase_deg":90,"amplitude_db":0,"winding":1,"heading_deg":0,"tilt_deg":0,"efficiency_percent":85,"current":"cosine","segments":48,"frequencies_mhz":[430,435,440]}</textarea></label><button id="qfh-build">Generate QFH field preview</button>
+          </details>
+          <details><summary>Complete profile JSON · all model parameters</summary><label>Profile<textarea id="antenna-json" rows="14" spellcheck="false"></textarea></label><button id="antenna-import-json">Load JSON into editor</button></details>
+        </details>
+        <section aria-labelledby="traceback-title">
+          <h3 id="traceback-title">Satellite traceback · evidence dossier</h3>
+          <form id="traceback-form" class="satellite-toolbar"><label>NORAD or COSPAR<input id="traceback-object" placeholder="69101 or 2026-106E" maxlength="16" required></label><label>Reference<select id="traceback-reference"><option value="current">Current local cache</option><option value="capture">Frozen capture session</option></select></label><label>Capture session<input id="traceback-session" placeholder="Use selected session or enter directory name" maxlength="128"></label><button type="submit">Trace object</button></form>
+          <p class="quality-note">Local catalog evidence, alternate element epochs and launch siblings. Imported assertions remain unverified. A catalog frequency or Doppler fit does not establish a received identity.</p>
+          <div class="actions"><button id="traceback-gcat">Refresh official GCAT for object</button><button id="traceback-cancel" disabled>Cancel traceback job</button><button id="traceback-retry" disabled>Retry in new job</button></div>
+          <details><summary>Compare capture-time Doppler against launch siblings</summary>
+            <p>Requires the capture's frozen observer and element snapshot. Import a retained trace from a 3D report's “Export trace for traceback”, or JSON [UTC Unix seconds, Hz] pairs. No clock shift or free drift is fitted. RMS ranking does not confirm identity.</p>
+            <label>Import observed trace<input id="traceback-trace-file" type="file" accept=".json"></label><label>Observed samples<textarea id="traceback-trace" rows="6" spellcheck="false" placeholder="[[1797192000,401500100], …]"></textarea></label>
+            <label>Maximum element age (days)<input id="traceback-max-age" type="number" min="0.01" max="30" step="0.1" value="7"></label><button id="traceback-compare">Compare frozen capture</button>
+          </details>
+          <p id="traceback-job-status" role="status"></p><div id="traceback-job-result"></div>
+          <p id="traceback-status" role="status"></p><div id="traceback-result"></div>
+        </section>
         <p id="satellite-state" role="status">Loading local satellite reference…</p>
         <p id="satellite-frame" class="quality-note">Predictions are candidates; reception and identity require measured evidence.</p>
         <section class="sky-view" aria-labelledby="sky-title">
@@ -532,7 +558,7 @@
             <div class="sky-map"><canvas id="sky-polar" role="img" aria-label="Predicted satellite sky plot. North up, East right, elevation 90 degrees at center."></canvas><p class="subtle">○ AOS · □ LOS · cyan selected pass · amber: elevation mask (shaded where terrain hides the sky) · click a visible satellite to select</p></div>
             <div class="sky-readout">
               <strong id="sky-name">No pass selected</strong><p id="sky-event" class="sky-event">Waiting for orbital geometry</p><label>Downlink reference<select id="sky-transmitter" aria-label="Downlink reference"><option>No downlink loaded</option></select></label><button id="sky-prepare" disabled>Prepare selected downlink</button><span class="subtle">Opens a plan for review; playback does not schedule RX.</span><div id="sky-clock" class="sky-clock">—</div><p id="sky-status" role="status">Waiting for orbital predictions</p>
-              <dl><div><dt>TLE epoch (UTC)</dt><dd id="sky-tle">—</dd></div><div><dt>Azimuth</dt><dd id="sky-az">—</dd></div><div><dt>Elevation</dt><dd id="sky-el">—</dd></div><div><dt>Slant range</dt><dd id="sky-range">—</dd></div><div><dt>Range rate</dt><dd id="sky-rate">—</dd></div><div><dt>Predicted receive</dt><dd id="sky-receive">—</dd></div><div><dt>Doppler</dt><dd id="sky-doppler">—</dd></div><div><dt>AOS (UTC)</dt><dd id="sky-aos">—</dd></div><div><dt>LOS (UTC)</dt><dd id="sky-los">—</dd></div><div><dt>Peak elevation</dt><dd id="sky-peak">—</dd></div></dl>
+              <dl><div><dt>TLE epoch (UTC)</dt><dd id="sky-tle">—</dd></div><div><dt>Azimuth</dt><dd id="sky-az">—</dd></div><div><dt>Elevation</dt><dd id="sky-el">—</dd></div><div><dt>Slant range</dt><dd id="sky-range">—</dd></div><div><dt>Range rate</dt><dd id="sky-rate">—</dd></div><div><dt>Antenna model · net gain</dt><dd id="sky-antenna-gain">—</dd></div><div><dt>Model G/T · assumptions</dt><dd id="sky-antenna-gt">—</dd></div><div><dt>Predicted receive</dt><dd id="sky-receive">—</dd></div><div><dt>Doppler</dt><dd id="sky-doppler">—</dd></div><div><dt>AOS (UTC)</dt><dd id="sky-aos">—</dd></div><div><dt>LOS (UTC)</dt><dd id="sky-los">—</dd></div><div><dt>Peak elevation</dt><dd id="sky-peak">—</dd></div></dl>
               <p id="sky-reference" class="quality-note">Simulation uses current observer and catalog. Playback never retunes the receiver or changes spectrum timestamps.</p>
             </div>
           </div>

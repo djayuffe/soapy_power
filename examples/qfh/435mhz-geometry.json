@@ -1,0 +1,15 @@
+{
+  "diameter_m": 0.15,
+  "height_m": 0.25,
+  "turns": 0.5,
+  "loop_ratio": 1.0,
+  "phase_deg": -90,
+  "amplitude_db": 0,
+  "winding": 1,
+  "heading_deg": 0,
+  "tilt_deg": 0,
+  "efficiency_percent": 85,
+  "current": "cosine",
+  "segments": 48,
+  "frequencies_mhz": [430, 435, 440]
+}

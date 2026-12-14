@@ -155,6 +155,10 @@ function renderSkyReadout(pass,state,time) {
   skyPut('sky-los',pass&&!pass.map_only?`${skyTimeUTC(pass.set_utc)}${pass.clipped_end?' · window end':''}`:'—');
   skyPut('sky-peak',pass&&!pass.map_only?`${format(pass.sky_peak_el_deg??pass.max_el_deg,1)}° @ ${skyTimeUTC(pass.sky_peak_utc??pass.max_el_utc)}`:'—');
   const data=skyView.mode==='playback'?skyView.snapshot:skyView.latest;
+  const antennaProfile=data?.antenna?.profile;
+  const antennaResponse=antennaProfile&&state&&finite(frequency)&&typeof AntennaModel!=='undefined'?AntennaModel.response(antennaProfile,state.az,state.el,frequency):null;
+  skyPut('sky-antenna-gain',antennaResponse?.available?`${format(antennaResponse.net_gain_dbi,2)} dBi · ${antennaProfile.tx_polarization} scenario`:antennaResponse?.reason||'No antenna model / valid direction');
+  skyPut('sky-antenna-gt',antennaResponse?.available&&finite(antennaResponse.gt_db_k)?`${format(antennaResponse.gt_db_k,2)} dB/K · assumed temperature & NF`:'—');
   const stale=skyView.mode==='live'&&data?.world?.length&&!data.world.some(s=>time>=s.track.times_s[0]&&time<=s.track.times_s.at(-1));
   skyPut('sky-reference',`${skyView.mode==='live'?'Current observer/catalog':'Fixed playback snapshot'} · ${skyView.passes.length} sampled pass segments${stale?' · geometry expired; waiting for update':''}. Receiver and spectrum timestamps are unchanged.`);
   $('sky-play').disabled=!pass||pass.map_only;$('sky-restart').disabled=!pass||pass.map_only;$('sky-seek').disabled=!pass||pass.map_only;

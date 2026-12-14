@@ -75,6 +75,10 @@ AUDITED = frozenset(
         'scan',
         'report',
         'expert-control',
+        'antenna',
+        'antenna/compile',
+        'satellites/traceback-job',
+        'satellites/traceback-cancel',
         'probe',
         'sessions/save',
         'sessions/action',
@@ -2214,6 +2218,9 @@ class Handler(BaseHTTPRequestHandler):
                 '/app.js',
                 '/workbench.js',
                 '/satellites.js',
+                '/antenna-model.js',
+                '/antenna.js',
+                '/traceback.js',
                 '/skyview.js',
                 '/clock.js',
                 '/worldmap.js',
@@ -2272,6 +2279,27 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(502 if 'unreachable' in str(error) else 400, {'error': str(error)})
             elif url.path == '/world-land.json':
                 self.send(200, (ASSETS / 'world-land.json').read_bytes(), 'application/json')
+            elif url.path == '/api/antenna':
+                from soapypower import antenna
+
+                query = parse_qs(url.query)
+                result = antenna.context(control.sessions, query.get('session', [None])[0])
+                result['template'] = antenna.default()
+                if result['configured']:
+                    result['preview'] = antenna.preview(result['profile'])
+                self.send(200, result)
+            elif url.path == '/api/satellites/traceback-job':
+                from soapypower.traceback_jobs import status
+                self.send(200, status(control.sessions, parse_qs(url.query).get('id',[''])[0]))
+            elif url.path == '/api/satellites/traceback':
+                from soapypower.satellite_traceback import Archive
+                from soapypower.satellites import sources
+
+                query = parse_qs(url.query)
+                cache, qth, frozen = sources(control.sessions, query.get('session', [None])[0])
+                dossier = Archive(qth.parent).dossier(query.get('object', [''])[0])
+                dossier['reference_scope'] = 'frozen session reference' if frozen else 'current local cache'
+                self.send(200, dossier)
             elif url.path == '/api/satellites':
                 self.send(200, control.satellite_view(parse_qs(url.query)))
             elif url.path == '/api/options':
@@ -2451,7 +2479,7 @@ class Handler(BaseHTTPRequestHandler):
         locked = False
         try:
             n = int(self.headers.get('Content-Length', '0'))
-            if not 0 < n <= 16384 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+            if not 0 < n <= (4*1024*1024 if self.path in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job') else 16384) or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                 raise ValueError('Expected a small JSON request')
             if self.headers.get('Transfer-Encoding'):
                 raise ValueError('Transfer encoding is unsupported')
@@ -2483,6 +2511,35 @@ class Handler(BaseHTTPRequestHandler):
                 result = c.store.cancel(data['id'])
             elif self.path == '/api/sessions/action':
                 result = c.store.action(data)
+            elif self.path == '/api/satellites/traceback-job':
+                from soapypower.traceback_jobs import submit
+                result=submit(c.repo,c.sessions,c.satellites.python(),data)
+            elif self.path == '/api/satellites/traceback-cancel':
+                from soapypower.traceback_jobs import cancel
+                if set(data)!={'id'}:raise ValueError('Expected traceback job ID only')
+                result=cancel(c.sessions,data['id'])
+            elif self.path == '/api/antenna':
+                from soapypower import antenna
+
+                action = data.get('action')
+                if action == 'clear' and set(data) == {'action'}:
+                    result = antenna.save(c.sessions, None)
+                elif action in ('save', 'preview') and set(data) == {'action', 'profile'}:
+                    profile = antenna.validate(data['profile'])
+                    result = antenna.save(c.sessions, profile) if action == 'save' else dict(profile=profile)
+                    result['preview'] = antenna.preview(profile)
+                else:
+                    raise ValueError('Choose antenna save, preview or clear')
+            elif self.path == '/api/antenna/compile':
+                # Bounded CPU child with no receiver lease or device access.
+                from soapypower import antenna
+                answer = subprocess.run([c.satellites.python(), '-m', 'soapypower.qfh', '-'],
+                    input=json.dumps(data), text=True, capture_output=True, timeout=12,
+                    cwd=c.repo, env=dict(os.environ, PYTHONPATH=str(c.repo)))
+                if answer.returncode:
+                    raise ValueError(answer.stderr[-1500:] or 'QFH field generation failed')
+                profile = antenna.validate(json.loads(answer.stdout))
+                result = dict(profile=profile, preview=antenna.preview(profile))
             elif self.path == '/api/satellites/refresh':
                 if data:
                     raise ValueError('Refresh does not accept external URLs or credentials')

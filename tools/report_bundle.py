@@ -86,6 +86,17 @@ def bundle(destination, inputs=(), *, observatory=False):
         if observatory:
             from soapypower.observatory import assets
             inputs = list(inputs) + assets()
+            reference_inputs = set()
+            for source in inputs:
+                if (Path(source).parent / 'antenna-reference.json').is_file():
+                    reference_inputs.add(Path(source).parent / 'antenna-reference.json')
+                reference = Path(source).parent / 'reference'
+                for name in ('satdb/satellites.json', 'satdb/transmitters.json', 'satdb/tle.json',
+                             'satdb/meta.json', 'satdb/catalog.json', 'catalog/catalog.json', 'catalog/meta.json', 'satellite-claims.json', 'gcat/objects.json', 'qth.json'):
+                    path = reference / name
+                    if path.is_file():
+                        reference_inputs.add(path)
+            inputs += sorted(reference_inputs)
         before = hashes(inputs)
         stage = Path(tempfile.mkdtemp(prefix='generation-', dir=generations))
         link = dest.parent / ('.' + dest.name + '-' + uuid.uuid4().hex)

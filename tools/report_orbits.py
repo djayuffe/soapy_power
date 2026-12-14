@@ -28,6 +28,17 @@ def generate(session, waterfall, output, reference=None):
         qth=observer(sd,chosen/'qth.json')
         horizon=sd.horizon_module().public(qth)      # frozen with the reference; profile and summary only
         result['mask']=horizon
+        from soapypower.antenna import from_qth, Model, digest
+        profile=from_qth(qth)
+        sidecar=Path(session)/'antenna-reference.json'
+        if sidecar.is_file():
+            frozen=json.loads(sidecar.read_text())
+            profile=frozen.get('profile') if frozen.get('active') is True else None
+            if profile and digest(profile)!=frozen.get('sha256'):
+                raise ValueError('Frozen antenna profile digest mismatch')
+        model=Model(profile) if profile else None
+        if profile:
+            result['antenna_model']=dict(profile=profile,sha256=digest(profile),reference='frozen observer')
         db=transmitters(sd,chosen/'satdb')
         result['reference_bundle']=str(chosen.resolve().name)
         for variant in ('features-on','features-off'):
@@ -51,6 +62,10 @@ def generate(session, waterfall, output, reference=None):
                     az_deg=az[keep].round(4).tolist(),el_deg=el[keep].round(4).tolist(),mask_deg=mask[keep].round(3).tolist(),
                     range_rate_m_s=rr[keep].round(3).tolist(),max_el_deg=item['max_el'],tle_epoch_utc=item.get('tle_epoch_utc'),
                     transmitters=[dict(f_hz=tx['f_hz'],mode=tx.get('mode','')) for tx in item['transmitters'][:4]]))
+            if model:
+                for track in tracks:
+                    track['antenna_estimates']=[dict(frequency_hz=tx['f_hz'],polarization=profile['tx_polarization'],
+                        points=model.track(track['az_deg'],track['el_deg'],tx['f_hz'])) for tx in track['transmitters']]
             result['variants'][variant]=dict(status='ready',time_origin_unix=origin,duration_s=duration,
                 elevation_mask_deg=qth.get('min_elevation_deg',0),horizon=horizon,tracks=tracks,
                 truncated=len(db)>4096 or len(predictions)>64,
@@ -65,7 +80,17 @@ def generate(session, waterfall, output, reference=None):
                 masks=track.get('mask_deg') or [data.get('elevation_mask_deg',0)]*len(track['times_s'])
                 for row in zip(track['times_s'],track['az_deg'],track['el_deg'],track['range_rate_m_s'],masks):
                     writer.writerow([variant,track['norad'],track['name'],*row,int(row[2]>=row[4])])
+    with (output/'orbital-antenna.csv').open('w',newline='',encoding='utf-8') as stream:
+        writer=csv.writer(stream);writer.writerow(['variant','norad','elapsed_s','az_deg','el_deg','frequency_hz','effective_gain_dbi','net_gain_dbi','gt_db_k','available','reason','profile_sha256'])
+        for variant,data in result['variants'].items():
+            for track in data.get('tracks',[]):
+                for estimate in track.get('antenna_estimates',[]):
+                    for time,az,el,response in zip(track['times_s'],track['az_deg'],track['el_deg'],estimate['points']):
+                        writer.writerow([variant,track['norad'],time,az,el,estimate['frequency_hz'],response['effective_gain_dbi'],response['net_gain_dbi'],response.get('gt_db_k'),response['available'],response['reason'],response['profile_sha256']])
     plot(result,output)
+    if result.get('antenna_model'):
+        from soapypower.antenna import figure
+        figure(result['antenna_model']['profile'],output)
     return result
 
 

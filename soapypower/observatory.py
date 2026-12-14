@@ -19,7 +19,7 @@ SOURCE = 'observatory-source.json'
 
 
 def assets():
-    return [Path(__file__), ASSETS / 'viewer.js', ASSETS / 'template.html']
+    return [Path(__file__), Path(__file__).with_name('satellite_traceback.py'), Path(__file__).with_name('antenna.py'), ASSETS / 'viewer.js', ASSETS / 'template.html']
 
 
 def clean(value):
@@ -164,6 +164,45 @@ def psd_source(paths, row_budget=512, bins=128):
     return dict(meta=dict(tracks=[], scans=scans, native=[], phase=[], spectra=spectra), values=values)
 
 
+def attach_tracebacks(meta, reference, candidates=None):
+    """Embed source-specific dossiers without replacing original fit metadata."""
+    from soapypower.satellite_traceback import Archive
+    archive=Archive(reference)
+    registry=meta.setdefault('satellite_traceback_registry',{})
+    dossiers={}
+    for q in (meta.get('native',[]) if candidates is None else candidates):
+        n=q.get('norad')
+        if n is None:continue
+        if str(n) not in dossiers:
+            try:dossiers[str(n)]=archive.dossier(n)
+            except ValueError:continue
+        dossier=dossiers[str(n)]
+        identity=dict(norad=n,sources=dossier['sources'])
+        key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
+        registry[key]=dossier
+        q.setdefault('metadata',{})['satellite_traceback_ref']=key
+    # Backward-compatible map only for a single reference invocation.
+    if candidates is None:meta['satellite_tracebacks']=dossiers
+
+
+def attach_capture_tracebacks(meta,paths):
+    references={}
+    for path in paths:
+        reference=Path(path).parent/'reference'
+        if (reference/'satdb').is_dir():
+            references.setdefault(reference,set()).add(_digest(path))
+    if len(references)==1 and all((Path(path).parent/'reference'/'satdb').is_dir() for path in paths):
+        attach_tracebacks(meta,next(iter(references)))
+    elif references:
+        associations={}
+        for path in paths:
+            reference=Path(path).parent/'reference'
+            associations.setdefault(_digest(path),[]).append(reference if reference in references else None)
+        for reference,hashes in references.items():
+            candidates=[q for q in meta.get('native',[]) if q.get('source_sha256') in hashes and len(set(associations[q['source_sha256']]))==1]
+            if candidates:attach_tracebacks(meta,reference,candidates)
+
+
 def render(meta, values, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -287,15 +326,26 @@ def integrate_report(output, inputs=()):
         generate(paths, inventory.parent)
     if inventory.is_file():
         meta['telemetry'] = json.loads(inventory.read_text())
+    if meta.get('native'):
+        attach_capture_tracebacks(meta,paths)
+    from soapypower.antenna import attach_sessions
+    antenna_files=attach_sessions(meta,paths,output)
     result = render(meta, values, output / 'observatory')
     summary_path = output / 'summary.json'
     if summary_path.is_file():
         summary = json.loads(summary_path.read_text())
+        if antenna_files:
+            summary.setdefault('report_features', {})['antenna_model'] = dict(available=True, models=antenna_files)
         summary.setdefault('report_features', {})['observatory'] = dict(
             available=True, report='observatory/index.html', manifest='observatory/data-manifest.json',
             points=result['points'], tracks=result['tracks'], sampled_psd_rows=result['spectra'])
         summary_path.write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
     index = output / 'index.html'
+    if index.is_file() and antenna_files:
+        text = index.read_text()
+        if '<!-- antenna-model -->' not in text:
+            block = '<!-- antenna-model -->' + ''.join('<p><a href="'+item['pdf']+'">QFH antenna model · PDF</a> · <a href="'+item['figure']+'">Pattern and geometry</a> · <a href="'+item['metadata']+'">Frozen antenna profile</a></p>' for item in antenna_files)
+            index.write_text(text.replace('</body>', block + '</body>') if '</body>' in text else text + block)
     if index.is_file():
         previous = index.read_text(encoding='utf-8')
     else:

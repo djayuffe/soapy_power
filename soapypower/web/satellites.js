@@ -37,7 +37,8 @@ function satelliteMarkers(live, data = satelliteUI.data) {
       const low=tx.f_hz*(1-state.rr/299792458),high=(tx.f_high_hz||tx.f_hz)*(1-state.rr/299792458);
       if(high<first||low>last)continue;
       markers.push({name:curve.name,norad:curve.norad,hz:(low+high)/2,low,high,el:state.el,az:state.az,
-        doppler_hz:(low+high-tx.f_hz-(tx.f_high_hz||tx.f_hz))/2,mode:tx.mode});
+        doppler_hz:(low+high-tx.f_hz-(tx.f_high_hz||tx.f_hz))/2,mode:tx.mode,
+        antenna_model:data.frame_antenna&&typeof AntennaModel!=='undefined'?AntennaModel.response(data.frame_antenna,state.az,state.el,tx.f_hz):null});
     }
   }
   return markers.sort((a,b)=>b.el-a.el).slice(0,24);
@@ -308,3 +309,36 @@ try {
 } catch { /* Invalid or unavailable browser storage does not affect reception. */ }
 for(const id of ['satellite-apply','satellite-overlay','sky-others','satellite-duration'])
   $(id).addEventListener(id==='satellite-apply'?'click':'change',saveSatellitePreferences);
+
+// Independent of prediction polling and transmitter eligibility (unknown objects are searchable).
+let tracebackRequest=null;
+async function traceSatellite(object) {
+  tracebackRequest?.abort();const controller=new AbortController();tracebackRequest=controller;
+  $('traceback-object').value=String(object);$('traceback-status').textContent='Reading local evidence…';
+  $('traceback-result').replaceChildren();
+  try {
+    const params=new URLSearchParams({object:String(object)});
+    if($('traceback-reference').value==='capture'){const session=$('traceback-session').value.trim()||model.selected;if(!session)throw Error('Choose a capture session');params.set('session',session);}
+    const response=await fetch('/api/satellites/traceback?'+params,{signal:controller.signal});
+    const dossier=await response.json();if(!response.ok)throw new Error(dossier.error||'Traceback unavailable');
+    if(tracebackRequest!==controller)return;
+    $('traceback-status').textContent=`NORAD ${dossier.norad} · ${dossier.cospar||'COSPAR unavailable'} · ${dossier.reference_scope}`;
+    const host=$('traceback-result');
+    host.append(satEl('p',dossier.catalog?.name||'No SatNOGS identity record'));
+    for(const record of dossier.gcat_records||[])host.append(satEl('p',`GCAT: ${record.Name||'unnamed'} · SATCAT ${record.Satcat||'unavailable'} · ${record.traceback_association}`));
+    const frequencies=(dossier.transmitters||[]).filter(t=>Number.isFinite(t.downlink_low)).map(t=>`${(t.downlink_low/1e6).toFixed(6)} MHz · ${t.mode||'unknown mode'} · ${t.baud??'unknown'} baud`);
+    host.append(satEl('p',frequencies.length?'Reported RF (unverified reception): '+frequencies.join(' / '):'No transmitter report in this cache.'));
+    host.append(satEl('p',`${dossier.launch_cohort.length} cached launch siblings; ${dossier.launch_cohort.filter(q=>!q.element_sets.length).length} lack orbital elements and cannot be Doppler-tested.`));
+    const download=satEl('button','Export evidence JSON');download.type='button';download.onclick=()=>{
+      const url=URL.createObjectURL(new Blob([JSON.stringify(dossier,null,2)],{type:'application/json'}));
+      const a=satEl('a');a.href=url;a.download=`satellite-${dossier.norad}-traceback.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };host.append(download);
+    for(const [label,key] of [['Catalog identity','catalog'],['GCAT primary-source records','gcat_records'],['GCAT launch cohort','gcat_launch_cohort'],['Launch cohort · cached coverage','launch_cohort'],['Reported transmitters · unverified reception','transmitters'],['Imported assertions · unverified','claims'],['Orbital element history','elements'],['Sources · SHA-256 and snapshot dates','sources'],['Limits of attribution','limitations']]) {
+      const details=satEl('details'),summary=satEl('summary',label),pre=satEl('pre',JSON.stringify(dossier[key],null,2));
+      pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';details.append(summary,pre);host.append(details);
+    }
+    const siblings=satEl('div');for(const sibling of dossier.launch_cohort){const button=satEl('button',`${sibling.cospar} · ${sibling.norad}`);button.type='button';button.onclick=()=>traceSatellite(sibling.norad);siblings.append(button);}host.append(siblings);
+    for(const [label,href] of Object.entries(dossier.tracking_resources)){const link=satEl('a',label+' ↗ ');link.href=href;link.target='_blank';link.rel='noopener noreferrer';host.append(link);}
+  } catch(error) {if(error.name!=='AbortError'&&tracebackRequest===controller)$('traceback-status').textContent=error.message;}
+}
+$('traceback-form').addEventListener('submit',event=>{event.preventDefault();traceSatellite($('traceback-object').value);});

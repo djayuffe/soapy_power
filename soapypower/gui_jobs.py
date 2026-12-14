@@ -234,6 +234,15 @@ def validate_cli(payload, sessions):
         from soapypower.__main__ import validate_arguments
 
         validate_arguments(parser, args)
+        from soapypower.antenna import status
+        context=status(sessions)
+        if context['configured']:
+            profile=context['profile']
+            bounds=[min(args.freq),max(args.freq)]
+            low,high=profile['frequency_min_hz'],profile['frequency_max_hz']
+            spec['antenna_model']=dict(name=profile['name'],sha256=context['sha256'],coverage_hz=[low,high],
+                planned_rf_hz=bounds,coverage_status='full' if low<=bounds[0]<=bounds[1]<=high else 'outside' if bounds[1]<low or bounds[0]>high else 'partial',
+                scope='Planning estimate only. Outside coverage no antenna gain is inferred. Actual antenna connection is user-declared.')
     return spec
 
 
@@ -495,6 +504,9 @@ def _worker(repo, sessions, request):
     previous = {s: signal.signal(s, terminate) for s in (signal.SIGTERM, signal.SIGINT)}
     code = 1
     try:
+        if spec['command'] == 'acquisition':
+            from soapypower.antenna import freeze as freeze_antenna
+            freeze_antenna(sessions, folder, input_kind='antenna')
         if spec.get('satellite') is not None:
             from soapypower.satellites import freeze
 

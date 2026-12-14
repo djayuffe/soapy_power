@@ -170,3 +170,15 @@ Session library: label/search and archive sessions, move to reversible trash,
 pack verified ZIPs and import them without overwriting saved captures. Published
 visuals are linked across scan modes. See [session lifecycle](docs/GUI.md#session-library-and-transport)
 and the [audit and limits](docs/SESSION_LIFECYCLE_AUDIT.md).
+
+Satellite traceback: search NORAD/COSPAR in **Satellite operations** to inspect
+source hashes, element history, launch siblings and reported transmitters.
+[Traceback workflow](docs/SATELLITE_TRACEBACK.md) includes primary-source GCAT
+imports, offline dossiers and capture-time Doppler comparisons without promoting
+provisional identities to confirmed RF reception.
+
+QFH receive models are shared by the main GUI and GeoQFH: analytic scenarios,
+measured/solver gain grids and declared-current wire geometry. Profiles freeze
+with captures and feed live gain readouts, orbital exports and automatic 3D
+reports. See [QFH modelling](docs/QFH_MODELLING.md) for assumptions, pattern formats
+and CLI examples. Model gain never changes measured PSD or RF calibration.

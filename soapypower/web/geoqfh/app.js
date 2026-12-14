@@ -306,15 +306,10 @@ function polFactor(arDb, tx, hand, angle) {
   return (a + (tx === hand ? 1 : -1)) ** 2 / (2 * (r + 1));
 }
 function patternSample(az, el, f) {
-  const P = App.pattern; if (!P) return null;
-  const b = P.bands.find(b => Math.abs(b.mhz - f) < 0.5); if (!b) return null;
-  const u = mod(az / D, 360) * b.na / 360, v = clamp((el / D + 90) * (b.ne - 1) / 180, 0, b.ne - 1);
-  const i = Math.floor(u) % b.na, j = Math.min(b.ne - 2, Math.floor(v)), s = u - Math.floor(u), t = v - j, l = (i + 1) % b.na;
-  const q = z => (1 - t) * ((1 - s) * z[j * b.na + i] + s * z[j * b.na + l]) + t * ((1 - s) * z[(j + 1) * b.na + i] + s * z[(j + 1) * b.na + l]);
-  return { rhcp: q(b.rhcp), lhcp: q(b.lhcp) };
+  return AntennaModel.patternSample(App.pattern, az / D, el / D, f * 1e6);
 }
 function validatePattern(p) {
-  if (!p || !p.source || !['measured', 'solver'].includes(p.kind) || !Array.isArray(p.bands) || !p.bands.length) throw Error('Pattern needs source, kind (measured|solver) and bands[]');
+  if (!p || !p.source || !['measured', 'solver', 'prescribed-current'].includes(p.kind) || !Array.isArray(p.bands) || !p.bands.length) throw Error('Pattern needs source, kind (measured|solver|prescribed-current) and bands[]');
   for (const b of p.bands) if (!(b.mhz > 0) || !Number.isInteger(b.na) || !Number.isInteger(b.ne) || b.na < 4 || b.ne < 3 || b.na * b.ne > 1000000 || !['rhcp', 'lhcp'].every(k => Array.isArray(b[k]) && b[k].length === b.na * b.ne && b[k].every(v => fin(v) && v >= 0))) throw Error('Invalid linear realized-gain grid');
   return p;
 }
@@ -1269,13 +1264,14 @@ async function optimise(metric) {
   } finally { optBusy = false; }
 }
 view({ id: 'antenna', name: 'Antenna', icon: '♆',
-  html: () => `<div class="grid side">${card('Model', fields('ant.source', 'ant.kappa', 'ant.beta', 'ant.heading', 'ant.tilt', 'ant.hole', 'ant.width', 'ant.eta', 'pol.hand', 'pol.ar') + `<label class="f"><span>Measured / solver pattern JSON</span><input id="aFile" type="file" accept=".json"></label><p class="note" id="aPatInfo">No measured pattern supplied. Format: {source, kind:"measured"|"solver", bands:[{mhz, na, ne, rhcp[], lhcp[]}]} — linear realised gain, azimuth 0 = N clockwise (endpoint excluded), elevation −90…+90, row-major, installed ENU orientation.</p>`, { full: false })}
+  html: () => `<div class="grid side">${card('Model', fields('ant.source', 'ant.kappa', 'ant.beta', 'ant.heading', 'ant.tilt', 'ant.hole', 'ant.width', 'ant.eta', 'pol.hand', 'pol.ar') + `<div class="toolbar"><button id="aLoadHost">Load saved receive model</button><button id="aSaveHost">Publish model to scans &amp; reports</button><a href="/?view=satellites" target="_blank" rel="noopener">QFH geometry editor ↗</a></div><p class="note" id="aHostStatus">Local edits are scenarios until published.</p><label class="f"><span>Measured / solver pattern JSON</span><input id="aFile" type="file" accept=".json"></label><p class="note" id="aPatInfo">No measured pattern supplied. Format: {source, kind:"measured"|"solver", bands:[{mhz, na, ne, rhcp[], lhcp[]}]} — linear realised gain, azimuth 0 = N clockwise (endpoint excluded), elevation −90…+90, row-major, installed ENU orientation.</p>`, { full: false })}
   <div>${card('3D pattern', `<div class="toolbar">${sel('aHand', 'Show', [['co', 'Co-polar'], ['cross', 'Cross-polar'], ['both', 'Both']], 'co')}<label class="f inline chk"><input id="aSats" type="checkbox" checked><span>Satellite directions now</span></label></div>${plotDiv('aPattern', 620)}<p class="note">Radius ∝ √(linear gain), colour = dBi. Analytic von Mises–Fisher scenario model, not an electromagnetic simulation of a QFH.</p>`)}</div></div>
   <div class="kpis" id="aKpi"></div>
   <div class="grid two">${card('Elevation cut (vertical plane through heading)', plotDiv('aElCut', 420))}${card('Azimuth cut', `<div class="toolbar"><label class="f"><span>At elevation <output id="aCutOut">20</output>°</span><input id="aCutEl" type="range" min="-10" max="89" value="20"></label></div>${plotDiv('aAzCut', 360)}`)}</div>
   ${card('Gain over the whole sky (az × el) with pass directions', plotDiv('aMap', 420))}
   ${card('Optimiser · κ × heading over the predicted passes', `<div class="toolbar">${sel('aMetric', 'Score', [['decode', 'Decode proxy (SNR vs threshold)'], ['power', 'Relative received power (equal EIRP)']], 'decode')}<button id="aOpt" class="primary">Evaluate 216 combinations</button><button id="aApply" disabled>Apply best</button><span class="note" id="aOptStatus">Click a cell to apply that combination.</span></div>${plotDiv('aOptPlot', 400)}`)}`,
   init() {
+    $('aLoadHost').onclick = guard(loadSharedAntenna); $('aSaveHost').onclick = guard(saveSharedAntenna);
     $('aHand').onchange = () => this.render(); $('aSats').onchange = () => this.render();
     $('aCutEl').oninput = () => { $('aCutOut').textContent = $('aCutEl').value; this.cuts(); };
     $('aMetric').onchange = () => { optResult = null; $('aApply').disabled = true; this.opt(); };
@@ -1283,13 +1279,18 @@ view({ id: 'antenna', name: 'Antenna', icon: '♆',
     $('aApply').onclick = () => { if (optResult) applyAnt(optResult.best.k, optResult.best.h); };
     $('aFile').onchange = guard(async e => { const f = e.target.files[0]; if (!f) return; App.pattern = validatePattern(JSON.parse(await f.text())); setK('ant.source', 'imported'); invalidate(); this.patInfo(); this.render(); });
   },
-  patInfo() { if (App.pattern) $('aPatInfo').textContent = `User supplied ${App.pattern.kind}: ${cleanName(App.pattern.source)} · ${App.pattern.bands.map(b => b.mhz + ' MHz').join(', ')} (provenance asserted by you; used within ±0.5 MHz).`; },
+  patInfo() { if (App.pattern) $('aPatInfo').textContent = `User supplied ${App.pattern.kind}: ${cleanName(App.pattern.source)} · ${App.pattern.bands.map(b => b.mhz + ' MHz').join(', ')} (provenance asserted; linear interpolation between frequency anchors, no extrapolation).`; },
   render() {
     this.patInfo(); const f = S.rf.freq, other = S.pol.hand === 'RHCP' ? 'LHCP' : 'RHCP', mode = $('aHand').value, traces = [];
     if (mode !== 'cross') { const p = patternSurface(1, { hand: S.pol.hand, opacity: mode === 'both' ? .75 : .9, name: S.pol.hand + ' (co)' }); if (p) traces.push(p); }
     if (mode !== 'co') { const p = patternSurface(1, { hand: other, opacity: mode === 'both' ? .45 : .9, showscale: mode === 'cross', name: other + ' (cross)' }); if (p) { if (mode === 'both') p.colorscale = [[0, '#4a1d0c'], [.5, '#e76624'], [1, '#ffd9c2']]; traces.push(p); } }
     if (!traces.length) { for (const id of ['aPattern', 'aElCut', 'aAzCut', 'aMap']) emptyPlot(id, S.pol.hand + ` pattern unavailable at ${f} MHz — import a band or switch to the analytic model`); kpis('aKpi', []); return this.opt(); }
     traces.push(line3([[0, 0, 0], [0, 1.4, 0]], '#ff9d7a', 'North', { line: { color: '#ff9d7a', width: 6 } }), line3(Array.from({ length: 181 }, (_, i) => [1.15 * Math.sin(i * 2 * D), 1.15 * Math.cos(i * 2 * D), 0]), '#6f859c', 'Horizontal', { hoverinfo: 'skip' }));
+    const geometry=App.sharedAntenna?.geometry;
+    if(S.ant.source==='imported'&&App.pattern===App.sharedAntenna?.pattern&&geometry?.paths_enu_m){
+      const max=Math.max(...geometry.paths_enu_m.flat().map(p=>Math.hypot(...p))),scale=.55/Math.max(max,.001);
+      for(const [i,path]of geometry.paths_enu_m.entries())traces.push(line3(path.map(p=>p.map(v=>v*scale)),i?'#ffbd59':'#61e5df',`QFH loop ${i+1} · geometry scaled to overlay`,{line:{width:5}}));
+    }
     const ax = antennaAxes(); traces.push(line3([[0, 0, 0], ax.axis.map(v => v * 1.3)], '#e24d8b', 'Antenna axis', { line: { color: '#e24d8b', width: 4, dash: 'dash' } }));
     if ($('aSats').checked) { const l = App.now.filter(s => s.el > 0); if (l.length) traces.push({ type: 'scatter3d', mode: 'markers+text', name: 'Satellites now', x: l.map(s => 1.15 * dirENU(s.az, s.el)[0]), y: l.map(s => 1.15 * dirENU(s.az, s.el)[1]), z: l.map(s => 1.15 * dirENU(s.az, s.el)[2]), text: l.map(s => s.name), textfont: { size: 10 }, marker: { size: 5, color: l.map(s => STATE[s.state].color) } }); }
     const r = 1.4; plot('aPattern', traces, { margin: { l: 0, r: 0, t: 0, b: 0 }, legend: { x: 0, y: 1, font: { color: THEME.sub } }, scene: scene3('East', 'North', 'Up', { aspectmode: 'cube', xaxis: axis3('East', { range: [-r, r] }), yaxis: axis3('North', { range: [-r, r] }), zaxis: axis3('Up', { range: [-r, r] }), camera: { eye: { x: 1.25, y: -1.15, z: .7 } } }) });
@@ -1790,8 +1791,34 @@ function show(id) {
 }
 let renderQueued = false;
 function queueRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; if (current) renderView(current); }); }
+async function loadSharedAntenna() {
+  const data=await Soapy.get('/api/antenna');App.antennaTemplate=data.template;
+  if(!data.profile){$('aHostStatus').textContent='No shared model configured. Local scenarios remain unsaved.';return;}
+  const p=data.profile;App.sharedAntenna=p;
+  Object.assign(S.ant,p.scenario,{source:p.mode});Object.assign(S.pol,{hand:p.hand,tx:p.tx_polarization,ar:p.axial_ratio_db,angle:p.linear_angle_deg});
+  Object.assign(S.rf,{freq:p.reference_frequency_hz/1e6,lo:p.frequency_min_hz/1e6,hi:p.frequency_max_hz/1e6,band:'0,0,0',cable:p.cable_loss_db,nf:p.receiver_nf_db,bw:p.bandwidth_hz});
+  Object.assign(S.noise,{ta:p.antenna_temp_k,taMode:'manual',ground:p.physical_temp_k});
+  App.pattern=p.mode==='imported'?p.pattern:null;saveSettings();syncFields();invalidate();
+  $('aHostStatus').textContent=`Shared profile: ${p.name} · ${data.sha256.slice(0,16)} · fixed temperature scenario. Model gain does not calibrate SDR power.`;
+  queueRender();
+}
+async function saveSharedAntenna() {
+  const data=await Soapy.get('/api/antenna'),p=structuredClone(data.profile||data.template);
+  Object.assign(p,{mode:S.ant.source,hand:S.pol.hand,tx_polarization:S.pol.tx,axial_ratio_db:S.pol.ar,linear_angle_deg:S.pol.angle,
+    scenario:{...S.ant},reference_frequency_hz:S.rf.freq*1e6,cable_loss_db:S.rf.cable,receiver_nf_db:S.rf.nf,bandwidth_hz:S.rf.bw,antenna_temp_k:S.noise.ta,physical_temp_k:S.noise.ground});
+  delete p.scenario.source;
+  if(p.mode==='imported'){
+    if(!App.pattern)throw Error('Import a gain grid first');p.pattern=App.pattern;p.source=App.pattern===App.sharedAntenna?.pattern?App.sharedAntenna.source:App.pattern.source;
+    p.frequency_min_hz=App.pattern.bands[0].mhz*1e6;p.frequency_max_hz=App.pattern.bands.at(-1).mhz*1e6;
+    if(App.pattern!==App.sharedAntenna?.pattern)delete p.geometry;
+  }else{delete p.pattern;delete p.geometry;p.source='User-defined analytic QFH scenario';p.frequency_min_hz=S.rf.lo*1e6;p.frequency_max_hz=S.rf.hi*1e6;}
+  await Soapy.post('/api/antenna',{action:'save',profile:p});await loadSharedAntenna();
+  $('aHostStatus').textContent+=' Saved for future scan references and reports. Satellite targets require review again.';
+}
+
 function boot() {
   sanitiseSettings();
+  setTimeout(()=>loadSharedAntenna().catch(e=>{if($('aHostStatus'))$('aHostStatus').textContent=e.message;}),0);
   $('nav').replaceChildren(...Views.map((v, i) => { const b = document.createElement('button'); b.dataset.view = v.id; b.title = v.name + (i < 9 ? ` (${i + 1})` : ''); const a = document.createElement('i'); a.textContent = v.icon; const s = document.createElement('span'); s.textContent = v.name; b.append(a, s); b.onclick = () => show(v.id); return b; }));
   $('main').innerHTML = Views.map(v => `<div class="view" id="v-${v.id}" hidden>${v.html()}</div>`).join('');
   bindFields(); for (const v of Views) v.init?.();

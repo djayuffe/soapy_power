@@ -29,7 +29,13 @@ mkdir -p "$OUTDIR"
 REQ="${REQUEST_FILE:-}"
 # Preserve typed acquisition settings so Repeat scan creates a fresh session.
 # active-session names the capture the runner asks to stop gracefully on cancel or at its time limit.
-save_request() { printf '%s\n' "$SESSION" > "$OUTDIR/active-session"; [ ! -f "${REQ:-}" ] || cp "$REQ" "$SESSION/request.plist"; }
+save_request() {
+  printf '%s\n' "$SESSION" > "$OUTDIR/active-session"
+  [ ! -f "${REQ:-}" ] || cp "$REQ" "$SESSION/request.plist"
+  local model_python="${PY:-}"
+  [ -n "$model_python" ] || model_python="$(command -v python3)"
+  PYTHONPATH="$REPO" "$model_python" -m soapypower.antenna freeze --sessions "$OUTDIR" --session "$SESSION" --input-kind "${INPUT:-unknown}" > "$SESSION/antenna-reference.log" 2>&1 || { echo "Could not freeze antenna context; inspect antenna-reference.log"; exit 1; }
+}
 
 if [ -z "$REQ" ] && [ -n "${SPR_SESSIONS:-}" ]; then REQ="$(ls -t "$OUTDIR"/queue/taken/*.json 2>/dev/null | head -1)"; fi
 # One request value. plutil prints its "No value at that key path" error on stdout on some macOS releases, so only

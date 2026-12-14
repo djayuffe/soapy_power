@@ -83,16 +83,29 @@ def snapshot(cache, destination, qth_path, max_age_days=DEFAULT_MAX_TLE_AGE_DAYS
     cache = Path(cache).resolve(); qth_path = Path(qth_path).resolve()
     qth = validate_qth(json.loads(qth_path.read_text())); horizon_module().state(qth)   # a frozen mask must be valid
     if not math.isfinite(max_age_days) or max_age_days <= 0: raise ValueError('invalid TLE age policy')
+    from soapypower.antenna import from_qth
+    from_qth(qth)
     files = [cache/(n+'.json') for n in ('tle','satellites','transmitters','meta')]
     if not all(p.is_file() for p in files): raise ValueError('incomplete satellite cache')
     if not all(isinstance(json.loads(p.read_text()),list) and json.loads(p.read_text()) for p in files[:3]): raise ValueError('empty/invalid satellite cache')
     # the locator's wide catalogue, frozen with the rest when its cache (a sibling 'catalog' bundle) exists
-    wide = Path(catalog).resolve() / 'catalog.json' if catalog else cache.parent / 'catalog' / 'catalog.json'
+    wide = Path(catalog).resolve() / 'catalog.json' if catalog else qth_path.parent / 'catalog' / 'catalog.json'
     extra = [wide] if wide.is_file() and load_catalog(wide) else []
-    with bundle(destination, files+extra+[qth_path]) as out:
+    evidence=[]
+    for name in ('gcat/objects.json','satellite-claims.json'):
+        path=qth_path.parent/name
+        if path.is_file():
+            if not path.resolve().is_relative_to(qth_path.parent) or path.stat().st_size>64*1024*1024:
+                raise ValueError('Invalid satellite research snapshot path or size')
+            json.loads(path.read_text())
+            evidence.append((path,name))
+    with bundle(destination, files+extra+[qth_path]+[p for p,n in evidence]) as out:
         db = out/'satdb'; db.mkdir()
         for p in files + extra: shutil.copyfile(p,db/p.name)
         shutil.copyfile(qth_path,out/'qth.json')
+        for path,name in evidence:
+            target=out/name;target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(path,target)
         (out/'policy.json').write_text(json.dumps(dict(max_tle_age_days=max_age_days, identity_confirmed_by_psd=False)))
     return verify(destination)
 

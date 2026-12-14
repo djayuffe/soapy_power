@@ -1,0 +1,6 @@
+[
+  {"norad":69101,"field":"physical_identity","value":"Taijing-3-05B / 泰景三号05B星","status":"provisional","source":"User-provided research assessment, 2026-12-13","claimed_primary_source":"Jonathan McDowell GCAT (not independently checked)","source_url":"https://planet4589.org/space/gcat/","note":"Do not replace OBJECT E / Unknown 2026-106E without a verified catalog-to-payload association."},
+  {"norad":69101,"field":"operator","value":"Minospace / Weina","status":"provisional","source":"User-provided research assessment, 2026-12-13"},
+  {"norad":69101,"field":"mission","value":"Commercial optical Earth observation","status":"provisional","source":"User-provided research assessment, 2026-12-13"},
+  {"norad":69101,"field":"downlink_hz","value":401500000,"modulation":"Unknown in supplied assessment","status":"unverified","source":"User-provided research assessment, citing ISS Tracker 2026-10-21","note":"Retain alongside SatNOGS FSK/9600 claim; neither is independently decoded here."}
+]
