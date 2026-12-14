@@ -44,7 +44,7 @@ soapy_power_calibration baseline terminated.jsonl \
 Use actual termination temperature and impedances. A single terminator measures
 a baseline, not both receiver gain and noise. For absolute calibration, capture
 known tone on/off pairs over a rectangular RF/baseband grid using
-[bladerf-tone.json](examples/calibration/bladerf-tone.json). Fill its null source
+[bladerf-tone.json](../examples/calibration/bladerf-tone.json). Fill its null source
 levels with actual measured values. Set each tune to `RF - baseband` for an
 ordinary noninverted path. External converters/conjugation require the mapping
 specified in CALIBRATION.md. Then:
@@ -132,7 +132,7 @@ Primary references:
 
 ## bladeRF1 + XB-200 surveys and per-center DC
 
-[tools/bladerf](tools/bladerf/README.md) holds a measured x40 + XB-200 survey pipeline
+[tools/bladerf](../tools/bladerf/README.md) holds a measured x40 + XB-200 survey pipeline
 (42–3800 MHz, stage gains with a live headroom guard) and a per-center DC calibration.
 A DC value measured at one frequency does not carry over to frequencies tens of MHz away:
 on 2026-11-16, nearest-anchor reuse left a median residual of 0.028 (normalized IQ),

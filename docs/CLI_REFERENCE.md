@@ -1,77 +1,66 @@
-soapy_power
-===========
+# Command-line reference and measurement conventions
 
-Obtain power spectrum from SoapySDR devices (RTL-SDR, Airspy, SDRplay, HackRF, bladeRF, USRP, LimeSDR, etc.)
+Options of `soapy_power`, numerical and radio conventions, and where each measurement workflow is documented. Start with the [project overview](../README.md); the [documentation index](README.md) lists every guide.
 
-The current project overview and control guide is in `README.md <README.md>`_.
-See `the GUI guide <docs/GUI.md>`_ for pause, resume, abort, retry and repeat semantics, and
-`the satellite superscan guide <docs/SUPERSCAN.md>`_ for the B200 satellite-band survey,
-Doppler tracking and identification.
+## Requirements
 
-Requirements
-------------
-
-- `Python 3 <https://www.python.org>`_
-- `NumPy <http://www.numpy.org>`_
+- [Python 3](https://www.python.org)
+- [NumPy](http://www.numpy.org)
 - SoapySDR Python bindings and the driver for your SDR (installed separately)
-- `SimpleSoapy <https://github.com/xmikos/simplesoapy>`_
-- `SimpleSpectral <https://github.com/xmikos/simplespectral>`_
-- Optional: `pyFFTW <https://github.com/pyFFTW/pyFFTW>`_ (optional FFTW backend)
-- Optional: `SciPy <https://www.scipy.org>`_ (optional SciPy FFT backend)
+- [SimpleSoapy](https://github.com/xmikos/simplesoapy)
+- [SimpleSpectral](https://github.com/xmikos/simplespectral)
+- Optional: [pyFFTW](https://github.com/pyFFTW/pyFFTW) (optional FFTW backend)
+- Optional: [SciPy](https://www.scipy.org) (optional SciPy FFT backend)
 
 SciPy and pyFFTW provide optional accelerated FFT backends. Performance and
 memory use depend on FFT size, backend, thread count and the host system.
 
-Local browser GUI
------------------
+## Local browser GUI
 
-Run ``python -m soapypower.gui --repo /path/to/soapy_power`` (Python 3.9+),
-or ``soapy_power_gui`` after installation. The local workspace displays saved
+Run `python -m soapypower.gui --repo /path/to/soapy_power` (Python 3.9+),
+or `soapy_power_gui` after installation. The local workspace displays saved
 spectra, receiver telemetry, acquisition history and report links. Acquisition
 uses the existing macOS runner; without it, saved results remain viewable.
-See `GUI instructions <docs/GUI.md>`_ for setup, supported workflows, safe stop
+See [GUI instructions](GUI.md) for setup, supported workflows, safe stop
 requests and the limits of live previews.
 
-Measurement and maintenance
----------------------------
+## Measurement and maintenance
 
-Use `AUTO_CALIBRATION.md <AUTO_CALIBRATION.md>`_ for capability discovery,
+Use [AUTO_CALIBRATION.md](AUTO_CALIBRATION.md) for capability discovery,
 guided calibration and automatic source-hook capture with measured acceptance
-and independent validation. ``assist --offline`` works without SDR bindings.
+and independent validation. `assist --offline` works without SDR bindings.
 
-See `RUNTIME_AUDIT.md <RUNTIME_AUDIT.md>`_ for timing, execution order,
+See [RUNTIME_AUDIT.md](audits/RUNTIME_AUDIT.md) for timing, execution order,
 queue/failure behavior, numerical edge cases and soft real-time limitations.
 
-Start with `CALIBRATION_STEPS.md <CALIBRATION_STEPS.md>`_ for the complete
-measurement sequence and `SDR_DEVICE_GUIDE.md <SDR_DEVICE_GUIDE.md>`_ for
+Start with [CALIBRATION_STEPS.md](CALIBRATION_STEPS.md) for the complete
+measurement sequence and [SDR_DEVICE_GUIDE.md](SDR_DEVICE_GUIDE.md) for
 architecture, gain, DC/IQ, filtering, impedance and clock considerations by family.
 
-See `OPERATIONS.md <OPERATIONS.md>`_ for receiver bring-up, architecture/DC
+See [OPERATIONS.md](OPERATIONS.md) for receiver bring-up, architecture/DC
 choices, physical calibration and recurring reference checks.
-`RADIO_THEORY.md <RADIO_THEORY.md>`_ defines the mathematical contracts;
-`DEVELOPMENT.md <DEVELOPMENT.md>`_ describes backend tests and package checks.
+[RADIO_THEORY.md](RADIO_THEORY.md) defines the mathematical contracts;
+[DEVELOPMENT.md](DEVELOPMENT.md) describes backend tests and package checks.
 
-See `BLADERF.md <BLADERF.md>`_ for bladeRF RX calibration and manual DC/IQ controls.
+See [BLADERF.md](BLADERF.md) for bladeRF RX calibration and manual DC/IQ controls.
 
-See `CALIBRATION.md <CALIBRATION.md>`_ for RTL-SDR/75 ohm termination,
+See [CALIBRATION.md](CALIBRATION.md) for RTL-SDR/75 ohm termination,
 antennas, measured tone and hot/cold calibration workflows.
-`REMEDIATION.md <REMEDIATION.md>`_ documents JSON v2, binary v3, exact targets
+[REPORT_REMEDIATION.md](audits/REPORT_REMEDIATION.md) documents JSON v2, binary v3, exact targets
 and partial/timing/queue integrity policies.
 
-See `SPURS.md <SPURS.md>`_ for the direct-conversion signal/spur model,
+See [SPURS.md](SPURS.md) for the direct-conversion signal/spur model,
 square-wave LO harmonics, IQ images, intermodulation, Bayesian/sparse inference,
-D-optimal experiment design and the ``soapy_power_spurs`` demo/analyze/plan
+D-optimal experiment design and the `soapy_power_spurs` demo/analyze/plan
 commands. The demo and tests are synthetic; the controlled T1-T5 hardware
 programme and the 150-160 MHz control experiment have not been run.
 
-The ``soapy_power_calibration`` command provides offline ``context``, ``build``,
-``validate``, ``integrate``, ``baseline``, ``compare`` and ``from-captures`` routines without opening a radio. Run
-``soapy_power_calibration --help`` for commands. Profiles are constructed from
+The `soapy_power_calibration` command provides offline `context`, `build`,
+`validate`, `integrate`, `baseline`, `compare` and `from-captures` routines without opening a radio. Run
+`soapy_power_calibration --help` for commands. Profiles are constructed from
 actual measured tone powers; nominal receiver gain is not a dBm calibration.
 
-Usage
------
-::
+## Usage
 
     usage: soapy_power [-h] [-f Hz|Hz:Hz] [-O FILE | --output-fd NUM]
                        [-F {json,rtl_power,rtl_power_fftw,soapy_power_bin,soapy_power_bin_v3}]
@@ -325,22 +314,21 @@ Usage
       --receiver-profile RECEIVER_PROFILE
                             Measured state-bound receiver scan profile JSON
 
-Numerical accuracy and tuning
------------------------------
+## Numerical accuracy and tuning
 
 PSD values use a two-sided Welch density for complex IQ samples. Linear values
-have units of input power per Hz; logarithmic values are 10*log10(density).
+have units of input power per Hz; logarithmic values are 10\*log10(density).
 They are not calibrated dBm without device-specific calibration. Integration of
 linear density over frequency gives signal power. Zero power is represented as
 negative infinity in logarithmic output.
 
 Averages use the number of complete Welch segments and compensated float64
-accumulation. FFT computation defaults to double precision; ``--precision single``
+accumulation. FFT computation defaults to double precision; `--precision single`
 is available when throughput matters more than the additional precision. Log conversion happens after averaging.
 The radio acquisition path preserves overlap across reads, so the PSD does not
 depend on how an uninterrupted record is divided into buffers. Independent
-records submitted through the library API remain independent. Acquisition targets exactly ``bins*repeats`` samples by default; use
-``--acquisition-rounding block`` for the old block-rounded policy. Metadata
+records submitted through the library API remain independent. Acquisition targets exactly `bins*repeats` samples by default; use
+`--acquisition-rounding block` for the old block-rounded policy. Metadata
 distinguishes actual/requested counts, partial reasons, hardware sample clocks
 and host UTC read bounds. Calibrated partial acquisitions are rejected by default.
 
@@ -350,16 +338,16 @@ trade frequency resolution for leakage suppression; there is no universal best
 window. Constant detrending removes each segment's mean. DC interpolation only
 replaces the central bin and is mainly useful with boxcar.
 
-Install an accelerated backend with ``pip install '.[fft]'`` (SciPy) or
-``pip install '.[fftw]'`` (pyFFTW; not on Intel Macs, where the pyFFTW 0.15.1 x86_64
-wheel crashes on import). ``--no-pyfftw`` selects the available fallback.
-``--pow2`` rounds FFT lengths upward and therefore changes frequency resolution.
+Install an accelerated backend with `pip install '.[fft]'` (SciPy) or
+`pip install '.[fftw]'` (pyFFTW; not on Intel Macs, where the pyFFTW 0.15.1 x86_64
+wheel crashes on import). `--no-pyfftw` selects the available fallback.
+`--pow2` rounds FFT lengths upward and therefore changes frequency resolution.
 Automatic live settings use up to four PSD workers and 32 pending chunk slots,
 and acquisition chunks of about 100 ms (at least one device block, at most
 100 MiB unless a device block itself is larger). Choose explicit thread and
-queue limits for available RAM: ``--max-buffer-size`` limits
+queue limits for available RAM: `--max-buffer-size` limits
 one acquisition buffer, not the whole process, and FFT workspaces and queued
-copies also consume memory. ``--max-threads 1 --max-queue-size 1`` minimizes
+copies also consume memory. `--max-threads 1 --max-queue-size 1` minimizes
 concurrent PSD jobs. Live acquisition refuses an unbounded queue and fails explicitly on overload.
 
 Binary format version 2 always writes little-endian float32 payloads. Readers
@@ -367,34 +355,33 @@ reject truncated records, unsupported versions and invalid payload alignment.
 Writers drain on shutdown and report background failures. Supplied output file
 descriptors and streams remain owned by the caller.
 
-Run the hardware-free regression suite (unittest and pytest tests) with::
+Run the hardware-free regression suite (unittest and pytest tests) with:
 
     python -m pip install pytest
     python -m pytest -q tests
 
 The satellite/report tooling tests also use matplotlib, sgp4, reportlab and pypdf and
-skip themselves when those are missing. See `DEVELOPMENT.md <DEVELOPMENT.md>`_.
+skip themselves when those are missing. See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 SciPy enables an additional reference comparison. Real device tuning, gain
 calibration, driver behavior and sustained acquisition require hardware testing.
 
 Welch batch sizes respect a conservative application workspace budget per
 worker (64 MiB by default), excluding queued input, driver and backend caches. Windows are DFT-periodic for both odd and even FFT
-lengths; Tukey alpha=0 is boxcar and alpha=1 is Hann. ``--fft-threads`` controls
-threads per pyFFTW transform (default 1) independently of ``--max-threads`` PSD
+lengths; Tukey alpha=0 is boxcar and alpha=1 is Hann. `--fft-threads` controls
+threads per pyFFTW transform (default 1) independently of `--max-threads` PSD
 workers, avoiding nested CPU oversubscription by default.
 
-Radio and IQ conventions
-------------------------
+## Radio and IQ conventions
 
 Input is complex CF32 IQ from SoapySDR, interpreted as I + jQ. A positive
 baseband tone maps above the tuned frequency by default; no one-sided factor
-of two is applied. ``--iq-conjugate`` explicitly reverses baseband orientation
+of two is applied. `--iq-conjugate` explicitly reverses baseband orientation
 when an IQ convention or external signal chain requires it. It does not
 estimate or automatically correct IQ imbalance.
 
-Low-side translation uses RF = LO + IF with ``--lnb-lo``. Negative LO offsets
-remain useful for upconverters. ``--lnb-high-side`` uses RF = LO - IF, mirrors
+Low-side translation uses RF = LO + IF with `--lnb-lo`. Negative LO offsets
+remain useful for upconverters. `--lnb-high-side` uses RF = LO - IF, mirrors
 the frequency axis and emits ascending RF bins. An even FFT has one Nyquist
 endpoint, so its mirrored interval uses the opposite endpoint. Output follows
 the device's actual reported tuning; quantized tuning can change requested
@@ -409,7 +396,7 @@ reads and frequency hops; a blocking driver call or queued computation can delay
 return. Existing asynchronous work drains before shutdown.
 
 FFT bin spacing is fs/N. Window equivalent noise bandwidth (ENBW), logged at
-setup, is fs*sum(w**2)/sum(w)**2; it is 1.5 bins for periodic Hann and one bin
+setup, is fs\*sum(w\**2)/sum(w)*\*2; it is 1.5 bins for periodic Hann and one bin
 for boxcar. These are distinct quantities: narrower FFT spacing alone does not
 remove window leakage or resolve arbitrarily close signals. Raw segment counts
 are not counts of statistically independent averages when windows overlap.
@@ -418,11 +405,11 @@ A coherent unit complex tone integrates to unit input power; a unit real cosine
 integrates to one half. Integrating an arbitrary windowed record returns its
 window-weighted mean-square power. Cropping, DC interpolation and detrending
 change the measured band or signal, so full-band energy identities must be
-applied before those operations. ``-n`` specifies integration length in FFT-sized
+applied before those operations. `-n` specifies integration length in FFT-sized
 sample blocks; Welch segment count also depends on overlap.
 
 Neither uncalibrated IQ amplitude nor device gain is enough to label values as
-dBm, dBm/Hz or calibrated dBFS. An explicit measured ``--calibration`` profile
+dBm, dBm/Hz or calibrated dBFS. An explicit measured `--calibration` profile
 now enables input-referred dBm/Hz or mW/Hz with strict context/range checks. Absolute measurements need a defined IQ scale,
 receiver gain/frequency calibration, impedance convention and external reference.
 AGC, clipping, LO feedthrough, IQ images and analog filtering can change a
@@ -436,27 +423,26 @@ file. Text output retains float64 values. Binary reads validate frequency
 geometry and limit payloads to 256 MiB by default; the formatter's constructor
 can change or disable that limit for trusted larger records.
 
-Architecture, DC and measured calibration
------------------------------------------
+## Architecture, DC and measured calibration
 
-See `RADIO_THEORY.md <RADIO_THEORY.md>`_ for the architecture matrix, mathematical
+See [RADIO_THEORY.md](RADIO_THEORY.md) for the architecture matrix, mathematical
 contract, DC choices, reference-plane calibration procedure, profile schema and
 measurement limits.
 
 New options are explicit and optional:
 
-- ``--dc-correction default|on|off`` and ``--iq-correction default|on|off`` use
+- `--dc-correction default|on|off` and `--iq-correction default|on|off` use
   capability-checked driver controls. Default preserves driver correction policy.
-- ``--tune-args OFFSET=250000`` forwards frequency arguments to supporting drivers.
+- `--tune-args OFFSET=250000` forwards frequency arguments to supporting drivers.
   Do not assume a particular artifact position from this value alone.
-- ``--dc-mask-width HZ --dc-offset HZ`` exclude a known raw-baseband artifact as
+- `--dc-mask-width HZ --dc-offset HZ` exclude a known raw-baseband artifact as
   NaN without inventing power. Conjugation and high-side conversion are handled.
-- ``--remove-dc`` now requires boxcar and at least three bins. Use exclusion for
+- `--remove-dc` now requires boxcar and at least three bins. Use exclusion for
   window-spread contamination rather than one-bin interpolation.
-- ``--calibration profile.json`` applies a measured RF-by-baseband response grid
+- `--calibration profile.json` applies a measured RF-by-baseband response grid
   only for matching actual settings, fixed gain and frequencies inside its range.
-  It converts density to dBm/Hz (or mW/Hz with ``--linear``).
-- ``-F json`` emits one standard JSON record per hop with units, hardware context,
+  It converts density to dBm/Hz (or mW/Hz with `--linear`).
+- `-F json` emits one standard JSON record per hop with units, hardware context,
   segment/window metadata, calibration provenance and explicit masked/zero bins.
 
 Profiles must come from reference measurements; none are supplied or guessed.
@@ -465,90 +451,80 @@ correction modes are also reapplied after tuning. Complete hardware bursts stop
 a sweep instead of being joined across a discontinuity. FFTW transform thread
 counts are now per PSD instance rather than a library-global setting.
 
-Ettus/USRP and noise diagnostics
---------------------------------
+## Ettus/USRP and noise diagnostics
 
-See `ETTUS.md <ETTUS.md>`_ for USRP clock, reference-lock and calibration
-controls. `NOISE_CALIBRATION_AUDIT.md <NOISE_CALIBRATION_AUDIT.md>`_ contains
+See [ETTUS.md](ETTUS.md) for USRP clock, reference-lock and calibration
+controls. [NOISE_CALIBRATION_AUDIT.md](NOISE_CALIBRATION_AUDIT.md) contains
 the colored Mermaid workflow and offline complex IQ noise analysis. Run
-``soapy_power_noise_audit --help`` for the diagnostic CLI.
+`soapy_power_noise_audit --help` for the diagnostic CLI.
 
-Automated experiments and instrument control
---------------------------------------------
+## Automated experiments and instrument control
 
-``soapy_power_experiment`` plans, runs and analyses interleaved-grid surveys
+`soapy_power_experiment` plans, runs and analyses interleaved-grid surveys
 (default 100–300 MHz) with fit/holdout separation, tune-settling sweeps and a
-SCPI CW-generator hook (``tools/scpi_source_hook.py``). ``soapy_power_experiment
-dry-run DIR`` exercises the whole pipeline against a simulated rig. Results are
-relative and uncalibrated; see `EXPERIMENTS.md <EXPERIMENTS.md>`_.
+SCPI CW-generator hook (`tools/scpi_source_hook.py`). `soapy_power_experiment dry-run DIR` exercises the whole pipeline against a simulated rig. Results are
+relative and uncalibrated; see [EXPERIMENTS.md](EXPERIMENTS.md).
 
-Receiver and external-LNA characterization
-------------------------------------------
+## Receiver and external-LNA characterization
 
-See `RECEIVER_CHARACTERIZATION.md <RECEIVER_CHARACTERIZATION.md>`_ for
+See [RECEIVER_CHARACTERIZATION.md](RECEIVER_CHARACTERIZATION.md) for
 multi-temperature receiver/cascade fitting, CW validation and correlated
-uncertainty. Run ``soapy_power_calibration characterize --help``.
+uncertainty. Run `soapy_power_calibration characterize --help`.
 
-Optional relative PSD equalization
-----------------------------------
+## Optional relative PSD equalization
 
-Use ``soapy_power_calibration equalize --help`` for bounded, opt-in shaping
-from a measured calibration profile. See `EQUALIZATION.md <EQUALIZATION.md>`_
+Use `soapy_power_calibration equalize --help` for bounded, opt-in shaping
+from a measured calibration profile. See [EQUALIZATION.md](EQUALIZATION.md)
 for regularization, residual bias and separation from absolute power calibration.
 
-Validated response flattening
------------------------------
+## Validated response flattening
 
-See `FLATTENING.md <FLATTENING.md>`_ for attenuation-only equalization, usable
+See [FLATTENING.md](FLATTENING.md) for attenuation-only equalization, usable
 bands, uncertainty-weighted response smoothing and independent holdout checks.
 
-Passive reference diagnostics
------------------------------
+## Passive reference diagnostics
 
-See `PASSIVE_REFERENCES.md <PASSIVE_REFERENCES.md>`_ for overlapping IF
+See [PASSIVE_REFERENCES.md](PASSIVE_REFERENCES.md) for overlapping IF
 response fitting, gain-state comparisons and selected-IQ diagnostics.
 These are relative/diagnostic tools, not public-signal absolute calibration.
 
-Execution and integration audit
--------------------------------
+## Execution and integration audit
 
-See `EXECUTION_AUDIT.md <EXECUTION_AUDIT.md>`_ for v1.12.1 fixes, regression
+See [EXECUTION_AUDIT.md](audits/EXECUTION_AUDIT.md) for v1.12.1 fixes, regression
 checks, async ownership and source-evidence publication contracts.
 
-USB hopping and elapsed deadlines
----------------------------------
+## USB hopping and elapsed deadlines
 
-``--reopen-stream`` closes the current RX stream before each hop, applies tuning,
+`--reopen-stream` closes the current RX stream before each hop, applies tuning,
 fixed gain and corrections while stopped, and opens a fresh stream before the
 settling/discard/lock checks. It also applies to repeated measurements at the
-same frequency and supports ``--tune-args``. This can avoid queued end-of-burst
+same frequency and supports `--tune-args`. This can avoid queued end-of-burst
 packets and overflows during USB USRP retuning. It takes precedence over
-``--reset-stream`` when both are selected. Default streaming behavior is unchanged.
+`--reset-stream` when both are selected. Default streaming behavior is unchanged.
 
-``--deadline-policy finish-hop`` checks elapsed time between hops, finishing the
-current acquisition before stopping. The default ``interrupt`` retains the
+`--deadline-policy finish-hop` checks elapsed time between hops, finishing the
+current acquisition before stopping. The default `interrupt` retains the
 existing within-hop deadline behavior and partial-data policy. Finishing a hop
 can exceed the requested duration by its remaining tune/settle/acquisition time;
 blocking driver calls and writer draining can add latency. SIGINT/SIGTERM,
 output errors, settling timeouts and timestamp/overflow checks remain active.
-Metadata records ``deadline_policy`` and ``stream_reopened_per_hop``. A time limit
+Metadata records `deadline_policy` and `stream_reopened_per_hop`. A time limit
 can leave a final sweep incomplete even when every saved hop is complete.
 
 Runnable USB USRP capture and streaming heatmap examples are in
-`examples/ettus <examples/ettus/README.md>`_. They include ten-minute
+[examples/ettus](../examples/ettus/README.md). They include ten-minute
 100–200 MHz, 400–500 MHz and 44–1000 MHz surveys, with explicit receiver
 selection and plotting/measurement limitations.
 
-The heatmap example also offers ``--mode weighted-mean`` with normalized
+The heatmap example also offers `--mode weighted-mean` with normalized
 linear-power overlap fusion and an explicit LO exclusion width. The
-`2.4 GHz example <examples/ettus/README.md#smoother-24-ghz-display-with-redundant-overlapping-hops>`_
+[2.4 GHz example](../examples/ettus/README.md#smoother-24-ghz-display-with-redundant-overlapping-hops)
 uses redundant hops to avoid relying on DC/filter-edge samples. Raw peak output
 remains available; these display operations do not establish a power calibration.
 
-RF validity, calibration and the missing measurements
------------------------------------------------------
+## RF validity, calibration and the missing measurements
 
-`MEASUREMENT_ROADMAP.md <MEASUREMENT_ROADMAP.md>`_ distinguishes transport
+[MEASUREMENT_ROADMAP.md](MEASUREMENT_ROADMAP.md) distinguishes transport
 integrity, RF-state validity, relative artefact suppression and traceable
 calibration. It documents the five-minute full-range comparison, remaining
 LO/DC/lock/DSP/overlap questions, physical references and a practical calibration
@@ -557,8 +533,7 @@ The driver-accepted 42–6008 MHz experiments extend beyond Ettus's published
 70 MHz–6 GHz RF operating range; successful streaming does not certify those
 outer frequencies. See the roadmap's primary-source references and scope notes.
 
-Receiver quality and comparison algorithms
-------------------------------------------
+## Receiver quality and comparison algorithms
 
 The main scanner supports optional raw headroom gates, durable rejected-IQ
 evidence, state-bound gain/DC profiles, RF readback snapshots and mask-aware
@@ -566,18 +541,17 @@ positive-support scan planning. Portable offline analysis provides area-overlap
 rebinning, provenance-preserving fusion, exact-state terminated-noise ratios,
 common-band IQ/held-out phase analysis and diagnostic spur recurrence checks.
 
-See `Receiver quality examples <examples/receiver_quality/README.md>`_ and the
-`implementation gap ledger <IMPLEMENTATION_GAPS.md>`_ for commands, validation
+See [Receiver quality examples](../examples/receiver_quality/README.md) and the
+[implementation gap ledger](audits/IMPLEMENTATION_GAPS.md) for commands, validation
 scope and physical-reference requirements. These controls do not imply absolute
 power, NF or coherent RF phase calibration.
 
-Typed telemetry and reference models
-------------------------------------
+## Typed telemetry and reference models
 
-Use ``--telemetry-policy`` for age-qualified temperature/reference/fixture
-validity and ``soapy_power_telemetry`` for inventory, reference-trained thermal
+Use `--telemetry-policy` for age-qualified temperature/reference/fixture
+validity and `soapy_power_telemetry` for inventory, reference-trained thermal
 and settling models, and exposed digital filter phase/response analysis.
 Receiver profiles can bind telemetry requirements. The optional isolated
 SoapyUHD extension exposes hidden IQ tracking and typed native filter/format
-metadata. See `Telemetry examples <examples/ettus/TELEMETRY.md>`_ for commands,
+metadata. See [Telemetry examples](../examples/ettus/TELEMETRY.md) for commands,
 build instructions, synthetic schemas and physical validation boundaries.

@@ -345,10 +345,8 @@ the software does not infer a cause from the existing data.
 - Error bars must use NaN, not `None`.
 - Do not overwrite `run_session.sh` while a session is running.
 - Read the status of a specific session ID; do not use `ls -t | head`.
-- Results copied into the repository belong in `docs/results/<id>/` and need
-  `git add -f` if the path is normally ignored.
-- `edit_version` on an owner artifact must omit `shared_live`; never republish
-  an old local file over the live artifact page.
+- Do not copy session reports into the repository: pass timings, sky tracks and
+  horizon profiles can locate the observer. Keep them under the ignored `sessions/`.
 - No claim about the 150–160 MHz cause is permitted before a controlled run.
 
 ## 14. References

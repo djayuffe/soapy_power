@@ -52,7 +52,7 @@ motherboard zero); this application does not implement multi-board timing.
 2. Measured application power calibration establishes a reference plane using
    a known tone, calibrated hot/cold noise source, or independently known NF.
    Follow [CALIBRATION.md](CALIBRATION.md) and start with
-   [ettus-tone.json](examples/calibration/ettus-tone.json). Null source powers
+   [ettus-tone.json](../examples/calibration/ettus-tone.json). Null source powers
    deliberately require real measurements. Keep gain fixed and measure every
    RF/baseband grid cell, including signal-off observations.
 3. UHD power-reference calibration is a separate, hardware-dependent API and

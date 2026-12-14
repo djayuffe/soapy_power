@@ -87,7 +87,7 @@ capture behavior of a particular receiver/driver combination.
   publication. File metadata checks address ordinary concurrent mutation, not a
   hostile filesystem forging identity/time metadata.
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for reproduction commands and
-[AUDIT.md](AUDIT.md) for the actual validation results. No physical SDR, sustained
+See [DEVELOPMENT.md](../DEVELOPMENT.md) for reproduction commands and
+[SDR_ARCHITECTURE_AUDIT.md](SDR_ARCHITECTURE_AUDIT.md) for the actual validation results. No physical SDR, sustained
 hardware throughput, RF linearity or absolute measurement uncertainty was certified
 by these software checks.

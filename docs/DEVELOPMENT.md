@@ -88,8 +88,9 @@ Review the diff and run `git diff --check`, `ruff check --select E9,F soapypower
 and `shellcheck -S warning tools/macos_runner/*.sh`. The GUI (with its job worker and service manager), the queue runner, the scan supervisor and the report
 publication modules are kept in `ruff format` style (settings in `pyproject.toml`; CI checks the list in
 `.github/workflows/tests.yml`); format a file you add to that list instead of the whole tree. Update README/help when flags change,
-RADIO_THEORY.md when numerical or hardware contracts change, OPERATIONS.md for
-procedures and AUDIT.md with actual test environments and known limitations.
+[RADIO_THEORY.md](RADIO_THEORY.md) when numerical or hardware contracts change,
+[OPERATIONS.md](OPERATIONS.md) for procedures, the [changelog](../CHANGELOG.md) for every
+release, and the [audit index](audits/README.md) with actual test environments and known limitations.
 Keep legacy binary/CSV compatibility explicit; JSON has a versioned record and
 separate missing/zero indices. A calibration schema change requires an explicit
 compatibility policy and tests. Existing version-1 profiles without a measurement
@@ -110,6 +111,6 @@ partial-result, settling, v3 checksum and measured-manifest fault tests. Run
 interval checks against exact rational float-input widths. This is a finite
 seeded test, not an exhaustive proof for all floating inputs.
 
-See [REMEDIATION.md](REMEDIATION.md) for per-finding disposition and remaining
+See [REPORT_REMEDIATION.md](audits/REPORT_REMEDIATION.md) for per-finding disposition and remaining
 architecture/metrology limits, and [CALIBRATION.md](CALIBRATION.md) for real
 RTL-SDR/termination/tone/noise procedures.

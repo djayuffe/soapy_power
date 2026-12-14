@@ -8,7 +8,7 @@ Follow [the complete numbered procedure](CALIBRATION_STEPS.md) and consult the
 [SDR device-family guide](SDR_DEVICE_GUIDE.md) before selecting hardware settings.
 
 Use [OPERATIONS.md](OPERATIONS.md) for basic acquisition, [RADIO_THEORY.md](RADIO_THEORY.md)
-for the estimator and [REMEDIATION.md](REMEDIATION.md) for integrity/version changes.
+for the estimator and [REPORT_REMEDIATION.md](audits/REPORT_REMEDIATION.md) for integrity/version changes.
 The analysis commands work offline on JSON captures. The explicit `assist` and
 `auto` commands add capability-driven preparation and guided/source-hook capture;
 see [AUTO_CALIBRATION.md](AUTO_CALIBRATION.md). They never enable a bias tee.
@@ -87,7 +87,7 @@ not an absolute antenna temperature or a gain calibration.
 
 ## Build a measured grid from captures
 
-Copy an appropriate template from [examples/calibration](examples/calibration).
+Copy an appropriate template from [examples/calibration](../examples/calibration).
 Its frequencies and offsets are example geometry, while physical source values
 are deliberately null. Fill measured values, source identification and actual
 capture paths. Paths are relative to the manifest file. Do not use a template
@@ -130,7 +130,7 @@ then integrated using bin-support intersections; it does not average dB values.
 
 ### Tone method
 
-Start with [tone.json](examples/calibration/tone.json). Supply `input_dbm` at the
+Start with [tone.json](../examples/calibration/tone.json). Supply `input_dbm` at the
 source plane and `path_loss_db` to the stated receiver input reference plane.
 The effective injected level is their difference. The on/off captures are
 integrated over the same band and source-off power is subtracted in linear
@@ -146,7 +146,7 @@ unless its accuracy and path loss meet the stated measurement requirements.
 
 ### Hot/cold or ENR method
 
-Start with [hot-cold.json](examples/calibration/hot-cold.json). Provide effective
+Start with [hot-cold.json](../examples/calibration/hot-cold.json). Provide effective
 source temperatures or measured cold physical temperature and calibrated ENR at
 each RF point. With ENR, the source-plane hot temperature is
 `Th = Tc + 290*10^(ENR_dB/10)`; cold temperature is not silently set to 290 K.
@@ -172,7 +172,7 @@ standard limitations of noise-source methods
 
 ### Terminator plus independently known noise figure
 
-Start with [known-nf.json](examples/calibration/known-nf.json). Supply an actual
+Start with [known-nf.json](../examples/calibration/known-nf.json). Supply an actual
 applicable `noise_figure_db` for each cell. The workflow computes
 `Te = 290*(10^(NF/10)-1)` and derives scale from `qc = G_raw*k*(Tc+Te)`.
 This is **conditional on the supplied NF**, not a measurement of NF from one load.

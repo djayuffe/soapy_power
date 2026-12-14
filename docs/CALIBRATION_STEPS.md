@@ -187,7 +187,7 @@ can still fade between observations.
 
 ## 8. Measure an absolute CW grid
 
-Copy [tone.json](examples/calibration/tone.json) and create its capture directory.
+Copy [tone.json](../examples/calibration/tone.json) and create its capture directory.
 Keep its source powers null until measured values are available. In an ordinary
 noninverted receiver without an external converter, `tune = RF − baseband`:
 
@@ -228,7 +228,7 @@ filled manifest alongside the generated profile.
 
 ## 9. Measure hot/cold noise and receiver noise figure
 
-Use [hot-cold.json](examples/calibration/hot-cold.json) with a calibrated noise
+Use [hot-cold.json](../examples/calibration/hot-cold.json) with a calibrated noise
 source and its frequency-dependent ENR, uncertainty and cold temperature. Capture
 hot/cold at identical receiver state, source position and integration geometry.
 Measure path loss and its physical temperature. For matched passive loss L:
@@ -246,7 +246,7 @@ source may enter through more than the displayed RF band. Software PSD shaping
 cannot fix an unmodeled image response. Negative fitted noise temperatures are
 an inconsistency to investigate, not values to clip silently.
 
-A [known-NF template](examples/calibration/known-nf.json) supplies a conditional
+A [known-NF template](../examples/calibration/known-nf.json) supplies a conditional
 scale only when NF is independently characterized for that frequency, gain,
 impedance and temperature. An advertised typical NF is not such evidence.
 
@@ -260,7 +260,7 @@ same downstream chain between baseline and LNA measurements. This produces a
 characterization report, not a live power profile.
 
 Reserve independent RF frequencies, baseband offsets and source levels before
-fitting. Use [independent-holdouts.json](examples/calibration/independent-holdouts.json)
+fitting. Use [independent-holdouts.json](../examples/calibration/independent-holdouts.json)
 and [response validation](FLATTENING.md). Freeze the candidate before inspecting
 holdout outcomes. Include source/path calibration, mismatch, drift, temperature,
 repeatability, interpolation and bandwidth/estimator effects in the uncertainty

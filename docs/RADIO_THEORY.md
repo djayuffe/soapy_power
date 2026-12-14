@@ -219,7 +219,7 @@ memory. Performance choices require workload and hardware benchmarks.
 
 ## Measurement integrity and expanded calibration workflows
 
-See [REMEDIATION.md](REMEDIATION.md) for the updated mean-residual invariant,
+See [REPORT_REMEDIATION.md](audits/REPORT_REMEDIATION.md) for the updated mean-residual invariant,
 transactional framing, exact acquisition targets, timestamp confidence and
 versioned support geometry. JSON v2 uses fractional bin-support integration by
 default. Binary v3 preserves float64 and metadata with per-record checksums.
