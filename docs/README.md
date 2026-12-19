@@ -2,7 +2,7 @@
 
 Start with the [project overview](../README.md). Changes per release are in the [changelog](../CHANGELOG.md).
 
-Current release: [1.15.0 - features, upgrade notes and validation](RELEASE_1.15.0.md).
+Current release: [1.15.1 - fixes, features, upgrade notes and validation](RELEASE_1.15.1.md).
 
 ## Getting started
 

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.15.1 - 2026-12-19
+
+Recommended patch release for v1.15.0. Includes every satellite-radio, QFH,
+observatory and compressed-capture improvement from 1.15.0, plus the maintenance
+and CI fixes below. See the [full release notes](docs/RELEASE_1.15.1.md).
 
 ### Fixed
 
@@ -10,6 +14,13 @@
 ### CI
 
 - Cancel superseded branch and pull-request validation runs automatically, while keeping release tags in independent concurrency groups.
+
+### Validation
+
+- Three deterministic maintenance regressions cover cleanup ordering, terminal publication and cleanup-error recovery; the two race tests fail against the pre-fix implementation.
+- The corrective commit passed all seven hosted jobs across Linux, Windows and both macOS architectures, including configured FFT backends, numerical fuzzing, builds and console smoke tests.
+- Local fix validation: 1,161 tests and 112 subtests passed, one optional skip; 114 focused lifecycle/GUI tests and 50 Python 3.9.6 maintenance handoffs also passed.
+- Release packages are built as a source archive and wheel, checked with Twine and installed separately for smoke testing; SHA-256 checksums accompany the assets.
 
 ## 1.15.0 - 2026-12-19
 

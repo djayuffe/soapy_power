@@ -1,5 +1,8 @@
 # soapy_power 1.15.0
 
+Superseded by [v1.15.1](RELEASE_1.15.1.md), which includes the maintenance-state
+race and CI fixes. The original v1.15.0 tag and release assets are unchanged.
+
 Released 19 December 2026. This feature release builds on v1.14.0 with satellite radio tools,
 integrated antenna previews and reliable reporting of compressed captures.
 
