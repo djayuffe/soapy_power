@@ -1025,7 +1025,6 @@ def synthetic_scan(path, start_hz, stop_hz, hop_hz, passes=6, rate_hz=56e6, bins
     t_s counts from time_origin_s at 0.05 s per record.
     """
     import datetime
-    from pathlib import Path
     rng = np.random.default_rng(seed)
     step = rate_hz / bins
     n = int(round((retained_hz or rate_hz) / step))

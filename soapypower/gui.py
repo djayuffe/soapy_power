@@ -612,6 +612,7 @@ def resolve_report_failures(jobs):
     Keep original exit codes and outcomes for audit; only the active alert is
     resolved. Compare recorded times rather than status-file modification order.
     """
+
     def instant(job, key):
         try:
             value = datetime.datetime.fromisoformat(job.get(key, '').replace('Z', '+00:00'))
@@ -716,8 +717,7 @@ def job_summary(job):
     elif result == 'superscan_gain_unqualified':
         reason = fields.get('REASON')
         text = (
-            'Gain calibration did not qualify a gain ({}); nothing was recorded.'.format(reason)
-            + failure_hint(reason)
+            'Gain calibration did not qualify a gain ({}); nothing was recorded.'.format(reason) + failure_hint(reason)
             if reason
             else 'No gain passed the headroom and burst-reserve check; nothing was recorded.'
         )
@@ -2529,14 +2529,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, result)
             elif url.path == '/api/satellites/icon':
                 from soapypower.satellite_media import icon
+
                 self.send(200, icon(parse_qs(url.query).get('norad', [''])[0]), 'image/svg+xml')
             elif url.path == '/api/satellites/photo':
                 from soapypower.satellite_media import photo
+
                 try:
-                    raw,kind=photo(control.sessions,parse_qs(url.query).get('norad',[''])[0])
-                    self.send(200,raw,kind)
-                except (ValueError,OSError) as error:
-                    self.send(502,{'error':'Catalog photo unavailable; illustrative icon retained'})
+                    raw, kind = photo(control.sessions, parse_qs(url.query).get('norad', [''])[0])
+                    self.send(200, raw, kind)
+                except (ValueError, OSError):
+                    self.send(502, {'error': 'Catalog photo unavailable; illustrative icon retained'})
             elif url.path == '/api/satellites/traceback-job':
                 from soapypower.traceback_jobs import status
 
@@ -2736,7 +2738,8 @@ class Handler(BaseHTTPRequestHandler):
                 < n
                 <= (
                     (12 * 1024 * 1024 if self.path == '/api/radio/decode' else 4 * 1024 * 1024)
-                    if self.path in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job', '/api/radio/decode')
+                    if self.path
+                    in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job', '/api/radio/decode')
                     else 16384
                 )
                 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json'
@@ -2755,11 +2758,21 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Invalid request ID')
             fingerprint = hashlib.sha256((self.path + json.dumps(data, sort_keys=True)).encode()).hexdigest()
             if self.path == '/api/radio/decode':
-                if not c.radio_decode_lock.acquire(blocking=False):raise RuntimeError('Packet decoder is busy; retry when it finishes')
+                if not c.radio_decode_lock.acquire(blocking=False):
+                    raise RuntimeError('Packet decoder is busy; retry when it finishes')
                 try:
-                    answer=subprocess.run([c.satellites.python(),'-m','soapypower.packet_radio'],input=json.dumps(data),text=True,capture_output=True,timeout=45,cwd=c.repo,env=dict(os.environ,PYTHONPATH=str(c.repo)))
-                    if answer.returncode:raise ValueError(answer.stderr[-1000:] or 'Packet decoding failed')
-                    self.send(200,json.loads(answer.stdout))
+                    answer = subprocess.run(
+                        [c.satellites.python(), '-m', 'soapypower.packet_radio'],
+                        input=json.dumps(data),
+                        text=True,
+                        capture_output=True,
+                        timeout=45,
+                        cwd=c.repo,
+                        env=dict(os.environ, PYTHONPATH=str(c.repo)),
+                    )
+                    if answer.returncode:
+                        raise ValueError(answer.stderr[-1000:] or 'Packet decoding failed')
+                    self.send(200, json.loads(answer.stdout))
                     return
                 finally:
                     c.radio_decode_lock.release()

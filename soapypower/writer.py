@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import os, sys, logging, struct, collections, io, threading, math, concurrent.futures, json, gzip
+import os, sys, logging, struct, collections, io, threading, math, concurrent.futures, json
 
 import numpy
 import hashlib

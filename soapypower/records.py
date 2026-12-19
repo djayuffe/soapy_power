@@ -1,7 +1,6 @@
 """Validate JSON spectrum records and integrate measured bins in linear power."""
 import math
 from fractions import Fraction
-import gzip
 from pathlib import Path
 
 import numpy

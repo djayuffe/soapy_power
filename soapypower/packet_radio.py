@@ -51,7 +51,7 @@ def ax25(data):
 
 
 def deframe(bits):
-    flag=(0,1,1,1,1,1,1,0);positions=[]
+    positions=[]
     shift=0
     for i,bit in enumerate(bits):
         shift=((shift<<1)|int(bit))&255

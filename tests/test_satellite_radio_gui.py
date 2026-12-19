@@ -4,7 +4,6 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from test_gui_horizon import get,post
 from test_packet_radio import bits_for_frame

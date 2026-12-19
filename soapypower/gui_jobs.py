@@ -659,9 +659,7 @@ def _worker(repo, sessions, request):
                 from tools.report_bundle import bundle
                 from soapypower.scan_report import generate
 
-                sources = sorted(
-                    list(folder.glob('attempt-*.jsonl.gz')) + list(folder.glob('attempt-*.jsonl'))
-                )
+                sources = sorted(list(folder.glob('attempt-*.jsonl.gz')) + list(folder.glob('attempt-*.jsonl')))
                 with bundle(folder / 'analysis', sources, observatory=True) as stage:
                     if spec['anti_spur'] and not interrupted:
                         from soapypower.scan_spurs import analyze_files

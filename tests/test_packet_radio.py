@@ -1,7 +1,6 @@
 import base64
 import binascii
 import io
-import json
 
 import numpy as np
 import pytest
