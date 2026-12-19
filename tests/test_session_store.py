@@ -486,3 +486,84 @@ def test_cancelled_transport_cleans_up_and_releases_admission(workspace):
     assert wait(c, answer)['state'] == 'cancelled'
     assert folder.is_dir() and not c.store.active()
     assert operation(c, 'archive')['state'] == 'completed'
+
+
+def test_maintenance_completion_waits_for_cleanup_and_releases_reservation(workspace):
+    c, _ = workspace
+    cleaning = threading.Event()
+    release = threading.Event()
+
+    def cleanup():
+        cleaning.set()
+        assert release.wait(5), 'cleanup was never released'
+
+    answer = c.store.start('test', NAME, lambda dest, update: {}, cleanup=cleanup)
+    try:
+        assert cleaning.wait(2)
+        state = next(j for j in c.store.snapshot()['jobs'] if j['id'] == answer['maintenance_id'])
+        assert state['state'] == 'running'
+        assert c.store.active()
+        with pytest.raises(RuntimeError, match='already running'):
+            c.store.action(dict(action='archive', session=NAME))
+    finally:
+        release.set()
+    assert wait(c, answer)['state'] == 'completed'
+    assert not c.store.active()
+    assert operation(c, 'archive')['state'] == 'completed'
+
+
+def test_snapshot_waits_for_terminal_publication_and_owner_release(workspace, monkeypatch):
+    import soapypower.session_store as store
+
+    c, _ = workspace
+    published = threading.Event()
+    release = threading.Event()
+    snapshot_started = threading.Event()
+    snapshot_done = threading.Event()
+    result = []
+    original = store.atomic_json
+
+    def paused_publication(path, value):
+        original(path, value)
+        if value.get('state') == 'completed':
+            published.set()
+            assert release.wait(5), 'terminal publication was never released'
+
+    monkeypatch.setattr(store, 'atomic_json', paused_publication)
+    answer = c.store.start('test', NAME, lambda dest, update: {})
+
+    def snapshot():
+        snapshot_started.set()
+        try:
+            result.append(c.store.snapshot())
+        finally:
+            snapshot_done.set()
+
+    reader = threading.Thread(target=snapshot)
+    try:
+        assert published.wait(2)
+        reader.start()
+        assert snapshot_started.wait(2)
+        assert not snapshot_done.wait(.05), 'completion exposed before its reservation was released'
+    finally:
+        release.set()
+        if reader.ident is not None:
+            reader.join(5)
+    assert snapshot_done.is_set()
+    state = next(j for j in result[0]['jobs'] if j['id'] == answer['maintenance_id'])
+    assert state['state'] == 'completed'
+    assert not c.store.active()
+
+
+def test_cleanup_failure_is_reported_and_releases_maintenance(workspace):
+    c, _ = workspace
+
+    def cleanup():
+        raise OSError('staging removal failed')
+
+    answer = c.store.start('test', NAME, lambda dest, update: {}, cleanup=cleanup)
+    state = wait(c, answer)
+    assert state['state'] == 'failed'
+    assert 'cleanup failed' in state['error'] and 'staging removal failed' in state['error']
+    assert not c.store.active()
+    assert operation(c, 'archive')['state'] == 'completed'

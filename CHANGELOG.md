@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Serialize session-maintenance snapshots with worker completion and reservation release. Finished trash/package operations no longer appear interrupted or briefly reject the next operation with HTTP 409.
+- Finish staging cleanup before publishing completion; cleanup failures are reported and no longer leave session maintenance permanently reserved.
+
 ### CI
 
 - Cancel superseded branch and pull-request validation runs automatically, while keeping release tags in independent concurrency groups.

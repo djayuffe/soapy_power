@@ -49,3 +49,19 @@ Full dataset files remain in the session and are included in packages. A process
 restart interrupts a background maintenance task; it is reported, never falsely
 marked completed or silently resumed. Disk-space checks are a preflight estimate;
 write failures preserve the source session and do not publish partial imports.
+
+## CI follow-up: maintenance completion races (2026-12-19)
+
+The v1.15.0 Ubuntu/Python 3.9 SciPy run exposed two scheduling races in session
+maintenance. A snapshot could read a running state and then see ownership already
+released, falsely labeling the operation interrupted. Conversely, the worker
+could publish completion before cleanup and ownership release, so the next
+request still received HTTP 409.
+
+Snapshots, progress publication and terminal ownership transitions now share the
+store lock. Cleanup finishes before terminal publication; publishing the final
+state and clearing the reservation form one transition. Cleanup errors produce a
+failed operation and still release ownership. Deterministic event-gated tests
+reproduce premature completion and terminal publication, and verify cleanup-error
+recovery. The existing trash-lease and HTTP package roundtrip regressions remain
+enabled; no timing allowances or test coverage were removed.

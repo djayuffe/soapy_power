@@ -71,21 +71,22 @@ class Store:
         self.cancel_event = threading.Event()
 
     def snapshot(self):
-        out = []
-        for path in sorted(self.jobs.glob('*/job.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
-            data = read_state(path)
-            if data:
-                # A persisted running job without this process's worker cannot resume by itself.
-                if data.get('state') in ('running', 'queued') and data.get('id') != self.current:
-                    data = dict(data, state='interrupted', error='Service restarted; retry the operation')
-                out.append(data)
-        trash = []
-        for path in sorted(self.trash.glob('*/entry.json')):
-            item = read_state(path)
-            if item:
-                if (path.parent / 'session').is_dir():
-                    trash.append(item)
-        return dict(jobs=out, trash=trash)
+        with self.lock:
+            out = []
+            for path in sorted(self.jobs.glob('*/job.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
+                data = read_state(path)
+                if data:
+                    # A persisted running job without this process's worker cannot resume by itself.
+                    if data.get('state') in ('running', 'queued') and data.get('id') != self.current:
+                        data = dict(data, state='interrupted', error='Service restarted; retry the operation')
+                    out.append(data)
+            trash = []
+            for path in sorted(self.trash.glob('*/entry.json')):
+                item = read_state(path)
+                if item:
+                    if (path.parent / 'session').is_dir():
+                        trash.append(item)
+            return dict(jobs=out, trash=trash)
 
     def active(self):
         with self.lock:
@@ -173,10 +174,12 @@ class Store:
             self.cancel_event.clear()
 
             def update(**changes):
-                state.update(changes)
-                atomic_json(dest / 'job.json', state)
+                with self.lock:
+                    state.update(changes)
+                    atomic_json(dest / 'job.json', state)
 
             def run():
+                terminal = dict(state='interrupted', error='Maintenance worker interrupted')
                 try:
                     update(state='running')
                     # Order: admission, store, runner, receiver. Never take Control.lock here.
@@ -184,17 +187,28 @@ class Store:
                         self.guards()
                         with self.leases():
                             result = worker(dest, update) or {}
-                    update(state='completed', finished_unix=time.time(), **result)
+                    terminal = dict(result, state='completed')
                 except Cancelled:
-                    update(state='cancelled', finished_unix=time.time())
+                    terminal = dict(state='cancelled')
                 except Exception as error:
-                    update(state='failed', error=str(error)[:1000], finished_unix=time.time())
+                    terminal = dict(state='failed', error=str(error)[:1000])
                 finally:
-                    if cleanup is not None:
-                        cleanup()
-                    with self.lock:
-                        self.current = None
-                    self.control.snapshot_cache = (0, None)
+                    try:
+                        if cleanup is not None:
+                            cleanup()
+                    except Exception as error:
+                        terminal = dict(state='failed', error='Maintenance cleanup failed: ' + str(error)[:900])
+                    finally:
+                        # Publish the terminal state and release ownership as one
+                        # transition. Snapshot readers and the next admission must
+                        # not observe one without the other.
+                        with self.lock:
+                            try:
+                                update(finished_unix=time.time(), **terminal)
+                            finally:
+                                if self.current == ident:
+                                    self.current = None
+                                self.control.snapshot_cache = (0, None)
 
             threading.Thread(target=run, name='session-' + ident, daemon=True).start()
             return dict(state='queued', maintenance_id=ident)
