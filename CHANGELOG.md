@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.15.0 - 2026-12-19
+
+Feature release: satellite radio tools, integrated QFH previews, expanded observatory views and compressed scan recovery.
+See the [full release notes](docs/RELEASE_1.15.0.md) for installation, compatibility and validation details.
+
+### Added
+
+- Receive-only experimental saved-IQ 2FSK/BPSK AX.25 packet decoding, NRZ/NRZI hypotheses,
+  optional G3RUH descrambling, CRC-16/X.25 validation and JSON/KISS exports.
+- NORAD-labeled illustrative satellite icons and optional catalog-derived photos with bounded caching and source metadata.
+- Measured carrier-offset to radial-velocity calculator, including sign conventions, fixed-bias correction,
+  acquisition timestamps and frequency uncertainty; optional tracking of a selected measured spectral line.
+- Structured QFH geometry controls, exploratory 137.5/435 MHz starting scenarios and interactive draft
+  wire and receive-lobe previews using the shared antenna profile.
+- Main-GUI access to all seven recorded-evidence observatory views and direct links in automatic reports.
+- Expanded Doppler evidence visualization with saved azimuth/elevation and range context, bounded gap handling
+  and explicit distinctions between measured RF, fitted frequencies and predicted orbit geometry.
+- Confirmed Empty trash operation with maintenance leases and validation of all entries before removal.
+
+### Changed
+
+- Automatic JSONL acquisition paths now use `.jsonl.gz`. Plain JSONL and legacy logical filenames remain supported.
+- Gzip streams use bounded members for efficient live tail previews; GUI reads are cached against file identity and size.
+- Calibration, experiments, spur analysis, telemetry, reports and frozen antenna associations share decompressed
+  raw-evidence checksums so compression does not change the logical capture identity.
+- Receiver discovery prioritizes the configured patched SoapyUHD module and refreshes stale native-telemetry caches.
+
+### Fixed
+
+- Superscan report generation no longer attempts to decode gzip bytes as UTF-8.
+- Reanalysis discovers versioned scan virtual environments instead of overlooking their installed report packages.
+- A later successful report for the same session resolves old report alerts without rewriting failed-job history
+  or hiding acquisition failures. Resolved rows are labeled in the GUI.
+- Gain qualification exposes the underlying receiver error when no gain qualifies.
+- Removed unused imports and bindings and applied the CI-pinned Ruff formatting.
+
+### Validation and limits
+
+- Full local suite: 1,158 tests and 112 subtests passed, one skipped; 145 affected-path tests passed after lint cleanup.
+- Static CI commands pass locally: Ruff 0.16.9 E9/F, required formatting, ShellCheck and JavaScript syntax.
+- A retained two-hour, 18,331-record scan was regenerated into a 92-page report; 189 published artifacts verified.
+- Packet decoding remains experimental: fixed declared baud, no FEC or spacecraft-specific telemetry parser,
+  and no claim of on-air packet validation. Radial velocity is not orbital speed. QFH previews are receive-model
+  scenarios, not impedance/coupling solutions or build-certified designs.
+
 ## 1.14.0 — 2026-12-14
 
 The first tagged release of this fork since upstream 1.6.1. It covers everything since 1.13.0 (2026-11-15).

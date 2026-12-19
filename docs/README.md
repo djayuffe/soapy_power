@@ -2,6 +2,8 @@
 
 Start with the [project overview](../README.md). Changes per release are in the [changelog](../CHANGELOG.md).
 
+Current release: [1.15.0 - features, upgrade notes and validation](RELEASE_1.15.0.md).
+
 ## Getting started
 
 | Guide | Covers |
@@ -16,6 +18,7 @@ Start with the [project overview](../README.md). Changes per release are in the 
 | --- | --- |
 | [Measurement workbench](GUI_WORKBENCH.md) | Expert acquisition, calibration, telemetry, phase/noise and spur diagnostics |
 | [SatNOGS in the receiver console](SATNOGS_GUI.md) | Pass planning, transmitter selection, live predictions, shared UTC clock and world map |
+| [Satellite radio tools](SATELLITE_RADIO.md) | Satellite icons/photos, measured Doppler velocity and saved-IQ FSK/BPSK packet decoding |
 | [Satellite traceback](SATELLITE_TRACEBACK.md) | NORAD/COSPAR source evidence, GCAT imports, capture-time Doppler comparison |
 | [Doppler evidence](DOPPLER_EVIDENCE.md) | Evidence gates, trace tiers and report navigation in native and automatic reports |
 | [3D radio observatory](OBSERVATORY.md) | Retained tracks, PSD samples and sky geometry in 3D; exports |

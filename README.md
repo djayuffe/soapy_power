@@ -6,6 +6,9 @@ Supported SoapySDR devices include RTL-SDR, bladeRF, Ettus/USRP, Airspy, SDRplay
 
 Changes per release are in the [changelog](CHANGELOG.md); every guide and audit is listed in the [documentation index](docs/README.md).
 
+Latest feature release: **[v1.15.0](https://github.com/djayuffe/soapy_power/releases/tag/v1.15.0)**.
+Read the [release notes](docs/RELEASE_1.15.0.md) for new satellite radio tools, QFH previews and compressed-report recovery.
+
 ## Install
 
 Install SoapySDR, its Python bindings and the driver for your receiver separately, then install this checkout in the Python environment that can import those bindings:
