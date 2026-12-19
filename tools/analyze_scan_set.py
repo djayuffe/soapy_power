@@ -24,6 +24,8 @@ from report_bundle import bundle, verify
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+from soapypower.files import iter_raw_byte_lines, raw_logical_name, raw_path
+
 
 def page_caption(path):
     """What a post-analysis page shows, for the index."""
@@ -83,14 +85,15 @@ def sources(session):
         manifest = json.loads((session / 'captures.json').read_text(encoding='utf-8'))
         paths = []
         for entry in manifest['captures']:
-            p = (session / entry['file']).resolve()
-            if p.parent != session or not p.is_file():
+            logical = (session / entry['file']).resolve()
+            p = raw_path(logical).resolve()
+            if logical.parent != session or p.parent != session or not p.is_file():
                 raise ValueError('invalid capture path')
             paths.append(p)
         if len(set(paths)) != len(paths):
             raise ValueError('duplicate capture partition')
         return paths
-    p = session / 'superscan.jsonl'
+    p = raw_path(session / 'superscan.jsonl')
     return [p] if p.is_file() and p.stat().st_size else []
 
 
@@ -104,86 +107,86 @@ def telemetry(source, writer):
     credit = dwell = excluded = 0.0
     sample_spans = []
     spectral_bins = masked = 0
-    with source.open('rb') as f:
-        for i, line in enumerate(f):
-            h.update(line)
-            r = json.loads(line)
-            m = r['metadata']
-            ctx = m.get('context', {})
-            rf = m.get('rf_state', {}).get('after', {})
-            hr = m.get('headroom', {})
-            sensors = rf.get('telemetry', {})
-            validity = rf.get('validity', {})
-            ts = m.get('telemetry_statistics', {})
-            identity = (
-                json.dumps(ctx, sort_keys=True),
-                m.get('sample_rate_hz'),
-                len(r['power']),
-                r['step_hz'],
-                r.get('unit'),
-            )
-            if fixed is None:
-                fixed = identity
-            if identity != fixed:
-                raise ValueError('mixed gain/rate/receiver contexts; split source before analysis')
-            if m.get('measurement_status') != 'complete' or m.get('continuity') != 'verified':
-                raise ValueError('incomplete/unverified record cannot enter full analysis')
-            a = datetime.datetime.fromisoformat(r['time_start'])
-            b = datetime.datetime.fromisoformat(r['time_stop'])
-            if a.tzinfo is None or b.tzinfo is None or b <= a:
-                raise ValueError('invalid acquisition timestamps')
-            a, b = a.timestamp(), b.timestamp()
-            if previous is not None and a < previous:
-                raise ValueError('overlapping/non-monotonic record times')
-            gap = 0.0 if previous is None else a - previous
-            if gap <= 5:
-                credit += gap
-            else:
-                excluded += gap
-            credit += b - a
-            dwell += b - a
-            from soapypower.doppler_evidence import sample_duration
+    logical_source = source.parent.name + '/' + raw_logical_name(source)
+    for i, line in enumerate(iter_raw_byte_lines(source)):
+        h.update(line)
+        r = json.loads(line)
+        m = r['metadata']
+        ctx = m.get('context', {})
+        rf = m.get('rf_state', {}).get('after', {})
+        hr = m.get('headroom', {})
+        sensors = rf.get('telemetry', {})
+        validity = rf.get('validity', {})
+        ts = m.get('telemetry_statistics', {})
+        identity = (
+            json.dumps(ctx, sort_keys=True),
+            m.get('sample_rate_hz'),
+            len(r['power']),
+            r['step_hz'],
+            r.get('unit'),
+        )
+        if fixed is None:
+            fixed = identity
+        if identity != fixed:
+            raise ValueError('mixed gain/rate/receiver contexts; split source before analysis')
+        if m.get('measurement_status') != 'complete' or m.get('continuity') != 'verified':
+            raise ValueError('incomplete/unverified record cannot enter full analysis')
+        a = datetime.datetime.fromisoformat(r['time_start'])
+        b = datetime.datetime.fromisoformat(r['time_stop'])
+        if a.tzinfo is None or b.tzinfo is None or b <= a:
+            raise ValueError('invalid acquisition timestamps')
+        a, b = a.timestamp(), b.timestamp()
+        if previous is not None and a < previous:
+            raise ValueError('overlapping/non-monotonic record times')
+        gap = 0.0 if previous is None else a - previous
+        if gap <= 5:
+            credit += gap
+        else:
+            excluded += gap
+        credit += b - a
+        dwell += b - a
+        from soapypower.doppler_evidence import sample_duration
 
-            sample_spans.append(sample_duration(r))
-            previous = b
-            counts['headroom_pass'] += hr.get('accepted') is True
-            counts['rf_validity_pass'] += validity.get('passed') is True
-            counts['temperature_fresh'] += sensors.get('rx:temp', {}).get('fresh') is True
-            counts['lo_locked'] += sensors.get('rx:lo_locked', {}).get('value') is True
-            counts['native_chain_ok'] += rf.get('chain', {}).get('status') == 'ok'
-            counts['reference_lock_required'] += validity.get('reference_lock_required') is True
-            center = float(m['tuned_center_hz'])
-            centers[center] += 1
-            spectral_bins += len(r['power'])
-            masked += len(set(r.get('masked_bins', [])) | set(r.get('estimated_bins', [])))
-            row = dict(
-                source=source.parent.name + '/' + source.name,
-                record=i,
-                start_unix=a,
-                stop_unix=b,
-                center_mhz=center / 1e6,
-                gain_db=sum(ctx.get('gains', {}).values()),
-                sample_rate_hz=m.get('sample_rate_hz'),
-                temperature_c=validity.get('temperature_c'),
-                max_component=hr.get('max_component'),
-                p999_component=hr.get('p999_component'),
-                maximum_limit=hr.get('maximum_limit'),
-                p999_limit=hr.get('p999_limit'),
-                sensor_latency_p95_ms=ts.get('sensor_latency_p95_ms'),
-                native_chain_status=rf.get('chain', {}).get('status'),
-                lo_locked=sensors.get('rx:lo_locked', {}).get('value'),
-                reference_locked=sensors.get('device:ref_locked', {}).get('value'),
-                reference_lock_required=validity.get('reference_lock_required'),
-                rssi_db=sensors.get('rx:rssi', {}).get('value'),
-                headroom_pass=hr.get('accepted'),
-                rf_validity_pass=validity.get('passed'),
-            )
-            writer.writerow(row)
-            records.append(row)
+        sample_spans.append(sample_duration(r))
+        previous = b
+        counts['headroom_pass'] += hr.get('accepted') is True
+        counts['rf_validity_pass'] += validity.get('passed') is True
+        counts['temperature_fresh'] += sensors.get('rx:temp', {}).get('fresh') is True
+        counts['lo_locked'] += sensors.get('rx:lo_locked', {}).get('value') is True
+        counts['native_chain_ok'] += rf.get('chain', {}).get('status') == 'ok'
+        counts['reference_lock_required'] += validity.get('reference_lock_required') is True
+        center = float(m['tuned_center_hz'])
+        centers[center] += 1
+        spectral_bins += len(r['power'])
+        masked += len(set(r.get('masked_bins', [])) | set(r.get('estimated_bins', [])))
+        row = dict(
+            source=logical_source,
+            record=i,
+            start_unix=a,
+            stop_unix=b,
+            center_mhz=center / 1e6,
+            gain_db=sum(ctx.get('gains', {}).values()),
+            sample_rate_hz=m.get('sample_rate_hz'),
+            temperature_c=validity.get('temperature_c'),
+            max_component=hr.get('max_component'),
+            p999_component=hr.get('p999_component'),
+            maximum_limit=hr.get('maximum_limit'),
+            p999_limit=hr.get('p999_limit'),
+            sensor_latency_p95_ms=ts.get('sensor_latency_p95_ms'),
+            native_chain_status=rf.get('chain', {}).get('status'),
+            lo_locked=sensors.get('rx:lo_locked', {}).get('value'),
+            reference_locked=sensors.get('device:ref_locked', {}).get('value'),
+            reference_lock_required=validity.get('reference_lock_required'),
+            rssi_db=sensors.get('rx:rssi', {}).get('value'),
+            headroom_pass=hr.get('accepted'),
+            rf_validity_pass=validity.get('passed'),
+        )
+        writer.writerow(row)
+        records.append(row)
     if not records:
         raise ValueError('empty capture')
     return dict(
-        source=source.parent.name + '/' + source.name,
+        source=logical_source,
         sha256=h.hexdigest(),
         records=len(records),
         spectral_bins=spectral_bins,

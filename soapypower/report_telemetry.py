@@ -7,6 +7,8 @@ import json
 import math
 from pathlib import Path
 
+from soapypower.files import iter_raw_byte_lines, raw_logical_name
+
 
 def scalars(value, prefix='metadata', depth=0):
     if depth > 16:
@@ -36,54 +38,53 @@ def generate(paths, output, max_points=1024):
     inventory, records, fragments = {}, 0, 0
     with (output / 'telemetry-records.jsonl').open('w', encoding='utf-8') as export:
         for path in paths:
-            with Path(path).open('rb') as source:
-                for index, line in enumerate(source):
-                    if not line.strip():
-                        continue
-                    if not line.endswith(b'\n'):
-                        fragments += 1
-                        continue
-                    row = json.loads(line)
-                    def finite_metadata(value):
-                        if isinstance(value,float) and not math.isfinite(value):return None
-                        if isinstance(value,dict):return {k:finite_metadata(v) for k,v in value.items()}
-                        if isinstance(value,list):return [finite_metadata(v) for v in value]
-                        return value
-                    metadata = finite_metadata(row.get('metadata') or {})
-                    export.write(json.dumps(dict(source=Path(path).parent.name+'/'+Path(path).name, record=index,
-                        time_start=row.get('time_start'), time_stop=row.get('time_stop'), metadata=metadata), allow_nan=False)+'\n')
-                    records += 1
-                    try:
-                        instant = dt.datetime.fromisoformat(row['time_start'].replace('Z', '+00:00'))
-                        timestamp = instant.timestamp() if instant.tzinfo is not None else None
-                    except (KeyError, TypeError, ValueError):
-                        timestamp = None
-                    for key, value in scalars(metadata):
-                        field = inventory.setdefault(key, dict(present=0, missing=0, numeric=0, minimum=None,
-                            maximum=None, mean=0.0, m2=0.0, values=collections.Counter(), other_values=0,
-                            points=[], stride=1))
-                        field['present'] += 1
-                        if value is None:
-                            field['missing'] += 1
-                        elif isinstance(value, (float, int)) and math.isfinite(value):
-                            number = float(value)
-                            field['numeric'] += 1
-                            delta = number - field['mean']
-                            field['mean'] += delta / field['numeric']
-                            field['m2'] += delta * (number - field['mean'])
-                            field['minimum'] = number if field['minimum'] is None else min(field['minimum'], number)
-                            field['maximum'] = number if field['maximum'] is None else max(field['maximum'], number)
-                            if timestamp is not None and records % field['stride'] == 0:
-                                field['points'].append((timestamp, number))
-                                if len(field['points']) > max_points:
-                                    field['points'] = field['points'][::2]
-                                    field['stride'] *= 2
+            for index, line in enumerate(iter_raw_byte_lines(path)):
+                if not line.strip():
+                    continue
+                if not line.endswith(b'\n'):
+                    fragments += 1
+                    continue
+                row = json.loads(line)
+                def finite_metadata(value):
+                    if isinstance(value,float) and not math.isfinite(value):return None
+                    if isinstance(value,dict):return {k:finite_metadata(v) for k,v in value.items()}
+                    if isinstance(value,list):return [finite_metadata(v) for v in value]
+                    return value
+                metadata = finite_metadata(row.get('metadata') or {})
+                export.write(json.dumps(dict(source=Path(path).parent.name+'/'+raw_logical_name(path), record=index,
+                    time_start=row.get('time_start'), time_stop=row.get('time_stop'), metadata=metadata), allow_nan=False)+'\n')
+                records += 1
+                try:
+                    instant = dt.datetime.fromisoformat(row['time_start'].replace('Z', '+00:00'))
+                    timestamp = instant.timestamp() if instant.tzinfo is not None else None
+                except (KeyError, TypeError, ValueError):
+                    timestamp = None
+                for key, value in scalars(metadata):
+                    field = inventory.setdefault(key, dict(present=0, missing=0, numeric=0, minimum=None,
+                        maximum=None, mean=0.0, m2=0.0, values=collections.Counter(), other_values=0,
+                        points=[], stride=1))
+                    field['present'] += 1
+                    if value is None:
+                        field['missing'] += 1
+                    elif isinstance(value, (float, int)) and math.isfinite(value):
+                        number = float(value)
+                        field['numeric'] += 1
+                        delta = number - field['mean']
+                        field['mean'] += delta / field['numeric']
+                        field['m2'] += delta * (number - field['mean'])
+                        field['minimum'] = number if field['minimum'] is None else min(field['minimum'], number)
+                        field['maximum'] = number if field['maximum'] is None else max(field['maximum'], number)
+                        if timestamp is not None and records % field['stride'] == 0:
+                            field['points'].append((timestamp, number))
+                            if len(field['points']) > max_points:
+                                field['points'] = field['points'][::2]
+                                field['stride'] *= 2
+                    else:
+                        label = str(value)
+                        if label in field['values'] or len(field['values']) < 32:
+                            field['values'][label] += 1
                         else:
-                            label = str(value)
-                            if label in field['values'] or len(field['values']) < 32:
-                                field['values'][label] += 1
-                            else:
-                                field['other_values'] += 1
+                            field['other_values'] += 1
     figures = []
     varying = [key for key, field in inventory.items() if field['numeric'] and field['minimum'] != field['maximum'] and field['points']]
     with plt.rc_context({'figure.facecolor':'white','axes.facecolor':'white','text.color':'#25394a','axes.labelcolor':'#25394a','xtick.color':'#25394a','ytick.color':'#25394a','axes.edgecolor':'#637585'}):

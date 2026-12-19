@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy
 
-from soapypower.files import loads_json
+from soapypower.files import loads_json, open_raw
 from soapypower.numerics import finite, integer
 
 UNITS = {'input power/Hz': (False, 'input power', 'dB(input power)'),
@@ -73,8 +73,7 @@ def validate_record(record):
 
 def read_records(path):
     path = Path(path)
-    source = gzip.open(path, 'rt', encoding='utf-8') if path.suffix.lower() == '.gz' else path.open(encoding='utf-8')
-    with source as stream:
+    with open_raw(path, 'rt') as stream:
         found = False
         for line_number, line in enumerate(stream, 1):
             if not line.strip():

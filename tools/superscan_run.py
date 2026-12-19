@@ -19,6 +19,12 @@ import subprocess
 import sys
 import time
 
+HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
+
+from soapypower.files import iter_raw_byte_lines, open_raw, raw_path
+
 
 def publish(path, value):
     temp = path.with_name('.' + path.name + '.tmp')
@@ -208,59 +214,58 @@ def accepted_prefix(raw, output, gain, max_gap_s=5.0):
     first = last = None
     digest = hashlib.sha256()
     fragment = False
-    with output.open('wb') as dest:
-        if raw.exists():
-            with raw.open('rb') as source:
-                for line in source:
-                    digest.update(line)
-                    if not line.endswith(b'\n'):
-                        fragment = True
-                        break
-                    r = json.loads(line)
-                    m = r['metadata']
-                    if m.get('measurement_status') != 'complete' or m.get('continuity') != 'verified':
-                        raise ValueError('unqualified acquisition record')
-                    if (
-                        m.get('headroom', {}).get('accepted') is not True
-                        or m.get('rf_state', {}).get('after', {}).get('validity', {}).get('passed') is not True
-                    ):
-                        raise ValueError('missing or failed ongoing receive guards')
-                    ctx = m.get('context', {})
-                    g = ctx.get('gains', {})
-                    if len(g) != 1 or not math.isclose(float(next(iter(g.values()))), gain, abs_tol=0.05):
-                        raise ValueError('actual gain differs from segment gain')
-                    # Tuned RF frequency is deliberately not part of the fixed receiver context.
-                    fixed = {k: v for k, v in ctx.items() if k not in RETUNED_KEYS}
-                    identity = (
-                        json.dumps(fixed, sort_keys=True),
-                        m.get('sample_rate_hz'),
-                        len(r['power']),
-                        r['step_hz'],
-                        r.get('unit'),
-                    )
-                    if context is None:
-                        context = identity
-                    if identity != context:
-                        raise ValueError('mixed receiver contexts within segment')
-                    a = datetime.datetime.fromisoformat(r['time_start'])
-                    b = datetime.datetime.fromisoformat(r['time_stop'])
-                    if a.tzinfo is None or b.tzinfo is None:
-                        raise ValueError('timezone-free acquisition timestamps')
-                    a, b = a.timestamp(), b.timestamp()
-                    if not math.isfinite(a + b) or b <= a or (previous is not None and a < previous):
-                        raise ValueError('invalid or overlapping record intervals')
-                    gap = 0 if previous is None else a - previous
-                    if gap <= max_gap_s:
-                        credit += gap
-                    else:
-                        excluded += gap
-                    credit += b - a
-                    dwell += b - a
-                    previous = b
-                    first = a if first is None else first
-                    last = b
-                    count += 1
-                    dest.write(line)
+    with open_raw(output, 'wb') as dest:
+        if raw_path(raw).exists():
+            for line in iter_raw_byte_lines(raw):
+                digest.update(line)
+                if not line.endswith(b'\n'):
+                    fragment = True
+                    break
+                r = json.loads(line)
+                m = r['metadata']
+                if m.get('measurement_status') != 'complete' or m.get('continuity') != 'verified':
+                    raise ValueError('unqualified acquisition record')
+                if (
+                    m.get('headroom', {}).get('accepted') is not True
+                    or m.get('rf_state', {}).get('after', {}).get('validity', {}).get('passed') is not True
+                ):
+                    raise ValueError('missing or failed ongoing receive guards')
+                ctx = m.get('context', {})
+                g = ctx.get('gains', {})
+                if len(g) != 1 or not math.isclose(float(next(iter(g.values()))), gain, abs_tol=0.05):
+                    raise ValueError('actual gain differs from segment gain')
+                # Tuned RF frequency is deliberately not part of the fixed receiver context.
+                fixed = {k: v for k, v in ctx.items() if k not in RETUNED_KEYS}
+                identity = (
+                    json.dumps(fixed, sort_keys=True),
+                    m.get('sample_rate_hz'),
+                    len(r['power']),
+                    r['step_hz'],
+                    r.get('unit'),
+                )
+                if context is None:
+                    context = identity
+                if identity != context:
+                    raise ValueError('mixed receiver contexts within segment')
+                a = datetime.datetime.fromisoformat(r['time_start'])
+                b = datetime.datetime.fromisoformat(r['time_stop'])
+                if a.tzinfo is None or b.tzinfo is None:
+                    raise ValueError('timezone-free acquisition timestamps')
+                a, b = a.timestamp(), b.timestamp()
+                if not math.isfinite(a + b) or b <= a or (previous is not None and a < previous):
+                    raise ValueError('invalid or overlapping record intervals')
+                gap = 0 if previous is None else a - previous
+                if gap <= max_gap_s:
+                    credit += gap
+                else:
+                    excluded += gap
+                credit += b - a
+                dwell += b - a
+                previous = b
+                first = a if first is None else first
+                last = b
+                count += 1
+                dest.write(line)
         dest.flush()
         os.fsync(dest.fileno())
     return dict(
@@ -288,11 +293,14 @@ def _supervise(
     stall_s=60.0,
     backoff_s=2.0,
     max_gap_s=5.0,
+    raw_suffix='.jsonl.gz',
     execute=run_child,
     sleep=time.sleep,
     lease_fd=None,
 ):
     session = Path(session)
+    if raw_suffix not in ('.jsonl.gz', '.jsonl'):
+        raise ValueError('raw suffix must be .jsonl.gz or .jsonl')
     session.mkdir(parents=True, exist_ok=True)
     manifest = session / 'captures.json'
     if manifest.exists():
@@ -396,8 +404,8 @@ def _supervise(
                 result = 0
                 break
             attempt += 1
-            raw = session / f'attempt-{attempt:03d}.jsonl'
-            accepted = session / f'capture-{attempt:03d}.jsonl'
+            raw = session / f'attempt-{attempt:03d}{raw_suffix}'
+            accepted = session / f'capture-{attempt:03d}{raw_suffix}'
             log = session / f'attempt-{attempt:03d}.log'
             rejected = session / f'rejected-main-{attempt}'
             args = list(command) + [
@@ -637,6 +645,7 @@ def main():
     p.add_argument('--gain-step', type=float, default=6)
     p.add_argument('--stall-seconds', type=float, default=60)
     p.add_argument('--backoff-seconds', type=float, default=2)
+    p.add_argument('--raw-suffix', choices=('.jsonl.gz', '.jsonl'), default='.jsonl.gz')
     if '--' not in sys.argv:
         p.error('capture command must follow --')
     separator = sys.argv.index('--')
@@ -658,6 +667,7 @@ def main():
                 gain_step=a.gain_step,
                 stall_s=a.stall_seconds,
                 backoff_s=a.backoff_seconds,
+                raw_suffix=a.raw_suffix,
             )
     except KeyboardInterrupt:
         return 130

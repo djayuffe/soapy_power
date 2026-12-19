@@ -367,7 +367,7 @@ def run_session(config_path, directory, controller=None, factory=None):
         repeats=(needed+a['fft_bins']-1)//a['fft_bins']
         def capture(rf,bb,name,level=None):
             nonlocal counter
-            state(name,rf,level);counter+=1;filename='capture-{:04d}-{}.jsonl'.format(counter,name)
+            state(name,rf,level);counter+=1;filename='capture-{:04d}-{}.jsonl.gz'.format(counter,name)
             sdr._output=str(directory/filename)
             sign=-1 if r['lnb_high_side'] else 1
             # sweep accepts RF origins and maps the converter LO internally.

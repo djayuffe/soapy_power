@@ -289,3 +289,67 @@ def test_archive_preserves_public_metadata_contexts_reports_and_iq_ledger(tmp_pa
     assert meta['native'][0]['metadata']['future_satellite_field']=={'value':123}
     assert meta['native'][0]['metadata']['additional_point_attributes']==[{'extra_point_field':'kept'}]
     assert meta['native_reports']==reports and meta['phase']==[iq]
+
+
+def test_doppler_orbit_inset_uses_saved_az_el_range_and_km_conversion(tmp_path):
+    from test_gui_realtime import run_js
+    run_js(tmp_path, r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');const t=fs.readFileSync(process.argv[2],'utf8');
+const code=t.slice(t.indexOf('function dopplerReference'),t.indexOf('function resolvedObjectMetadata'));
+vm.runInNewContext(code+`
+const q={metadata:{f_ref_hz:137000000},points:[
+ [10,137000010,137000008,0,0,90,500,1],
+ [20,137000020,137000018,0,90,0,500000,2],
+ [30,137000030,137000028,0,0,30,700000,3],
+ [40,137000040,null,0,null,10,800000,4],
+ [null,137000050,137000048,0,0,10,600000,5],
+ [50,null,null,0,0,10,600000,6]
+]};
+const s=dopplerSamples(q);
+assert.equal(s.length,4);
+assert.equal(s[0].rangeKm,.5);assert.equal(s[1].rangeKm,500);
+assert.equal(s[2].rangeKm,700);assert.equal(s[3].rangeKm,800);
+assert.equal(s[0].az,0);assert.equal(s[0].el,90);assert.equal(s[3].az,null);
+assert.equal(s[1].observedOffset,20);assert.equal(s[1].residual,2);
+const near=(a,b)=>assert(Math.abs(a-b)<1e-9,'expected '+b+' got '+a);
+let p=skyInsetPoint(0,90,100,200,66);near(p[0],100);near(p[1],200);
+p=skyInsetPoint(90,0,100,200,66);near(p[0],166);near(p[1],200);
+p=skyInsetPoint(0,0,100,200,66);near(p[0],100);near(p[1],134);
+p=skyInsetPoint(270,0,100,200,66);near(p[0],34);near(p[1],200);
+p=skyInsetPoint(0,30,100,200,66);near(p[0],100);near(p[1],200-66*2/3);
+const gap=dopplerSampleGap([{t:10},{t:20},{t:30},{t:100}]);
+near(gap,30);
+`,{assert});
+''','observatory/viewer.js')
+
+    raw = tmp_path / 'capture.jsonl'
+    raw.write_text(json.dumps(record()) + '\n', encoding='utf-8')
+    output = tmp_path / 'analysis'
+    output.mkdir()
+    candidate = dict(name='Synthetic candidate', norad=12345, f_ref_hz=137000000.,
+                     aos=dict(utc='2026-12-13T00:00:00+00:00', az=20, el=0),
+                     tca=dict(utc='2026-12-13T00:00:01+00:00', az=40, el=80),
+                     los=dict(utc='2026-12-13T00:00:02+00:00', az=60, el=0), max_el_deg=80,
+                     _points=dict(t=np.array([1797120000., 1797120001.]),
+                                  f=np.array([137000010., 137000020.]),
+                                  f_model=np.array([137000008., 137000018.]),
+                                  az=np.array([20., 40.]), el=np.array([10., 80.]),
+                                  rng=np.array([500000., 750000.]), level=np.array([2., 3.])))
+    a = dict(t_ref=1797120000., T0=np.array([[1797120000.]]), T1=np.array([[1797120001.]]),
+             info=dict(receiver_state=dict(driver='synthetic')), bands=[],
+             doppler_post=dict(candidates=[candidate]))
+    obs.analysis_source(a, raw, output)
+    obs.integrate_report(output, [raw])
+    meta, _, text = unpack(output / 'observatory/index.html')
+    points = meta['native'][0]['points']
+    assert points[0][4:7] == [20., 10., 500.]
+    assert points[1][4:7] == [40., 80., 750.]
+    assert meta['native'][0]['metadata']['aos']['az'] == 20
+    assert meta['native'][0]['metadata']['tca']['utc'] == '2026-12-13T00:00:01+00:00'
+    assert meta['scans'][0]['sha256'] == obs._digest(raw)
+    assert 'id="dopplerOrbit"' in text and 'Saved sky track' in text
+    assert 'no live orbital elements' in text or 'not live orbital elements' in text or 'does not add live positions or orbital elements' in text
+    index = (output / 'index.html').read_text(encoding='utf-8')
+    for mode in ('relief', 'spectrum', 'contrast', 'band', 'doppler', 'sky', 'phase'):
+        assert 'href="observatory/index.html?mode=' + mode + '"' in index
+    assert index.count('<!-- observatory:start -->') == 1

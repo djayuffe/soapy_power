@@ -40,7 +40,7 @@ async function request(path, data, refreshToken = true, signal = null, requestId
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, {once: true});
   if(signal?.aborted)controller.abort();
-  const timer = setTimeout(abort, data ? 15000 : 7000);
+  const timer = setTimeout(abort, path === '/api/radio/decode' ? 60000 : data ? 15000 : 7000);
   try {
     const response = await fetch(path, {
       cache: 'no-store', signal: controller.signal,
@@ -267,7 +267,7 @@ function renderJobs() {
   put('job-status', job ? `${job.id || job.mode || 'Job'} · ${job.outcome || job.state || 'unknown'}${job.exit != null ? ' · exit ' + job.exit : ''}` : 'No runner jobs recorded');
   put('runner-summary', !runner.version ? 'Runner heartbeat not seen yet (the launch agent starts the runner within 15 s).'
     : `Runner v${runner.version} · ${runner.state || 'unknown'}${runner.next_start_utc ? ' · next scheduled start ' + stamp(runner.next_start_utc) : ''}${runner.time_zone ? ' · ' + runner.time_zone : ''}`);
-  const failed = jobs.find(j => FAILED.includes(j.outcome));
+  const failed = jobs.find(j => FAILED.includes(j.outcome) && !j.resolved_by);
   const when = failed && Date.parse(failed.finished_utc || failed.utc || '');
   const recent = failed && Number.isFinite(when) && Date.now() - when < 6 * 3600e3 && !model.dismissed.has(failed.id);
   $('job-alert').hidden = !recent;
@@ -282,7 +282,7 @@ function renderJobs() {
       + (p.due ? 'Starts when the runner is free.' : 'Waits for its start time.')});
   for (const j of jobs.slice(0, 10)) {
     if (!j.id) continue;
-    rows.push({id: j.id, kind: j.kind || j.mode || '', state: j.outcome === 'ok' ? 'completed' : j.outcome,
+    rows.push({id: j.id, kind: j.kind || j.mode || '', state: j.resolved_by ? 'resolved' : j.outcome === 'ok' ? 'completed' : j.outcome,
       time: stamp(j.finished_utc || j.started_utc || j.utc), detail: j.message, session: j.session,
       series: !!j.series, cancel: j.state === 'running' && (j.series || !['stopping','reporting','finalizing'].includes(j.outcome)) ? (j.series || j.id) : null, running: j.state === 'running'});
   }

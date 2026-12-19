@@ -314,7 +314,7 @@ def hopscan_plan(text='140-150', rate=2):
         hop_size_hz=hop,
         sample_rate_hz=rate * 1e6,
         bins=bins,
-        raw_file=range_slug(text) + '.jsonl',
+        raw_file=range_slug(text) + '.jsonl.gz',
     )
 
 

@@ -72,9 +72,13 @@ new directory. Use `--cmake-arg=-DSoapySDR_DIR=...` and
 `--cmake-arg=-DUHD_DIR=...` to select matching SDKs. If Homebrew imported headers
 refer to a different SDK, also pass
 `--cmake-arg=-DSOAPY_UHD_SDK_INCLUDE_DIR=/matching/soapysdr/include` and matching
-UHD include/library overrides. Select only the resulting module directory with
-`SOAPY_SDR_PLUGIN_PATH`, and match its ABI to the Python bindings and runtime.
-No system module or firmware is replaced.
+UHD include/library overrides. Select the resulting module directory with
+`SOAPY_SDR_PLUGIN_PATH`, and match its ABI to the Python bindings and runtime. Also
+point `SOAPY_SDR_ROOT` at an empty directory (for example `sessions/.soapy-sdr-root`):
+SoapySDR searches `$SOAPY_SDR_ROOT/lib/SoapySDR/modules<ABI>` before
+`SOAPY_SDR_PLUGIN_PATH`, so an installed stock `uhdSupport` module for the same ABI
+registers `uhd` first and the patched module is rejected as a duplicate. No system
+module or firmware is replaced.
 
 The extension exposes actual rate, bandwidth, master clock, DC/IQ tracking,
 native format/full scale, power-reference capability and typed filter stages.

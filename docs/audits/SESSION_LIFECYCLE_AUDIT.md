@@ -9,7 +9,9 @@
 - Queue admission no longer overlooks requests beyond the first 200 alphabetical
   filenames. Pending requests and status entries reject filesystem symlinks.
 - Added durable session metadata, archive/unarchive, reversible trash/restore,
-  asynchronous ZIP packaging and checked imports with explicit collision errors.
+  explicit confirmed Empty trash, asynchronous ZIP packaging and checked imports
+  with explicit collision errors. Empty trash validates entries and rejects links
+  before deleting, under the same admission, guard and lease checks.
 - Session maintenance uses admission, storage, runner and receiver leases; it
   refuses active captures, active workbench jobs and held report-publication locks.
 - Added current/archive/search controls, metadata and delete dialogs, progress,
@@ -37,7 +39,8 @@ logic. Existing GUI, runner, workbench, scientific and report suites are also ru
 
 ## Explicit bounds
 
-This adds no permanent deletion or automatic trash purge. Import supports this
+This adds no automatic trash purge; permanent deletion happens only through the
+explicit confirmed Empty trash action. Import supports this
 application's versioned ZIP format; it does not guess how to execute arbitrary
 foreign archives. External session links must be made self-contained before
 packing. The library snapshot indexes 1,000 recent sessions, the visual gallery

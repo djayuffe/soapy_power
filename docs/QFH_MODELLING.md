@@ -162,3 +162,7 @@ bounded geometry schema and generates a draft. Writes require the GUI's local
 CSRF token; no arbitrary network URL or external solver command is accepted.
 The general POST budget remains 16 KiB; only these two pattern endpoints allow
 up to 4 MiB. Profiles have a 3 MiB limit and imported grids a 32768-cell budget.
+
+The main panel also includes structured geometry fields, 137.5/435 MHz starting
+scenarios and interactive draft wire/lobe canvases. See
+[Satellite radio tools](SATELLITE_RADIO.md) for the integrated workflow.

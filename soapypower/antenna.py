@@ -11,6 +11,8 @@ import hashlib
 import json
 import math
 
+from soapypower.files import raw_sha256
+
 VERSION = 1
 POLARIZATIONS = ('unknown', 'RHCP', 'LHCP', 'linear')
 
@@ -386,11 +388,7 @@ def attach_sessions(meta, paths, output):
     for folder,files in groups.items():
         model=contexts[folder]
         for path in files:
-            with path.open('rb') as stream:
-                hasher=hashlib.sha256()
-                for chunk in iter(lambda:stream.read(1024*1024),b''):
-                    hasher.update(chunk)
-                h=hasher.hexdigest()
+            h=raw_sha256(path)
             hashes.setdefault(h,set()).add(model['sha256'] if model else None)
     for folder,model in contexts.items():
         if model is None:

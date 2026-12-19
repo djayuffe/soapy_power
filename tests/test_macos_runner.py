@@ -289,7 +289,7 @@ if __name__ == '__main__':
 @unittest.skipIf(os.name == 'nt' or shutil.which('bash') is None, 'POSIX bash scripts')
 def test_auto_reanalysis_dispatches_before_sdr_discovery(tmp_path):
     import json
-    root=tmp_path/'repo';sessions=root/'sessions';venv=sessions/'.venv/bin';binpath=tmp_path/'bin'
+    root=tmp_path/'repo';sessions=root/'sessions';venv=sessions/'.venv-test_python/bin';binpath=tmp_path/'bin'
     for p in (venv,binpath,root/'tools'):p.mkdir(parents=True,exist_ok=True)
     plutil=binpath/'plutil';plutil.write_text(FAKE_PLUTIL.format(python=sys.executable), encoding='utf-8');plutil.chmod(0o755)
     python=venv/'python';python.write_text('#!'+sys.executable+'\n'+'''import os,sys,json

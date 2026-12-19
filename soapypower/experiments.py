@@ -25,7 +25,7 @@ import zlib
 from pathlib import Path
 
 from soapypower import model_validation as mv
-from soapypower.files import load_json, write_json
+from soapypower.files import load_json, raw_sha256, write_json
 from soapypower.numerics import crop_bins, finite
 from soapypower.records import read_records
 
@@ -210,7 +210,7 @@ def subprocess_runner(trial, argv, output, timeout):
 
 
 def run_suite(suite, directory, source=None, runner=subprocess_runner, retries=1, timeout_margin_s=120.0,
-              executable='soapy_power', data_source='acquired',
+              executable='soapy_power', data_source='acquired', raw_suffix='.jsonl.gz',
               clock=lambda: datetime.datetime.now(datetime.timezone.utc)):
     """Execute trials in order.
 
@@ -222,6 +222,8 @@ def run_suite(suite, directory, source=None, runner=subprocess_runner, retries=1
         raise ValueError('not a version 1 experiment suite')
     if data_source not in ('acquired', 'simulated'):
         raise ValueError('data_source must be acquired or simulated')
+    if raw_suffix not in ('.jsonl.gz', '.jsonl'):
+        raise ValueError('raw_suffix must be .jsonl.gz or .jsonl')
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
     ledger = {'kind': 'experiment_ledger', 'version': 1, 'status': 'running', 'data_source': data_source,
@@ -251,7 +253,7 @@ def run_suite(suite, directory, source=None, runner=subprocess_runner, retries=1
             entry = {'id': trial['id'], 'role': trial['role'], 'attempts': []}
             ledger['trials'].append(entry)
             for attempt in range(retries + 1):
-                name = trial['id'] + ('' if attempt == 0 else '-retry{}'.format(attempt)) + '.jsonl'
+                name = trial['id'] + ('' if attempt == 0 else '-retry{}'.format(attempt)) + raw_suffix
                 output = directory / name
                 record = {'file': name, 'started_utc': clock().isoformat(), 'status': 'running'}
                 entry['attempts'].append(record)
@@ -268,7 +270,7 @@ def run_suite(suite, directory, source=None, runner=subprocess_runner, retries=1
                         raise RuntimeError('acquisition exited with status {}'.format(result['returncode']))
                     if not output.is_file():
                         raise RuntimeError('acquisition produced no output file')
-                    record.update(records=sum(1 for _ in read_records(output)), sha256=_sha256(output),
+                    record.update(records=sum(1 for _ in read_records(output)), sha256=raw_sha256(output),
                                   status='accepted')
                     break
                 except Exception as error:
@@ -322,7 +324,7 @@ def analyze(directory, cell_hz=100e3, dc_mask_hz=500e3, edge_fraction=0.12, tone
         if final['status'] != 'accepted':
             raise ValueError('trial {} has no accepted attempt'.format(entry['id']))
         path = directory / final['file']
-        if _sha256(path) != final['sha256']:
+        if raw_sha256(path) != final['sha256']:
             raise ValueError('evidence file changed after acquisition: ' + final['file'])
         files[entry['id']] = path
     start, stop = suite['band_hz']

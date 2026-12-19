@@ -128,6 +128,16 @@ def test_schedule_arguments_are_typed_and_bounded():
             'Workbench capture failed: incomplete measurement: partial_deadline (the time limit cut the last record; the records before it are kept',
         ),
         (
+            {
+                'state': 'finished',
+                'exit': 2,
+                'result': 'SESSION=/x/s;RESULT=superscan_gain_unqualified;'
+                          'REASON=Measurement failed: telemetry policy rejected: native_chain_required;',
+            },
+            'failed',
+            'native telemetry chain',
+        ),
+        (
             {'state': 'finished', 'exit': 0, 'result': 'SESSION=/x/expert-1;RESULT=expert_finished;'},
             'ok',
             'Workbench job finished',
@@ -338,3 +348,51 @@ def test_phase_summaries_do_not_confuse_report_with_receiver_activity():
         )
         assert outcome == phase
     assert 'RX stopped' in gui.job_summary(dict(state='running', phase='reporting', stop_acknowledged=True))[1]
+
+
+def test_receiver_failure_cleared_by_later_setup():
+    def done(id, mode, result, code):
+        return dict(id=id, mode=mode, state='finished', exit=code, result=result)
+
+    jobs = [
+        done('scan-3', 'scan', 'RESULT=gui_started', 0),
+        done('setup-2', 'setup', 'RESULT=setup_ok;PY=/venv/bin/python', 0),
+        done('scan-1', 'scan', 'RESULT=missing_packages:numpy simplesoapy', 1),
+        done('scan-0', 'scan', 'RESULT=low_disk;FREE_MB=1', 1),
+    ]
+    for job in jobs:
+        job['outcome'], job['message'] = gui.job_summary(job)
+    gui.resolve_receiver_failures(jobs)
+    assert jobs[2]['resolved_by'] == 'setup-2' and jobs[2]['message'].endswith('Resolved by setup-2.')
+    assert 'resolved_by' not in jobs[3] and 'resolved_by' not in jobs[0]
+    stale = [done('scan-5', 'scan', 'RESULT=missing_packages:numpy', 1), done('setup-4', 'setup', 'RESULT=setup_ok', 0)]
+    for job in stale:
+        job['outcome'], job['message'] = gui.job_summary(job)
+    assert 'resolved_by' not in gui.resolve_receiver_failures(stale)[0]
+
+
+def test_report_failure_resolved_only_by_later_same_session_success():
+    def job(ident, session, result, code, start, end):
+        item = dict(id=ident, state='finished', exit=code,
+                    result='SESSION={};RESULT={}'.format(session, result),
+                    started_utc=start, finished_utc=end)
+        item['outcome'], item['message'] = gui.job_summary(item)
+        return item
+    old = job('failed', '/sessions/superscan-A', 'reanalyze_missing_analysis_dependencies', 1,
+              '2026-12-19T17:20:02+00:00', '2026-12-19T17:20:03+00:00')
+    ok = job('recovered', '/sessions/superscan-A', 'reanalyze_0', 0,
+             '2026-12-19T17:20:45+00:00', '2026-12-19T17:31:08+00:00')
+    other = job('other', '/sessions/superscan-B', 'reanalyze_1', 1,
+                old['started_utc'], old['finished_utc'])
+    newer = job('new-failure', '/sessions/superscan-A', 'reanalyze_1', 1,
+                '2026-12-19T18:00:00+00:00', '2026-12-19T18:01:00+00:00')
+    undated = job('undated', '/sessions/superscan-A', 'reanalyze_1', 1, '', '')
+    rf = job('rf-failed', '/sessions/superscan-A', 'superscan_exit_1;REPORT=1', 1,
+             old['started_utc'], old['finished_utc'])
+    acquired = job('acquired', '/sessions/superscan-A', 'superscan_exit_0;REPORT=1', 1,
+                   old['started_utc'], old['finished_utc'])
+    gui.resolve_report_failures([old, other, newer, undated, rf, acquired, ok])
+    assert acquired['resolved_by'] == 'recovered'
+    assert old['resolved_by'] == 'recovered'
+    assert old['exit'] == 1 and old['outcome'] == 'failed'
+    assert all('resolved_by' not in item for item in (other, newer, undated, rf, ok))

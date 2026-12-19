@@ -141,8 +141,14 @@ class Store:
 
     def action(self, data):
         action = data.get('action')
+        if action == 'empty-trash':
+            if set(data) != {'action'}:
+                raise ValueError('Expected empty-trash action only')
+            return self.start(
+                action, 'trash', lambda dest, update: self.execute(action, None, 'trash', dest, update)
+            )
         if action not in ('archive', 'unarchive', 'delete', 'restore', 'pack') or set(data) != {'action', 'session'}:
-            raise ValueError('Expected session and archive/unarchive/delete/restore/pack action')
+            raise ValueError('Expected session and archive/unarchive/delete/restore/pack action, or empty-trash')
         if action == 'restore':
             if not isinstance(data['session'], str) or not IDENT.fullmatch(data['session']):
                 raise ValueError('Invalid trash entry')
@@ -254,7 +260,41 @@ class Store:
             return dict(restored_session=target.name)
         elif action == 'pack':
             return self.pack(folder, dest, update)
+        elif action == 'empty-trash':
+            return self.empty_trash(update)
         return dict(session=name)
+
+    def empty_trash(self, update):
+        """Permanently remove validated trash entries after the caller holds maintenance leases."""
+        if self.trash.is_symlink():
+            raise ValueError('Trash directory cannot be a link')
+        if not self.trash.exists():
+            return dict(removed_trash_entries=0, removed_sessions=0)
+        if not self.trash.is_dir():
+            raise ValueError('Trash path is not a directory')
+        base = self.trash.resolve()
+        entries = sorted(self.trash.iterdir())
+        for entry in entries:
+            if entry.is_symlink():
+                raise ValueError('Trash entries cannot be links')
+            resolved = entry.resolve()
+            if resolved.parent != base or not resolved.is_relative_to(base):
+                raise ValueError('Trash entry escapes storage')
+            if not entry.is_dir():
+                raise ValueError('Unexpected non-directory trash entry')
+            for root, directories, files in os.walk(entry, followlinks=False):
+                folder = Path(root)
+                for child in list(directories) + list(files):
+                    path = folder / child
+                    if path.is_symlink():
+                        raise ValueError('Trash entries cannot contain links')
+                    if not path.resolve().is_relative_to(resolved):
+                        raise ValueError('Trash entry escapes storage')
+        sessions = sum(1 for entry in entries if (entry / 'session').is_dir())
+        for index, entry in enumerate(entries):
+            shutil.rmtree(entry)
+            update(trash_entries_removed=index + 1, trash_entries_total=len(entries))
+        return dict(removed_trash_entries=len(entries), removed_sessions=sessions)
 
     def pack(self, folder, dest, update):
         self.packages.mkdir(exist_ok=True, mode=0o700)

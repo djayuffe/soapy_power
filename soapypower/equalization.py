@@ -11,7 +11,7 @@ import numpy as np
 
 from soapypower.calibration import require_fixed_gain
 from soapypower.calibration_workflows import _sha256
-from soapypower.files import write_json_lines
+from soapypower.files import raw_path, raw_sha256, write_json_lines
 from soapypower.numerics import finite, integer, numeric_array
 from soapypower.records import read_records, validate_record
 
@@ -241,6 +241,7 @@ def equalize_file(records, profile, output, reference_rf_hz, reference_baseband_
                   mode='regularized', usable_policy=None, evidence_snapshot=None):
     """Atomic bounded-memory JSONL transform; attenuation target spans all hops."""
     destination = Path(output).resolve()
+    records = raw_path(records)
     if destination in (Path(records).resolve(), Path(profile).resolve()):
         raise ValueError('equalization output must differ from source records and profile')
     from soapypower.files import EvidenceSnapshot
@@ -248,7 +249,7 @@ def equalize_file(records, profile, output, reference_rf_hz, reference_baseband_
     snapshot.protect_output(output)
     from soapypower.passive_response import load_response_profile
     calibration = load_response_profile(profile)
-    source_hash = _sha256(records)
+    source_hash = raw_sha256(records)
     target = None
     if mode == 'attenuation-only':
         # Two bounded-memory passes establish one common weakest-response target,
@@ -267,6 +268,6 @@ def equalize_file(records, profile, output, reference_rf_hz, reference_baseband_
                 result['metadata']['equalization']['normalization_scope'] = 'whole_file'
             yield result
         snapshot.verify()
-        if _sha256(records) != source_hash:
+        if raw_sha256(records) != source_hash:
             raise ValueError('source records changed during equalization')
     write_json_lines(output, transformed(), overwrite=overwrite, before_publish=snapshot.verify)

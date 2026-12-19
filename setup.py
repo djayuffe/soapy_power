@@ -34,7 +34,7 @@ setup(
         ],
     },
     python_requires='>=3.6',
-    extras_require={'fft': ['scipy'], 'fftw': ['pyfftw']},
+    extras_require={'fft': ['scipy'], 'fftw': ['pyfftw'], 'radio': ['scipy']},
     install_requires=[
         'numpy',
         'simplesoapy>=1.5.0',

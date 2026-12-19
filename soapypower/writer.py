@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
-import os, sys, logging, struct, collections, io, threading, math, concurrent.futures, json
+import os, sys, logging, struct, collections, io, threading, math, concurrent.futures, json, gzip
 
 import numpy
 import hashlib
 import copy
-from soapypower.files import loads_json
+from soapypower.files import GzipMemberWriter, loads_json
 from soapypower.records import validate_record
 
 from soapypower import threadpool
@@ -35,7 +35,7 @@ class BaseWriter:
         self._wrapped_output = False
 
         if isinstance(output, (str, bytes, os.PathLike)):
-            output = open(output, 'wb')
+            output = GzipMemberWriter(os.fsdecode(output)) if os.fsdecode(output).lower().endswith('.gz') else open(output, 'wb')
             self._close_output = True
 
         # If output is integer, assume it is file descriptor and open it

@@ -140,9 +140,10 @@ function renderSatelliteCatalog() {
   if(target.dataset?.signature===signature)return;
   if(target.dataset)target.dataset.signature=signature;target.replaceChildren();
   for(const tx of rows.slice(0,120)) {
-    const card=satEl('div');card.className='satellite-item';
-    card.append(satEl('strong',`${tx.name} · ${tx.norad}`),satEl('span',`${format(tx.f_hz/1e6,6)}–${format(tx.f_high_hz/1e6,6)} MHz · ${tx.mode||'mode unknown'}`),
+    const card=satEl('div');card.className='satellite-item';if(typeof SatelliteRadioUI!=='undefined')card.append(SatelliteRadioUI.picture(tx.norad,tx.name));
+    card.append(satEl('strong',`${tx.name} · ${tx.norad}`),satEl('span',`${format(tx.f_hz/1e6,6)}–${format(tx.f_high_hz/1e6,6)} MHz · ${tx.mode||'mode unknown'}${tx.baud?' · '+tx.baud+' baud':''}`),
       satEl('small',`${tx.description}${tx.unconfirmed?' · database frequency unconfirmed':''}`),satelliteButton(tx,tx.norad));
+    const details=satEl('button','Radio details');details.onclick=()=>{if(typeof SatelliteRadioUI!=='undefined'){SatelliteRadioUI.selected({norad:tx.norad,name:tx.name},null,null,tx);$('radio-reference').value=tx.f_hz;SatelliteRadioUI.speed();$('satellite-radio-panel').scrollIntoView({behavior:'smooth'});}};card.append(details);
     const track=satEl('button','Track live');track.disabled=tx.tle_eligible===false;track.addEventListener('click',()=>trackSatellite(tx.norad));card.append(track);
     if(tx.tle_eligible===false)card.append(satEl('small','Orbital elements stale or invalid'));target.append(card);
   }
@@ -185,7 +186,7 @@ function renderSatellites() {
   for(const pass of visible) {
     const tx=pass.transmitters[0],row=satEl('tr');
     const cell=text=>{const c=satEl('td',text);row.append(c);return c;};
-    cell(`${pass.name} · ${pass.norad}`);
+    const identity=cell(`${pass.name} · ${pass.norad}`);if(typeof SatelliteRadioUI!=='undefined')identity.prepend(SatelliteRadioUI.picture(pass.norad,pass.name));
     cell(`${satTime(pass.rise_utc)} – ${satTime(pass.set_utc)}${pass.clipped_start||pass.clipped_end?' · clipped to window':''}`);
     cell(`${format(pass.sky_peak_el_deg??pass.max_el_deg,1)}°`);
     cell(pass.transmitters.slice(0,3).map(t=>`${format(t.f_hz/1e6,6)} MHz ${t.mode||''}`).join(' · '));

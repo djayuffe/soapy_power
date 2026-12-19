@@ -9,7 +9,7 @@ import tempfile
 import numpy as np
 
 from soapypower.calibration import PowerCalibration, CONTEXT_FIELDS, _compare, require_fixed_gain, require_reference_context
-from soapypower.files import load_json, EvidenceSnapshot
+from soapypower.files import load_json, raw_path, raw_sha256, EvidenceSnapshot
 from soapypower.numerics import finite, integer
 from soapypower.records import read_records, integrate_record
 
@@ -71,6 +71,7 @@ def noise_solution(cold_density, hot_density, cold_k, hot_k, min_y_db=0.5):
 
 def average_capture(path, min_segments=1, require_complete=False):
     """Segment-weighted linear mean; only a single consistent tuned grid per file."""
+    path = raw_path(path)
     snapshot = EvidenceSnapshot([path])
     count, mean, first, context, dsp = 0, None, None, None, None
     minimum = integer(min_segments, 'minimum segments', 1)
@@ -125,7 +126,7 @@ def average_capture(path, min_segments=1, require_complete=False):
     first['unit'] = 'input power/Hz'
     first['zero_power_bins'] = np.flatnonzero(mean == 0).tolist()
     first['metadata']['segment_count'] = count
-    first['capture_sha256'] = _sha256(path)
+    first['capture_sha256'] = raw_sha256(path)
     snapshot.verify()
     return first
 

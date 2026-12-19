@@ -145,6 +145,7 @@ function renderSkyReadout(pass,state,time) {
   skyPut('sky-az',state?`${format(state.az,1)}°`:'—');skyPut('sky-el',state?`${format(state.el,1)}°`:'—');
   skyPut('sky-range',state?`${format(state.range/1000,1)} km`:'—');skyPut('sky-rate',state?`${format(state.rr/1000,3)} km/s`:'—');
   const tx=syncSkyTransmitters(pass),frequency=tx?.f_hz;
+  if(typeof SatelliteRadioUI!=='undefined')SatelliteRadioUI.selected(pass,state,time,tx);
   $('sky-prepare').disabled=!tx?.id||tx.tle_eligible===false||!skyView.latest?.observer||satelliteUI.prepareBusy;
   skyPut('sky-doppler',state&&finite(frequency)?`${format(-frequency*state.rr/299792458,0)} Hz @ ${format(frequency/1e6,3)} MHz`:'—');
   skyPut('sky-tle',tx?.tle_epoch_utc?skyClockText(Date.parse(tx.tle_epoch_utc)/1000):'Epoch unavailable in this geometry');

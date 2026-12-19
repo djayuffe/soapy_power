@@ -58,7 +58,7 @@ def output_name(command, dest):
     if command.startswith('analysis:') and command not in ('analysis:spur-atlas', 'analysis:import-profile'):
         return 'result.npz'
     if command == 'acquisition':
-        return 'capture.jsonl'
+        return 'capture.jsonl.gz'
     return 'result.json'
 
 
@@ -119,14 +119,14 @@ def plan(payload, sessions, folder=None):
         raise ValueError('Automatic measured spur analysis is available for acquisition jobs')
     target = Path(folder) if folder else Path(sessions) / 'expert-PREVIEW'
     extensions = {
-        'json': '.jsonl',
+        'json': '.jsonl.gz',
         'rtl_power': '.csv',
         'rtl_power_fftw': '.txt',
         'soapy_power_bin': '.bin',
         'soapy_power_bin_v3': '.bin',
     }
     capture_format = values.get('format', 'json')
-    extension = extensions.get(capture_format, '.jsonl')
+    extension = extensions.get(capture_format, '.jsonl.gz')
     argv = list(command['command'])
     normalized = {}
     for o in command['options']:
@@ -309,7 +309,7 @@ def artifacts(sessions, limit=1200):
             if visited > 20000 or len(found) >= limit:
                 return dict(items=found, truncated=True)
             p = Path(root) / name
-            if p.is_symlink() or p.suffix.lower() not in ('.json', '.jsonl', '.npy', '.npz', '.csv', '.txt'):
+            if p.is_symlink() or p.suffix.lower() not in ('.json', '.jsonl', '.gz', '.npy', '.npz', '.csv', '.txt'):
                 continue
             try:
                 st = p.stat()
@@ -382,6 +382,7 @@ def job_detail(sessions, ident):
         '.svg',
         '.json',
         '.jsonl',
+        '.gz',
         '.npz',
         '.npy',
         '.csv',
@@ -658,7 +659,9 @@ def _worker(repo, sessions, request):
                 from tools.report_bundle import bundle
                 from soapypower.scan_report import generate
 
-                sources = sorted(folder.glob('attempt-*.jsonl'))
+                sources = sorted(
+                    list(folder.glob('attempt-*.jsonl.gz')) + list(folder.glob('attempt-*.jsonl'))
+                )
                 with bundle(folder / 'analysis', sources, observatory=True) as stage:
                     if spec['anti_spur'] and not interrupted:
                         from soapypower.scan_spurs import analyze_files

@@ -48,6 +48,7 @@ import superscan_id as sid                       # noqa: E402  identification (S
 import doppler_post as dp                         # noqa: E402  Doppler post-analysis, az/el traces, extreme Doppler
 import deep_search as ds                          # noqa: E402  below the noise floor: integration, drift search, limits
 import sat_locate as satloc                       # noqa: E402  unknown downlinks: pass inversion and catalogue search
+from soapypower.files import open_raw, raw_path
 from soapypower.report_layout import figure_text
 from soapypower import doppler_evidence as de
 from soapypower import bandplan                   # noqa: E402  planned LO views (same rules as tools/satplan.py)
@@ -81,7 +82,7 @@ def fit_heading(fig, x, y, text, **kwargs):
 # ---------------------------------------------------------------------------------------------- loading
 def load(path):
     order, recs, io = [], [], []; meta0 = None; capture_signature = None; statuses = set(); conts = set(); last_h = None; sw = 0; sample_spans = []
-    with open(path, encoding='utf-8') as fh:
+    with open_raw(path, 'rt', encoding='utf-8') as fh:
         for line in fh:
             if not line.strip():
                 continue
@@ -1044,12 +1045,12 @@ def _generate(output_override=None):
 def main():
     from report_bundle import bundle
     if len(sys.argv) < 3: print(__doc__); return 2
-    src, dest = Path(sys.argv[1]), Path(sys.argv[2])
+    src, dest = raw_path(sys.argv[1]), Path(sys.argv[2])
     # Acquisition evidence and generated reports must have separate destinations.
     if src.resolve().is_relative_to(dest.resolve()):
         raise ValueError('report destination contains raw input; choose a separate analysis directory')
     inputs = [src] + list(Path(__file__).parent.glob('*.py')) + [Path(__file__).resolve().parents[1] / 'soapypower' / 'bandplan.py', Path(__file__).resolve().parents[1] / 'soapypower' / 'report_layout.py']
-    inputs += [Path(__file__).resolve().parents[1] / 'soapypower' / name for name in ('doppler_evidence.py', 'report_navigation.py')]
+    inputs += [Path(__file__).resolve().parents[1] / 'soapypower' / name for name in ('doppler_evidence.py', 'report_navigation.py', 'files.py')]
     for name in ('bands.json','gaincal.json','gaincal.png','reference'):
         if (src.parent/name).exists(): inputs.append(src.parent/name)
     if (src.parent.parent/'catalog'/'catalog.json').exists(): inputs.append(src.parent.parent/'catalog'/'catalog.json')   # the locator's live catalogue

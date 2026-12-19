@@ -159,7 +159,7 @@ if [ -n "$REAN" ]; then
   PY=""; IMPORTS='import numpy, scipy.ndimage, matplotlib.pyplot'
   [ ! -f "$SESSION/captures.json" ] || IMPORTS="$IMPORTS, reportlab, pypdf"
   case "$REAN" in fullrange-*) IMPORTS="$IMPORTS, pypdf";; esac
-  for candidate in "$OUTDIR/.venv/bin/python" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
+  for candidate in "$OUTDIR/.venv/bin/python" "$OUTDIR"/.venv*/bin/python /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
     if MPLBACKEND=Agg "$candidate" -c "$IMPORTS" >/dev/null 2>&1; then PY="$candidate"; break; fi
   done
   if [ -z "$PY" ]; then
@@ -365,6 +365,10 @@ fi
 # Inherited PYTHONPATH is dropped: a site-packages of another Python version breaks imports.
 echo "   inherited PYTHONPATH=${PYTHONPATH:-<unset>} SOAPY_SDR_PLUGIN_PATH=${SOAPY_SDR_PLUGIN_PATH:-<unset>} (ignored)"
 unset PYTHONPATH SOAPY_SDR_PLUGIN_PATH
+# SoapySDR searches $SOAPY_SDR_ROOT/lib/SoapySDR/modules<ABI> before SOAPY_SDR_PLUGIN_PATH. Point the root at
+# an empty directory so the installed stock SoapyUHD cannot shadow the patched module in sessions/b200-stack/modules
+# (duplicate "uhd" registrations are rejected by the stock module loading first).
+SOAPY_SDR_ROOT="$OUTDIR/.soapy-sdr-root"; mkdir -p "$SOAPY_SDR_ROOT"; export SOAPY_SDR_ROOT
 CANDIDATES=()
 for v in "$OUTDIR"/.venv*/bin/python; do [ -x "$v" ] && CANDIDATES+=("$v"); done
 for exe in "${SOAPY_POWER:-}" "$(command -v soapy_power 2>/dev/null || true)"; do
@@ -376,17 +380,28 @@ for dir in /opt/local/bin /usr/local/bin /opt/homebrew/bin "$HOME/.homebrew/bin"
 done
 for p in /opt/local/Library/Frameworks/Python.framework/Versions/*/bin/python3 /Library/Frameworks/Python.framework/Versions/*/bin/python3 "$HOME"/.pyenv/versions/*/bin/python3 /usr/bin/python3; do [ -x "$p" ] && CANDIDATES+=("$p"); done
 # sessions/b200-stack: a SoapyUHD module (e.g. patches/soapyuhd-native-telemetry.patch built against the
-# Homebrew UHD 4.x + SoapySDR 0.8 kegs) and the FPGA/firmware images of that UHD version (UHD_IMAGES_DIR).
+# installed Homebrew UHD 4.x + SoapySDR ABI) and the FPGA/firmware images of that UHD version (UHD_IMAGES_DIR).
 B200STACK="$OUTDIR/b200-stack"
 MODDIRS=()
-for d in "$B200STACK/modules" /usr/local/lib/SoapySDR/modules0.8 /opt/local/lib/SoapySDR/modules0.8 /opt/homebrew/lib/SoapySDR/modules0.8 "$HOME/.homebrew/lib/SoapySDR/modules0.8"; do [ -d "$d" ] && MODDIRS+=("$d"); done
+for d in "$B200STACK/modules" \
+         /usr/local/lib/SoapySDR/modules0.9 /opt/local/lib/SoapySDR/modules0.9 /opt/homebrew/lib/SoapySDR/modules0.9 "$HOME/.homebrew/lib/SoapySDR/modules0.9" \
+         /usr/local/lib/SoapySDR/modules0.8 /opt/local/lib/SoapySDR/modules0.8 /opt/homebrew/lib/SoapySDR/modules0.8 "$HOME/.homebrew/lib/SoapySDR/modules0.8"; do
+  [ -d "$d" ] && MODDIRS+=("$d")
+done
 images_for() { if [ "$1" = "$B200STACK/modules" ] && [ -d "$B200STACK/images" ]; then echo "$B200STACK/images"; fi; }
 UHD_TEST='import SoapySDR
 mods = list(SoapySDR.listModules())
+native = False
+for path in mods:
+    try:
+        with open(path, "rb") as stream:
+            native = native or b"SOAPY_POWER_RX_CHAIN_V1" in stream.read()
+    except OSError:
+        pass
 found = [dict(d) for d in SoapySDR.Device.enumerate("driver=uhd")]
 b2 = [d for d in found if "b200" in " ".join(map(str, d.values())).lower()]
-print("RESULT", SoapySDR.getAPIVersion(), len(mods), len(found), b2[0].get("serial", "-") if len(b2) == 1 else "-")'
-PY=""; SDRPATH=""; PLUGIN=""; SDRDYLD=""; IMAGES=""; SERIAL=""; SEEN=" "
+print("RESULT", SoapySDR.getAPIVersion(), len(mods), len(found), b2[0].get("serial", "-") if len(b2) == 1 else "-", int(native))'
+PY=""; SDRPATH=""; PLUGIN=""; SDRDYLD=""; IMAGES=""; SERIAL=""; NATIVE=0; SEEN=" "
 # USB view of the receiver (macOS IORegistry): Ettus 0x2500, NI 0x3923, Cypress FX3 bootloader 0x04b4:0x00f3.
 usb_b200() {
   [ "$(uname -s)" = Darwin ] || return 0
@@ -410,12 +425,12 @@ sdr_holders() {
     grep -v 'soapypower[.]gui' | grep -v "^ *$$ " | head -5 | cut -c1-120 | tr ';=\n' ',: ' | sed 's/ *$//'
 }
 try_stack() {  # try_stack PY SITE DYLD PLUGINS IMAGES LABEL: set PY..SERIAL when this exact combination sees one B200
-  local out tag api nmods nfound serial
+  local out tag api nmods nfound serial native
   out="$(in_env "$2" "$3" "$4" "$5" -- "$1" -c "$UHD_TEST" 2>&1 | grep '^RESULT' | tail -1)"
-  read -r tag api nmods nfound serial <<< "${out:-RESULT ? ? ? -}"
-  echo "  $([ "$serial" != - ] && echo 'OK  ' || echo 'nei ') $6 $1 ${2:+[+$2]} ${3:+[dyld keg]} ${4:+[plugins $4]} api=$api moduler=$nmods uhd-enheter=$nfound b200=$serial"
+  read -r tag api nmods nfound serial native <<< "${out:-RESULT ? ? ? - 0}"
+  echo "  $([ "$serial" != - ] && echo 'OK  ' || echo 'nei ') $6 $1 ${2:+[+$2]} ${3:+[dyld keg]} ${4:+[plugins $4]} api=$api moduler=$nmods uhd-enheter=$nfound b200=$serial native=${native:-0}"
   [ "$serial" != - ] && [ -n "$serial" ] || return 1
-  PY="$1"; SDRPATH="$2"; SDRDYLD="$3"; PLUGIN="$4"; IMAGES="$5"; SERIAL="$serial"
+  PY="$1"; SDRPATH="$2"; SDRDYLD="$3"; PLUGIN="$4"; IMAGES="$5"; SERIAL="$serial"; NATIVE="${native:-0}"
 }
 USB="$(usb_b200)"
 echo "   usb: ${USB:-no Ettus/NI device listed by macOS}"
@@ -434,6 +449,11 @@ if [ "$DEVICE_KIND" = b200 ] && [ -f "$STACKCACHE" ]; then
       sleep 4
     done
   fi
+  # A cache written before the telemetry adapter existed must not keep hiding sessions/b200-stack/modules.
+  if [ -n "$PY" ] && [ "${NATIVE:-0}" != 1 ] && [ -d "$B200STACK/modules" ] && [ "$PLUGIN" != "$B200STACK/modules" ]; then
+    echo "  cached stack has no native telemetry extension; trying $B200STACK/modules first"
+    PY=""; SDRPATH=""; SDRDYLD=""; PLUGIN=""; IMAGES=""; SERIAL=""; NATIVE=0
+  fi
 fi
 [ -n "$PY" ] || for c in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
   [ -n "$c" ] || continue
@@ -447,12 +467,12 @@ fi
     extra="${pair%%|*}"; dyl="${pair#*|}"
     imp="$(in_env "$extra" "$dyl" "" "" -- "$real" -c 'import SoapySDR;print("ok", SoapySDR.getAPIVersion(), SoapySDR.__file__)' 2>&1 | tail -1)"
     case "$imp" in ok*) ;; *) echo "  nei  $real py$ver ${extra:+[+$extra]} $imp"; continue;; esac
-    for plug in "" ${MODDIRS[@]+"${MODDIRS[@]}"}; do
+    for plug in ${MODDIRS[@]+"${MODDIRS[@]}"}; do
       img="$(images_for "$plug")"
       out="$(in_env "$extra" "$dyl" "$plug" "$img" -- "$real" -c "$UHD_TEST" 2>&1 | grep '^RESULT' | tail -1)"
-      read -r tag api nmods nfound serial <<< "${out:-RESULT ? ? ? -}"
-      echo "  $([ "$serial" != - ] && echo 'OK  ' || echo 'nei ') $real py$ver ${extra:+[+$extra]} ${dyl:+[dyld keg]} ${plug:+[plugins $plug]} api=$api moduler=$nmods uhd-enheter=$nfound b200=$serial  (${imp#ok })"
-      if [ "$serial" != - ] && [ -n "$serial" ]; then PY="$real"; SDRPATH="$extra"; SDRDYLD="$dyl"; PLUGIN="$plug"; IMAGES="$img"; SERIAL="$serial"; break 3; fi
+      read -r tag api nmods nfound serial native <<< "${out:-RESULT ? ? ? - 0}"
+      echo "  $([ "$serial" != - ] && echo 'OK  ' || echo 'nei ') $real py$ver ${extra:+[+$extra]} ${dyl:+[dyld keg]} ${plug:+[plugins $plug]} api=$api moduler=$nmods uhd-enheter=$nfound b200=$serial native=${native:-0}  (${imp#ok })"
+      if [ "$serial" != - ] && [ -n "$serial" ]; then PY="$real"; SDRPATH="$extra"; SDRDYLD="$dyl"; PLUGIN="$plug"; IMAGES="$img"; SERIAL="$serial"; NATIVE="${native:-0}"; break 3; fi
     done
   done
 done
@@ -467,12 +487,13 @@ if [ -z "$PY" ]; then
   [ -z "$HOLD" ] || echo "      possible holders: $HOLD"
   finish "RESULT=no_b200_stack;USB=${USB:-absent};HOLDERS=${HOLD:-none}"; exit 1
 fi
-{ echo "PY=$PY"; echo "SITE=$SDRPATH"; echo "DYLD=$SDRDYLD"; echo "PLUGINS=$PLUGIN"; echo "IMAGES=$IMAGES"; } > "$STACKCACHE.tmp" &&
+{ echo "PY=$PY"; echo "SITE=$SDRPATH"; echo "DYLD=$SDRDYLD"; echo "PLUGINS=$PLUGIN"; echo "IMAGES=$IMAGES"; echo "NATIVE=$NATIVE"; } > "$STACKCACHE.tmp" &&
   mv -f "$STACKCACHE.tmp" "$STACKCACHE"
 [ -n "$SDRPATH" ] && export PYTHONPATH="$SDRPATH"
 [ -n "$PLUGIN" ] && export SOAPY_SDR_PLUGIN_PATH="$PLUGIN"
 [ -n "$SDRDYLD" ] && export DYLD_LIBRARY_PATH="$SDRDYLD${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 [ -n "$IMAGES" ] && export UHD_IMAGES_DIR="$IMAGES"
+export SOAPY_SDR_ROOT
 deps() { "$1" -c 'import importlib.util as u;print(" ".join(m for m in ("numpy","simplesoapy","simplespectral") if u.find_spec(m) is None))'; }
 MISSING="$(deps "$PY")"
 if [ -n "$MISSING" ]; then
@@ -485,7 +506,7 @@ if [ -n "$MISSING" ]; then
   if [ -x "$VENV/bin/python" ]; then PY="$VENV/bin/python"; MISSING="$(deps "$PY")"; fi
 fi
 if [ -n "$MISSING" ]; then echo "FEIL: $PY mangler: $MISSING (send en setup-forespørsel)"; finish "RESULT=missing_packages:$MISSING;PY=$PY;SERIAL=$SERIAL"; exit 1; fi
-echo "python: $PY ($("$PY" --version 2>&1)) PYTHONPATH=${PYTHONPATH:-} SOAPY_SDR_PLUGIN_PATH=${SOAPY_SDR_PLUGIN_PATH:-} DYLD_LIBRARY_PATH=${DYLD_LIBRARY_PATH:-}"
+echo "python: $PY ($("$PY" --version 2>&1)) PYTHONPATH=${PYTHONPATH:-} SOAPY_SDR_PLUGIN_PATH=${SOAPY_SDR_PLUGIN_PATH:-} SOAPY_SDR_ROOT=${SOAPY_SDR_ROOT:-} DYLD_LIBRARY_PATH=${DYLD_LIBRARY_PATH:-}"
 export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
 [ "$MODE" != scan ] || disk_check
 [ -z "$EXPERT" ] || expert_run
@@ -500,6 +521,7 @@ WRAP="$OUTDIR/.soapy_power-$STAMP"
   for v in DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH; do if [ -n "${!v:-}" ]; then printf 'export %s=%q\n' "$v" "${!v}"; fi; done
   printf 'export PYTHONPATH=%q\n' "$PYTHONPATH"
   if [ -n "${SOAPY_SDR_PLUGIN_PATH:-}" ]; then printf 'export SOAPY_SDR_PLUGIN_PATH=%q\n' "$SOAPY_SDR_PLUGIN_PATH"; fi
+  if [ -n "${SOAPY_SDR_ROOT:-}" ]; then printf 'export SOAPY_SDR_ROOT=%q\n' "$SOAPY_SDR_ROOT"; fi
   if [ -n "${UHD_IMAGES_DIR:-}" ]; then printf 'export UHD_IMAGES_DIR=%q\n' "$UHD_IMAGES_DIR"; fi
   printf 'exec %q -m soapypower "$@"\n' "$PY"
 } > "$WRAP"
@@ -593,7 +615,7 @@ RESULT=superscan_plan_failed"; exit 2; }
     RATE=$(( RATE / 2 )); ss_plan || break
   done
   if [ "$SGAIN" = auto ]; then
-    CAL="$SESSION/gaincal"; mkdir -p "$CAL"; TC=$(date +%s)
+    CAL="$SESSION/gaincal"; mkdir -p "$CAL"; TC=$(date +%s); GAIN_ERROR=""
     for G in 30 40 50 60 70 76; do
       for TRY in 1 2 3; do                            # a USB overflow says nothing about the gain: measure again
         rm -rf "$CAL/rejected-$G"
@@ -603,10 +625,18 @@ RESULT=superscan_plan_failed"; exit 2; }
         echo "gaincal gain=$G overflow (try $TRY)" | tee -a "$LOG"
       done
       echo "$GRC" > "$CAL/gain_$G.rc"; echo "gaincal gain=$G exit=$GRC" | tee -a "$LOG"
+      if [ "$GRC" != 0 ] && [ -z "$GAIN_ERROR" ]; then
+        GAIN_ERROR="$(grep -m1 '^soapy_power: error:' "$CAL/gain_$G.log" 2>/dev/null | sed 's/^soapy_power: error: *//' | tr ';=\n' ',: ' | cut -c1-200)"
+      fi
       [ "$GRC" = 0 ] || grep -q 'SDR overflow\|SDR read failed or timed out' "$CAL/gain_$G.log" || break   # stop at the first real (headroom) rejection
     done
     GSEL=$("$PY" "$REPO/tools/gaincal.py" "$SESSION/gaincal.json" "$CAL" --bands "$SESSION/bands.json" --burst-margin-db 12 --png "$SESSION/gaincal.png" 2>>"$ERR")
     if [ -z "$GSEL" ]; then
+      if [ -n "$GAIN_ERROR" ]; then
+        echo "No reserve-qualified gain; scan not started: $GAIN_ERROR" >> "$SESSION/result.txt"
+        finish "SESSION=$SESSION
+RESULT=superscan_gain_unqualified;REASON=$GAIN_ERROR"; exit 2
+      fi
       echo 'No reserve-qualified gain; scan not started' >> "$SESSION/result.txt"
       finish "SESSION=$SESSION
 RESULT=superscan_gain_unqualified"; exit 2

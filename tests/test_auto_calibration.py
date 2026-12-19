@@ -153,7 +153,7 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(report['validation']['passed']);self.assertEqual(current['state'],'off')
         profile=PowerCalibration.load(directory/'profile.json')
         np.testing.assert_allclose(profile.offsets_db([10000,20000],[-128,128]),0,atol=2e-6)
-        self.assertEqual(len(list(directory.glob('capture-*.jsonl'))),36)
+        self.assertEqual(len(list(directory.glob('capture-*.jsonl.gz'))),36)
         self.assertTrue((directory/'measurements.json').exists());self.assertTrue((directory/'holdouts.json').exists())
 
     def test_terminated_baseline_does_not_publish_absolute_profile(self):
@@ -249,9 +249,9 @@ class SessionTests(unittest.TestCase):
             modified=[False]
             def changing(state,rf,level=None):
                 result=controller(state,rf,level)
-                capture=root/'session/capture-0001-on.jsonl'
+                capture=root/'session/capture-0001-on.jsonl.gz'
                 if capture.exists() and not modified[0]:
-                    with capture.open('a', encoding='utf-8') as stream:stream.write(' ')
+                    with capture.open('ab') as stream:stream.write(b' ')
                     modified[0]=True
                 return result
             with self.assertRaisesRegex(ValueError,'changed'):run_session(path,root/'session',changing,factory)

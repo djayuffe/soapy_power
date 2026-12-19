@@ -4,6 +4,7 @@
 const CONSOLE_VIEWS = {
   overview: ['Receiver overview', 'Reception, measurement quality and scan controls.'],
   visuals: ['Visualizations', 'Inspect original-resolution figures, interactive reports and data exports.'],
+  observatory: ['Evidence observatory', 'All seven recorded-radio views: traces, spectra, Doppler, saved orbit geometry and local IQ diagnostics.'],
   sessions: ['Session library', 'Browse captures, manage archives and open report files.'],
   queue: ['Runner queue', 'Scheduled requests, running work and recent outcomes.'],
   atlas: ['Session atlas', 'Explore the selected recording across frequency, time and sky position.'],
@@ -16,6 +17,7 @@ function consoleContext() {
   selection.textContent = row ? row.label || row.id : 'No session selected';
   selection.title = row?.id || '';
   if (typeof visualBrowserSync === 'function') visualBrowserSync();
+  if (typeof observatorySync === 'function') observatorySync();
   if (typeof diagnosticsSync === 'function') diagnosticsSync();
   const count = model.state?.pending?.length || 0;
   const badge = document.getElementById('queue-count'); badge.textContent = String(count); badge.hidden = count === 0;
@@ -25,6 +27,7 @@ function setConsoleView(requested, writeHistory = true) {
   const changed = document.body.dataset.view !== view;
   document.body.dataset.view = view;
   if(changed&&view!=='visuals'&&typeof visualSuspend==='function')visualSuspend();
+  if(changed&&view!=='observatory'&&typeof observatorySuspend==='function')observatorySuspend();
   for (const panel of document.querySelectorAll('[data-console-view]')) {
     panel.hidden = !panel.dataset.consoleView.split(' ').includes(view);
   }
@@ -43,6 +46,7 @@ function setConsoleView(requested, writeHistory = true) {
   if (changed) window.scrollTo({top: 0, behavior: 'instant'});
   requestAnimationFrame(() => {
     if (view === 'visuals' && typeof visualBrowserSync === 'function') visualBrowserSync();
+    if (view === 'observatory' && typeof observatorySync === 'function') observatorySync();
     if (view === 'overview' && typeof scheduleDraw === 'function') scheduleDraw();
     if (view === 'atlas' && typeof atlasResize === 'function') atlasResize();
     if (view === 'satellites' && typeof scheduleSkyDraw === 'function') scheduleSkyDraw();

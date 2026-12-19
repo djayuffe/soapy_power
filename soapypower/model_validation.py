@@ -18,6 +18,7 @@ import math
 
 import numpy as np
 
+from soapypower.files import open_raw
 from soapypower.records import read_records
 
 CONTEXT_KEYS = ('driver', 'hardware', 'serial', 'channel', 'antenna', 'gains', 'agc',
@@ -1038,7 +1039,7 @@ def synthetic_scan(path, start_hz, stop_hz, hop_hz, passes=6, rate_hz=56e6, bins
     t0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
     context = context or {'driver': 'synthetic', 'serial': 'S', 'channel': 0, 'agc': False, 'gains': {'PGA': 20.0},
                           'sample_rate': rate_hz, 'bandwidth': rate_hz, 'tune_args': ''}
-    with Path(path).open('x', encoding='utf-8') as out:
+    with open_raw(path, 'xt') as out:
         tick = 0
         for _ in range(passes):
             for center in centers:

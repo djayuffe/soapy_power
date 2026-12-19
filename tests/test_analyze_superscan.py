@@ -40,6 +40,37 @@ def synth(path, sweeps, signals, t_start=1.7e9):
 
 
 @unittest.skipUnless(HAVE, 'needs matplotlib, scipy and POSIX')
+class CompressedCaptureTests(unittest.TestCase):
+    def test_plain_gzip_and_logical_path_load_identically(self):
+        import gzip
+        import analyze_superscan as an
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'capture.jsonl'
+            synth(path, 2, [])
+            plain = an.load(path)
+            compressed = path.with_suffix('.jsonl.gz')
+            with gzip.open(compressed, 'wb') as stream:
+                stream.write(path.read_bytes())
+            path.unlink()
+            for source in (compressed, path):
+                result = an.load(source)
+                for expected, actual in zip(plain[:4], result[:4]):
+                    np.testing.assert_array_equal(expected, actual)
+                self.assertEqual(plain[4:], result[4:])
+
+    def test_truncated_gzip_is_rejected(self):
+        import gzip
+        import analyze_superscan as an
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'capture.jsonl'
+            synth(path, 2, [])
+            compressed = path.with_suffix('.jsonl.gz')
+            compressed.write_bytes(gzip.compress(path.read_bytes())[:-8])
+            with self.assertRaises((EOFError, OSError)):
+                an.load(compressed)
+
+
+@unittest.skipUnless(HAVE, 'needs matplotlib, scipy and POSIX')
 class SuperscanTests(unittest.TestCase):
     def run_tool(self, signals, sweeps=90, t_start=1.7e9, extra=()):
         import analyze_superscan as an

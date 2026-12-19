@@ -45,19 +45,21 @@ def command(folder,action):
 @pytest.fixture
 def receiver(tmp_path):
     fake=tmp_path/'receiver.py'
-    fake.write_text('''import datetime,json,sys,time
+    fake.write_text('''import datetime,gzip,json,sys,time
 from pathlib import Path
 p=Path(sys.argv[sys.argv.index('-O')+1]);gain=float(sys.argv[sys.argv.index('-g')+1])
 t=time.time()-.2
 dt=lambda x:datetime.datetime.fromtimestamp(x,datetime.timezone.utc).isoformat()
 r=dict(power=[-100]*16,step_hz=250,unit='dB(input power/Hz)',time_start=dt(t),time_stop=dt(t+.1),metadata=dict(measurement_status='complete',continuity='verified',sample_rate_hz=4000,context=dict(gains=dict(PGA=gain)),headroom=dict(accepted=True),rf_state=dict(after=dict(validity=dict(passed=True)))))
-p.write_text(json.dumps(r)+'\\n')
+if p.name.endswith('.gz'):
+ with gzip.open(p,'wt') as f:f.write(json.dumps(r)+'\\n')
+else:p.write_text(json.dumps(r)+'\\n')
 time.sleep(30)
 ''', encoding='utf-8')
     folder=tmp_path/'superscan-20261123-120000'
     script="import sys;sys.path.insert(0,sys.argv[1]);import superscan_run as r;sys.exit(r.supervise(sys.argv[2],[sys.executable,sys.argv[3]],10,60,max_attempts=1,backoff_s=0))"
     proc=subprocess.Popen([sys.executable,'-c',script,str(ROOT/'tools'),str(folder),str(fake)])
-    wait_for(lambda:(folder/'attempt-001.jsonl').is_file())
+    wait_for(lambda:(folder/'attempt-001.jsonl.gz').is_file())
     yield folder,proc
     if proc.poll() is None:
         (folder/'stop-request.json').write_text('{}', encoding='utf-8')
@@ -70,13 +72,13 @@ def test_pause_resume_retry_abort_preserves_partitions_and_budget(receiver):
     pause=command(folder,'pause')
     m=wait_for(lambda: (lambda m:m if m.get('status')=='paused' and m.get('control_ack')==pause else None)(read(mfile)))
     assert m['current_attempt'] is None and m['credited_seconds']==pytest.approx(.1,abs=1e-5)
-    accepted=(folder/'capture-001.jsonl').read_bytes();time.sleep(.3)
+    accepted=(folder/'capture-001.jsonl.gz').read_bytes();time.sleep(.3)
     assert read(mfile)['credited_seconds']==m['credited_seconds']
-    assert not (folder/'attempt-002.jsonl').exists()
+    assert not (folder/'attempt-002.jsonl.gz').exists()
     command(folder,'resume')
-    wait_for(lambda:(folder/'attempt-002.jsonl').is_file())
+    wait_for(lambda:(folder/'attempt-002.jsonl.gz').is_file())
     retry=command(folder,'retry')
-    wait_for(lambda:(folder/'attempt-003.jsonl').is_file())
+    wait_for(lambda:(folder/'attempt-003.jsonl.gz').is_file())
     (folder/'stop-request.json').write_text('{}', encoding='utf-8')
     assert proc.wait(timeout=8)==130
     m=read(mfile)
@@ -86,7 +88,7 @@ def test_pause_resume_retry_abort_preserves_partitions_and_budget(receiver):
     assert m['paused_seconds']>=.3
     assert [x['action'] for x in m['controls']]==['pause','resume','retry','abort']
     assert [x['failure_class'] for x in m['attempts']]==['paused','manual_retry','cancelled']
-    assert len(m['captures'])==3 and (folder/'capture-001.jsonl').read_bytes()==accepted
+    assert len(m['captures'])==3 and (folder/'capture-001.jsonl.gz').read_bytes()==accepted
     assert m['control_ack']==retry
 
 
@@ -94,7 +96,7 @@ def test_abort_while_paused_does_not_open_another_stream(receiver):
     folder,proc=receiver
     command(folder,'pause');wait_for(lambda:read(folder/'captures.json').get('status')=='paused')
     (folder/'stop-request.json').write_text('{}', encoding='utf-8');assert proc.wait(timeout=8)==130
-    assert not (folder/'attempt-002.jsonl').exists()
+    assert not (folder/'attempt-002.jsonl.gz').exists()
     assert len(read(folder/'captures.json')['captures'])==1
     last=read(folder/'captures.json')['controls'][-1]
     assert last['source']=='stop_request' and last['requested_by']=='unknown'   # an old or empty stop file

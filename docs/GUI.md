@@ -154,6 +154,15 @@ telemetry plots and measured-dwell waterfall previews. Full-range sessions suppo
 GUI report regeneration without reception. See [automatic report and waterfall
 behavior](audits/AUTO_REPORT_AUDIT.md).
 
+Automatic JSONL acquisition paths use `.jsonl.gz`; plain `.jsonl` files remain
+supported. Readers resolve legacy manifest names to compressed evidence when
+needed, and raw evidence checksums refer to decompressed JSONL bytes. Report
+retries search the installed versioned scan environments as well as the legacy
+`.venv`. A successful later report for the same session resolves the old report
+alert while preserving its original failed job, exit code and recovery link.
+Acquisition failures remain failures even when a partial report succeeds.
+
+
 ## Session library and transport
 
 The Sessions panel now manages the same session directories used by the runner and
@@ -163,8 +172,11 @@ does not move captures or change report URLs. Label and notes are saved atomical
 in `session-info.json`, separately from acquisition manifests.
 
 **Move to trash** moves the whole session into `.session-trash/<operation-id>/`.
-Restore returns it to its original name and refuses collisions. No permanent
-purge runs automatically. Session maintenance refuses active captures, report
+Restore returns it to its original name and refuses collisions. **Empty trash**
+requires confirmation, rejects links and unexpected entries before deleting
+anything, and permanently removes all trashed sessions under the same admission,
+guard and lease checks as other maintenance actions. No purge runs automatically.
+Session maintenance refuses active captures, report
 leases and busy runner/receiver leases. File operations run in a background
 worker with persistent progress and failure status, without opening a receiver.
 Package/import jobs support cooperative cancellation before publication. Completed

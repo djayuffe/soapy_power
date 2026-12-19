@@ -1,4 +1,5 @@
 """Instrument control, experiment orchestration and model validation (no hardware)."""
+import gzip
 import io
 import json
 import os
@@ -443,7 +444,10 @@ class RunTests(unittest.TestCase):
         suite = ex.default_suite('driver=simulated')
         ledger, directory = self.run_rig(ex.SimulatedRig(), suite)
         path = directory / ledger['trials'][0]['attempts'][-1]['file']
-        path.write_text(path.read_text(encoding='utf-8').replace('"samples": 65536', '"samples": 65535', 1), encoding='utf-8')
+        with gzip.open(path, 'rt', encoding='utf-8') as stream:
+            text = stream.read()
+        with gzip.open(path, 'wt', encoding='utf-8') as stream:
+            stream.write(text.replace('"samples": 65536', '"samples": 65535', 1))
         with self.assertRaisesRegex(ValueError, 'changed after acquisition'):
             ex.analyze(directory)
 

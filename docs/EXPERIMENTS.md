@@ -301,7 +301,12 @@ bash tools/macos_runner/uninstall.sh
   keg. The runner therefore also tries that keg's `site-packages`, with its `lib` and the
   UHD keg libraries on `DYLD_LIBRARY_PATH` (exported in a subshell, never through
   `env`). A SoapyUHD module in `sessions/b200-stack/modules` is tried first, with
-  `UHD_IMAGES_DIR=sessions/b200-stack/images`. `brew cleanup` would remove the keg. It drops an inherited `PYTHONPATH`, since another
+  `UHD_IMAGES_DIR=sessions/b200-stack/images`. `SOAPY_SDR_ROOT` points at an empty
+  `sessions/.soapy-sdr-root`, because SoapySDR searches the installed root's module
+  directory before `SOAPY_SDR_PLUGIN_PATH`; otherwise the stock `uhd` module registers
+  first and the patched native-telemetry module is rejected as a duplicate. Cached
+  stacks without native telemetry are discarded when `sessions/b200-stack/modules`
+  exists. `brew cleanup` would remove the keg. It drops an inherited `PYTHONPATH`, since another
   Python version's site-packages breaks imports. `setup` adds missing packages to a
   dedicated venv (`--system-site-packages`) and never to a system Python.
 - **Environment:** `install.sh` snapshots PATH and UHD/SoapySDR variables into the

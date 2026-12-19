@@ -1,5 +1,6 @@
 """Fault injection for unattended RX supervision, without SDR hardware."""
 import datetime
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -26,7 +27,11 @@ def record(t,gain=60):
 
 
 def write(path,rows,fragment=b''):
-    path.write_bytes(b''.join(json.dumps(r).encode()+b'\n' for r in rows)+fragment)
+    data=b''.join(json.dumps(r).encode()+b'\n' for r in rows)+fragment
+    if Path(path).name.endswith('.gz'):
+        with gzip.open(path,'wb') as stream:stream.write(data)
+    else:
+        Path(path).write_bytes(data)
 
 
 def test_coverage_excludes_outages_and_keeps_crash_fragment(tmp_path):
@@ -91,7 +96,7 @@ def test_headroom_backoff_preserves_raw_and_gain_partitions(tmp_path):
         log.write_text('', encoding='utf-8');return 0,False
     assert run.supervise(tmp_path,['fake'],1.,60,execute=execute,sleep=lambda _:None)==0
     m=json.loads((tmp_path/'captures.json').read_text(encoding='utf-8'));assert calls==[60,54] and [c['gain_db'] for c in m['captures']]==[60,54]
-    assert (tmp_path/'attempt-001.jsonl').is_file() and (tmp_path/'rejected-main-1/iq.npz').is_file()
+    assert (tmp_path/'attempt-001.jsonl.gz').is_file() and (tmp_path/'rejected-main-1/iq.npz').is_file()
 
 
 def test_missing_rejected_iq_fails_closed(tmp_path):
@@ -108,12 +113,12 @@ def test_watchdog_terminates_stalled_process(tmp_path):
 
 def test_real_subprocess_native_abort_is_recovered(tmp_path):
     script=tmp_path/'device.py'
-    script.write_text('''import sys,json,os,resource
+    script.write_text('''import sys,json,os,resource,gzip
 resource.setrlimit(resource.RLIMIT_CORE,(0,0))
 a=sys.argv;gain=float(a[a.index('-g')+1]);path=a[a.index('-O')+1]
 base=0 if 'attempt-001' in path else 1000
 '''+"template="+repr(record(0))+'''\nimport datetime
-with open(path,'w') as f:
+with (gzip.open(path,'wt') if path.endswith('.gz') else open(path,'w')) as f:
  for i in range(2):
   r=dict(template);r['metadata']=dict(template['metadata']);r['metadata']['context']={'gains':{'PGA':gain}}
   r['time_start']=datetime.datetime.fromtimestamp(base+i*.7,datetime.timezone.utc).isoformat();r['time_stop']=datetime.datetime.fromtimestamp(base+i*.7+.5,datetime.timezone.utc).isoformat();f.write(json.dumps(r)+'\\n');f.flush()
@@ -169,8 +174,8 @@ def test_cli_cancellation_marks_manifest_and_terminates_child(tmp_path):
     child=subprocess.Popen([sys.executable,str(Path(run.__file__)),str(tmp_path/'run'),'--seconds','10','--gain','60','--',sys.executable,str(device)])
     try:
         deadline=time.monotonic()+8
-        while not (tmp_path/'run/attempt-001.jsonl').exists() and time.monotonic()<deadline:time.sleep(.05)
-        assert (tmp_path/'run/attempt-001.jsonl').exists()
+        while not (tmp_path/'run/attempt-001.jsonl.gz').exists() and time.monotonic()<deadline:time.sleep(.05)
+        assert (tmp_path/'run/attempt-001.jsonl.gz').exists()
         child.terminate();assert child.wait(timeout=8)==130
         assert json.loads((tmp_path/'run/captures.json').read_text(encoding='utf-8'))['status']=='cancelled'
     finally:

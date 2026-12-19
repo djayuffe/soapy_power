@@ -59,6 +59,10 @@ def operation(c, action, name=NAME):
     return wait(c, c.store.action(dict(action=action, session=name)))
 
 
+def empty_trash(c):
+    return wait(c, c.store.action(dict(action='empty-trash')))
+
+
 def test_metadata_archive_trash_restore_preserve_capture(workspace):
     c, folder = workspace
     before = (folder / 'features-on.jsonl').read_bytes()
@@ -207,6 +211,110 @@ def test_restoration_does_not_replace_existing_session(workspace):
     restored = operation(c, 'restore', deleted['id'])
     assert restored['state'] == 'failed' and (folder / 'new.txt').read_text(encoding='utf-8') == 'new'
     assert len(c.store.snapshot()['trash']) == 1
+
+
+def test_empty_trash_requires_action_only_and_removes_all_entries(workspace):
+    c, folder = workspace
+    second = folder.with_name('fullrange-20261202-120001')
+    second.mkdir()
+    atomic_json(second / 'captures.json', dict(status='completed', captures=[]))
+    (second / 'raw.jsonl').write_text('{}\n', encoding='utf-8')
+    operation(c, 'delete')
+    operation(c, 'delete', second.name)
+    assert len(c.store.snapshot()['trash']) == 2
+    with pytest.raises(ValueError, match='empty-trash'):
+        c.store.action(dict(action='empty-trash', session=NAME))
+    with pytest.raises(ValueError, match='empty-trash'):
+        c.store.action(dict(action='empty-trash', extra=True))
+    result = empty_trash(c)
+    assert result['state'] == 'completed'
+    assert result['removed_trash_entries'] == 2 and result['removed_sessions'] == 2
+    assert c.store.snapshot()['trash'] == []
+    assert not folder.exists() and not second.exists()
+    assert list(c.store.trash.iterdir()) == []
+    again = empty_trash(c)
+    assert again['state'] == 'completed'
+    assert again['removed_trash_entries'] == 0 and again['removed_sessions'] == 0
+
+
+def test_empty_trash_rejects_links_without_deleting_entries(workspace, tmp_path):
+    c, folder = workspace
+    operation(c, 'delete')
+    entry = next(c.store.trash.iterdir())
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'keep.txt').write_text('keep', encoding='utf-8')
+    try:
+        (entry / 'session' / 'escape').symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip('Symlink privilege unavailable')
+    failed = empty_trash(c)
+    assert failed['state'] == 'failed' and 'links' in failed['error']
+    assert entry.is_dir() and (entry / 'session' / 'features-on.jsonl').is_file()
+    assert (outside / 'keep.txt').read_text(encoding='utf-8') == 'keep'
+    (entry / 'session' / 'escape').unlink()
+    top = c.store.trash / ('f' * 32)
+    top.symlink_to(outside, target_is_directory=True)
+    failed = empty_trash(c)
+    assert failed['state'] == 'failed' and 'links' in failed['error']
+    assert entry.is_dir() and top.is_symlink()
+    assert (outside / 'keep.txt').read_text(encoding='utf-8') == 'keep'
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX-only: the native runner lease is a flock held by the macOS runner')
+def test_empty_trash_waits_for_runner_lease(workspace):
+    c, folder = workspace
+    operation(c, 'delete')
+    from soapypower.gui_service import file_lock
+
+    native = gui.Control(c.repo, c.sessions)
+    with file_lock(c.sessions / '.runner.lock'):
+        with pytest.raises(RuntimeError):
+            native.store.action(dict(action='empty-trash'))
+    assert len(c.store.snapshot()['trash']) == 1
+    result = empty_trash(native)
+    assert result['state'] == 'completed' and result['removed_trash_entries'] == 1
+    assert c.store.snapshot()['trash'] == []
+
+
+def test_empty_trash_ui_confirmation_and_action_only_request(tmp_path):
+    from test_gui_realtime import run_js
+
+    html = (Path(__file__).resolve().parents[1] / 'soapypower/web/index.html').read_text(encoding='utf-8')
+    assert 'id="session-trash-empty-button"' in html
+    assert 'id="session-empty-trash-dialog"' in html and 'id="session-empty-trash-confirm"' in html
+    run_js(
+        tmp_path,
+        r'''
+const vm=require('vm'),fs=require('fs'),assert=require('assert');
+const nodes=new Map();
+function field(id){if(!nodes.has(id))nodes.set(id,{value:'',options:[],dataset:{},files:[],hidden:false,disabled:false,textContent:'',childNodes:[],className:'',
+ replaceChildren(...args){this.childNodes=args;},append(){},setAttribute(){},showModal(){this.open=true;},close(){this.open=false;},click(){},addEventListener(){}});return nodes.get(id);}
+const requests=[];
+const context={console,$:field,model:{state:{sessions:[],storage:{jobs:[],trash:[{id:'a'.repeat(32),session:'fullrange-test',label:'Old'}]},busy:false},selected:null},
+ put:(id,value)=>field(id).textContent=value,document:{createDocumentFragment:()=>({append(){}}),createElement:()=>({className:'',append(){},setAttribute(){}})},
+ fresh:()=>true,active:()=>false,notify(){},refresh(){},renderSessions(){},selectSession(){},
+ request:async(path,body)=>{requests.push([path,body]);return {maintenance_id:'b'.repeat(32)};},
+ localStorage:{setItem(){},getItem(){}},scanPayload:()=>({}),finite:Number.isFinite,setDuration(){},configure(){}};
+vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
+vm.runInContext('sessionsSync()',context);
+assert.equal(field('session-trash-empty-button').hidden,false);
+assert.equal(field('session-trash-empty-button').disabled,false);
+field('session-trash-empty-button').onclick();
+assert.equal(field('session-empty-trash-dialog').open,true);
+assert.match(field('session-empty-trash-count').textContent,/1 trashed session/);
+field('session-empty-trash-confirm').onclick();
+assert.equal(field('session-empty-trash-dialog').open,false);
+(async()=>{
+  await vm.runInContext("sessionOperation('empty-trash')",context);
+  assert.deepEqual(requests,[['/api/sessions/action',{action:'empty-trash'}]]);
+  context.model.state.storage.trash=[];vm.runInContext('sessionsSync()',context);
+  assert.equal(field('session-trash-empty-button').hidden,true);
+  assert.equal(field('session-trash-empty-button').disabled,true);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+''',
+        'sessions.js',
+    )
 
 
 def test_restart_marks_unfinished_jobs_interrupted(workspace):

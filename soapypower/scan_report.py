@@ -9,11 +9,13 @@ import html
 import json
 from pathlib import Path
 
+from soapypower.files import iter_raw_byte_lines, raw_logical_name
+
 
 def summarize(path):
     digest = hashlib.sha256()
     result = dict(
-        file=Path(path).name,
+        file=raw_logical_name(path),
         records=0,
         complete=0,
         continuity_verified=0,
@@ -22,24 +24,23 @@ def summarize(path):
         all_guards_passed=0,
         trailing_fragment=False,
     )
-    with Path(path).open('rb') as source:
-        for line in source:
-            digest.update(line)
-            if not line.endswith(b'\n'):
-                result['trailing_fragment'] = True
-                continue
-            row = json.loads(line)
-            m = row.get('metadata') or {}
-            flags = (
-                m.get('measurement_status') == 'complete',
-                m.get('continuity') == 'verified',
-                (m.get('headroom') or {}).get('accepted') is True,
-                (((m.get('rf_state') or {}).get('after') or {}).get('validity') or {}).get('passed') is True,
-            )
-            result['records'] += 1
-            for key, value in zip(('complete', 'continuity_verified', 'headroom_accepted', 'rf_state_passed'), flags):
-                result[key] += int(value)
-            result['all_guards_passed'] += int(all(flags))
+    for line in iter_raw_byte_lines(path):
+        digest.update(line)
+        if not line.endswith(b'\n'):
+            result['trailing_fragment'] = True
+            continue
+        row = json.loads(line)
+        m = row.get('metadata') or {}
+        flags = (
+            m.get('measurement_status') == 'complete',
+            m.get('continuity') == 'verified',
+            (m.get('headroom') or {}).get('accepted') is True,
+            (((m.get('rf_state') or {}).get('after') or {}).get('validity') or {}).get('passed') is True,
+        )
+        result['records'] += 1
+        for key, value in zip(('complete', 'continuity_verified', 'headroom_accepted', 'rf_state_passed'), flags):
+            result[key] += int(value)
+        result['all_guards_passed'] += int(all(flags))
     result['sha256'] = digest.hexdigest()
     return result
 
@@ -66,44 +67,43 @@ def generate(paths, output, max_rows=512, max_bins=1024, include_telemetry=True)
         stride = max(1, int(np.ceil(summary['records'] / max_rows)))
         rows, centers, first, steps, starts, stops = [], [], [], [], [], []
         unit = None
-        with Path(path).open('rb') as source:
-            for index, line in enumerate(source):
-                if index % stride or not line.endswith(b'\n'):
-                    continue
-                record = json.loads(line)
-                meta = record.get('metadata', {})
-                p = np.asarray([np.nan if v is None else v for v in record['power']], float)
-                for masked in set(record.get('masked_bins', [])) | set(record.get('estimated_bins', [])):
-                    if type(masked) is not int or not 0 <= masked < len(p):
-                        raise ValueError('Invalid masked bin')
-                    p[masked] = np.nan
-                import datetime as dt
+        for index, line in enumerate(iter_raw_byte_lines(path)):
+            if index % stride or not line.endswith(b'\n'):
+                continue
+            record = json.loads(line)
+            meta = record.get('metadata', {})
+            p = np.asarray([np.nan if v is None else v for v in record['power']], float)
+            for masked in set(record.get('masked_bins', [])) | set(record.get('estimated_bins', [])):
+                if type(masked) is not int or not 0 <= masked < len(p):
+                    raise ValueError('Invalid masked bin')
+                p[masked] = np.nan
+            import datetime as dt
 
-                try:
-                    a = dt.datetime.fromisoformat(record['time_start'].replace('Z', '+00:00'))
-                    b = dt.datetime.fromisoformat(record['time_stop'].replace('Z', '+00:00'))
-                    starts.append(a.timestamp() if a.tzinfo else np.nan)
-                    stops.append(b.timestamp() if b.tzinfo else np.nan)
-                except (KeyError, ValueError, TypeError):
-                    starts.append(np.nan)
-                    stops.append(np.nan)
-                # Display blocks crossing a mask stay masked. No interpolation.
-                width = max(1, int(np.ceil(len(p) / max_bins)))
-                reduced = np.array(
-                    [
-                        np.max(p[k : k + width]) if np.isfinite(p[k : k + width]).all() else np.nan
-                        for k in range(0, len(p), width)
-                    ]
-                )
-                if unit is not None and unit != record.get('unit', ''):
-                    raise ValueError('Mixed density units need separate previews')
-                unit = record.get('unit', '')
-                if not unit.startswith('dB'):
-                    reduced = 10 * np.log10(np.where(reduced > 0, reduced, np.nan))
-                rows.append(reduced)
-                centers.append(meta.get('tuned_center_hz', np.nan))
-                first.append(record.get('first_bin_center_hz', record.get('start_hz', np.nan)))
-                steps.append(record.get('step_hz', np.nan) * width)
+            try:
+                a = dt.datetime.fromisoformat(record['time_start'].replace('Z', '+00:00'))
+                b = dt.datetime.fromisoformat(record['time_stop'].replace('Z', '+00:00'))
+                starts.append(a.timestamp() if a.tzinfo else np.nan)
+                stops.append(b.timestamp() if b.tzinfo else np.nan)
+            except (KeyError, ValueError, TypeError):
+                starts.append(np.nan)
+                stops.append(np.nan)
+            # Display blocks crossing a mask stay masked. No interpolation.
+            width = max(1, int(np.ceil(len(p) / max_bins)))
+            reduced = np.array(
+                [
+                    np.max(p[k : k + width]) if np.isfinite(p[k : k + width]).all() else np.nan
+                    for k in range(0, len(p), width)
+                ]
+            )
+            if unit is not None and unit != record.get('unit', ''):
+                raise ValueError('Mixed density units need separate previews')
+            unit = record.get('unit', '')
+            if not unit.startswith('dB'):
+                reduced = 10 * np.log10(np.where(reduced > 0, reduced, np.nan))
+            rows.append(reduced)
+            centers.append(meta.get('tuned_center_hz', np.nan))
+            first.append(record.get('first_bin_center_hz', record.get('start_hz', np.nan)))
+            steps.append(record.get('step_hz', np.nan) * width)
         if not rows or len({len(row) for row in rows}) != 1:
             summary['preview'] = 'Unavailable: changing grid shape'
             continue
@@ -153,14 +153,14 @@ def generate(paths, output, max_rows=512, max_bins=1024, include_telemetry=True)
             )
             summary['preview_time_axis'] = 'Row index: no qualified common timestamp axis'
         ax.set(
-            title=Path(path).name + ' · raw measured density preview',
+            title=raw_logical_name(path) + ' · raw measured density preview',
             xlabel='Display bin group (maximum per group)',
             ylabel=summary['preview_time_axis'],
         )
         fig.colorbar(image, ax=ax, label=unit if unit.startswith('dB') else '10 log10(' + unit + ')')
         tune.plot(np.arange(len(centers)), np.asarray(centers) / 1e6, lw=0.8, color='#285880')
         tune.set(xlabel='Selected measured row', ylabel='Tuned RF (MHz)')
-        filename = (('%03d-' % path_index) if len(paths) > 1 else '') + Path(path).stem + '-waterfall.png'
+        filename = (('%03d-' % path_index) if len(paths) > 1 else '') + Path(raw_logical_name(path)).stem + '-waterfall.png'
         fig.savefig(output / filename, dpi=220)
         fig.savefig(output / Path(filename).with_suffix('.pdf'))
         plt.close(fig)

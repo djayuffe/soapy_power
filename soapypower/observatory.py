@@ -13,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
+from soapypower.files import iter_raw_byte_lines, raw_logical_name, raw_path, raw_sha256
+
 ASSETS = Path(__file__).parent / 'web' / 'observatory'
 SOURCE = 'observatory-source.json'
 
@@ -41,7 +43,7 @@ def analysis_source(analysis, path, output):
     """Export native in-memory estimates before summaries discard trace samples."""
     a = analysis
     t0 = float(a['t_ref'])
-    scan = dict(source=Path(path).name, session=Path(path).parent.name,
+    scan = dict(source=raw_logical_name(path), session=Path(path).parent.name,
                 sha256=_digest(path), receiver=a.get('info', {}).get('receiver_state', {}).get('driver', 'unknown'),
                 role='measurement', context=a.get('info', {}).get('receiver_state', {}), analysis_info=public_metadata(a.get('info', {})), analysis_timing=clean(a.get('timing')),  first_unix=float(np.nanmin(a['T0'])), last_unix=float(np.nanmax(a['T1'])),
                 rf_start_hz=None, rf_stop_hz=None)
@@ -75,7 +77,12 @@ def analysis_source(analysis, path, output):
             continue
         n = len(p['t'])
         keys = ('t', 'f', 'f_model', 'resid_drift', 'az', 'el', 'rng', 'level')
-        pts = [[p[k][j] if k in p else None for k in keys] for j in range(n)]
+        pts = []
+        for j in range(n):
+            row = [p[k][j] if k in p else None for k in keys]
+            if row[6] is not None and math.isfinite(row[6]):
+                row[6] = float(row[6]) / 1000.0
+            pts.append(row)
         match = q.get('raw_corroboration') or {}
         index = match.get('track_index')
         linked = native_track_ids[index] if match.get('matched') and type(index) is int and 0 <= index < len(native_track_ids) else None
@@ -92,11 +99,7 @@ def analysis_source(analysis, path, output):
 
 
 def _digest(path):
-    h = hashlib.sha256()
-    with Path(path).open('rb') as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b''):
-            h.update(chunk)
-    return h.hexdigest()
+    return raw_sha256(path)
 
 
 def _epoch(value):
@@ -109,54 +112,52 @@ def psd_source(paths, row_budget=512, bins=128):
     values, spectra, scans = [], [], []
     rows_per_file = max(1, row_budget // max(1, len(paths)))
     for path in paths:
-        with Path(path).open('rb') as f:
-            count = sum(1 for line in f if line.endswith(b'\n'))
+        count = sum(1 for line in iter_raw_byte_lines(path) if line.endswith(b'\n'))
         stride = max(1, int(np.ceil(count / rows_per_file)))
         scan_index = len(scans)
-        scan = dict(source=Path(path).name, session=Path(path).parent.name, sha256=_digest(path),
+        scan = dict(source=raw_logical_name(path), session=Path(path).parent.name, sha256=_digest(path),
                     receiver='unknown', role='measurement', first_unix=None, last_unix=None,
                     rf_start_hz=None, rf_stop_hz=None)
-        with Path(path).open('rb') as f:
-            for i, line in enumerate(f):
-                if not line.endswith(b'\n'):
-                    continue
-                r = json.loads(line)
-                try:
-                    start, stop = _epoch(r['time_start']), _epoch(r['time_stop'])
-                    step = float(r['step_hz'])
-                    first = float(r.get('first_bin_center_hz', r.get('start_hz')))
-                except (KeyError, ValueError, TypeError):
-                    continue
-                if not np.isfinite([start, stop, step, first]).all() or stop < start or step <= 0:
-                    continue
-                scan['first_unix'] = start if scan['first_unix'] is None else min(scan['first_unix'], start)
-                scan['last_unix'] = stop if scan['last_unix'] is None else max(scan['last_unix'], stop)
-                if i % stride:
-                    continue
-                power = np.asarray([np.nan if v is None else v for v in r['power']], float)
-                for k in set(r.get('masked_bins', [])) | set(r.get('estimated_bins', [])):
-                    if type(k) is not int or not 0 <= k < len(power):
-                        raise ValueError('invalid masked or estimated bin')
-                    power[k] = np.nan
-                if not str(r.get('unit', '')).startswith('dB'):
-                    power = 10 * np.log10(np.where(power > 0, power, np.nan))
-                finite = power[np.isfinite(power)]
-                if not len(finite):
-                    continue
-                floor = float(np.median(finite))
-                chosen = np.arange(0, len(power), max(1, int(np.ceil(len(power) / bins))))
-                triples = [[(start + stop) / 2, first + int(k) * step, float(power[k] - floor)]
-                           for k in chosen if np.isfinite(power[k]) and first + int(k) * step > 0]
-                if not triples:
-                    continue
-                spectra.append(dict(id='spectrum-' + str(len(spectra) + 1), s=scan_index, o=len(values),
-                                    n=len(triples), ref=first, step=step, role='measurement', kind='spectrum',
-                                    quality='Systematic PSD display samples; level relative to median of finite unmasked row bins',
-                                    floor=floor, unit=r.get('unit', 'unknown'), record=i + 1, metadata=public_metadata(r, ('power',))))
-                values.extend(triples)
-                low, high = min(v[1] for v in triples), max(v[1] for v in triples)
-                scan['rf_start_hz'] = low if scan['rf_start_hz'] is None else min(low, scan['rf_start_hz'])
-                scan['rf_stop_hz'] = high if scan['rf_stop_hz'] is None else max(high, scan['rf_stop_hz'])
+        for i, line in enumerate(iter_raw_byte_lines(path)):
+            if not line.endswith(b'\n'):
+                continue
+            r = json.loads(line)
+            try:
+                start, stop = _epoch(r['time_start']), _epoch(r['time_stop'])
+                step = float(r['step_hz'])
+                first = float(r.get('first_bin_center_hz', r.get('start_hz')))
+            except (KeyError, ValueError, TypeError):
+                continue
+            if not np.isfinite([start, stop, step, first]).all() or stop < start or step <= 0:
+                continue
+            scan['first_unix'] = start if scan['first_unix'] is None else min(scan['first_unix'], start)
+            scan['last_unix'] = stop if scan['last_unix'] is None else max(scan['last_unix'], stop)
+            if i % stride:
+                continue
+            power = np.asarray([np.nan if v is None else v for v in r['power']], float)
+            for k in set(r.get('masked_bins', [])) | set(r.get('estimated_bins', [])):
+                if type(k) is not int or not 0 <= k < len(power):
+                    raise ValueError('invalid masked or estimated bin')
+                power[k] = np.nan
+            if not str(r.get('unit', '')).startswith('dB'):
+                power = 10 * np.log10(np.where(power > 0, power, np.nan))
+            finite = power[np.isfinite(power)]
+            if not len(finite):
+                continue
+            floor = float(np.median(finite))
+            chosen = np.arange(0, len(power), max(1, int(np.ceil(len(power) / bins))))
+            triples = [[(start + stop) / 2, first + int(k) * step, float(power[k] - floor)]
+                       for k in chosen if np.isfinite(power[k]) and first + int(k) * step > 0]
+            if not triples:
+                continue
+            spectra.append(dict(id='spectrum-' + str(len(spectra) + 1), s=scan_index, o=len(values),
+                                n=len(triples), ref=first, step=step, role='measurement', kind='spectrum',
+                                quality='Systematic PSD display samples; level relative to median of finite unmasked row bins',
+                                floor=floor, unit=r.get('unit', 'unknown'), record=i + 1, metadata=public_metadata(r, ('power',))))
+            values.extend(triples)
+            low, high = min(v[1] for v in triples), max(v[1] for v in triples)
+            scan['rf_start_hz'] = low if scan['rf_start_hz'] is None else min(low, scan['rf_start_hz'])
+            scan['rf_stop_hz'] = high if scan['rf_stop_hz'] is None else max(high, scan['rf_stop_hz'])
         if scan['first_unix'] is not None:
             scans.append(scan)
         elif any(q['s'] == scan_index for q in spectra):
@@ -296,7 +297,7 @@ def integrate_report(output, inputs=()):
                sorted(p for p in output.glob('part-*/' + SOURCE) if p.is_file()))
     meta = dict(tracks=[], scans=[], native=[], phase=[], spectra=[])
     values = []
-    paths = sorted(set(Path(p) for p in inputs if Path(p).suffix == '.jsonl' and Path(p).is_file()))
+    paths = sorted(set(raw_path(p) for p in inputs if Path(p).name.endswith(('.jsonl', '.jsonl.gz')) and raw_path(p).is_file()))
     for path in sources:
         item = json.loads(path.read_text(encoding='utf-8'))
         m = item['meta']
@@ -362,7 +363,22 @@ def integrate_report(output, inputs=()):
                     '<title>Scan report</title><h1>Scan report</h1><h2>Published reports and data</h2><ul>'
                     + ''.join(links) + '</ul>')
     begin, end = '<!-- observatory:start -->', '<!-- observatory:end -->'
-    section = begin + '<section><h2>3D radio observatory</h2><p><a href="observatory/index.html">Open interactive 3D evidence</a> · <a href="observatory/data-manifest.json">Data provenance</a></p><p>Recorded traces, sampled spectra, saved sky geometry and available local IQ statistics. Empty modes indicate unavailable evidence. Graphics controls include scientific and cinematic styles, camera angles, selection CSV and 8K PNG export.</p></section>' + end
+    import html
+    from urllib.parse import quote
+    views = (
+        ('relief', 'Doppler cathedral'),
+        ('spectrum', 'Sampled PSD'),
+        ('contrast', 'Spectral light'),
+        ('band', 'Locked band / dimensions'),
+        ('doppler', 'Doppler evidence'),
+        ('sky', 'Predicted sky'),
+        ('phase', 'IQ / phase'),
+    )
+    view_links = ' · '.join(
+        '<a href="observatory/index.html?mode=' + quote(mode, safe='') + '">' + html.escape(label) + '</a>'
+        for mode, label in views
+    )
+    section = begin + '<section><h2>3D radio observatory</h2><p><a href="observatory/index.html">Open interactive 3D evidence</a> · <a href="observatory/data-manifest.json">Data provenance</a></p><p><strong>All observatory views:</strong> ' + view_links + '</p><p>Recorded traces, sampled spectra, saved sky geometry and available local IQ statistics. Empty modes indicate unavailable evidence. Graphics controls include scientific and cinematic styles, camera angles, selection CSV and 8K PNG export.</p></section>' + end
     if begin in previous and end in previous:
         start, stop = previous.index(begin), previous.index(end) + len(end)
         previous = previous[:start] + section + previous[stop:]

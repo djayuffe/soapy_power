@@ -108,7 +108,7 @@ def test_hopscan_plan_reproduces_the_soapy_power_planner():
         lo, hi = bandplan.parse_range(text)
         expected = engine.freq_plan(lo, hi, p['bins'], 0.25, quiet=True)
         assert p['centers_hz'] == pytest.approx(expected, abs=1e-3), text
-    assert bandplan.hopscan_plan('140-150')['raw_file'] == 'scan_140_150.jsonl'
+    assert bandplan.hopscan_plan('140-150')['raw_file'] == 'scan_140_150.jsonl.gz'
     assert bandplan.range_slug('137.5-140') == 'scan_137p5_140'
     for bad in ('69-80', '140-130', '140', '140-150.12345', '1-6001', '140-140.05'):
         with pytest.raises(ValueError):

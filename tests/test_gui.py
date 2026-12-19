@@ -110,7 +110,10 @@ def test_stop_preserves_accepted_prefix(tmp_path):
     spec=importlib.util.spec_from_file_location('gui_supervisor',ROOT/'tools/superscan_run.py');run=importlib.util.module_from_spec(spec);spec.loader.exec_module(run)
     def execute(args,log,raw,stall):
         row=dict(power=[-100]*16,step_hz=250,unit='dB(input power/Hz)',time_start='2026-11-23T12:00:00+00:00',time_stop='2026-11-23T12:00:00.500000+00:00',metadata=dict(measurement_status='complete',continuity='verified',sample_rate_hz=4000,context=dict(gains=dict(PGA=60)),headroom=dict(accepted=True),rf_state=dict(after=dict(validity=dict(passed=True)))))
-        raw.write_text(json.dumps(row)+'\n', encoding='utf-8');log.write_text('', encoding='utf-8');raise KeyboardInterrupt()
+        from soapypower.files import open_raw
+        with open_raw(raw, 'wt', encoding='utf-8') as stream:
+            stream.write(json.dumps(row)+'\n')
+        log.write_text('', encoding='utf-8');raise KeyboardInterrupt()
     assert run.supervise(tmp_path,['fake'],10,60,execute=execute)==130
     m=json.loads((tmp_path/'captures.json').read_text(encoding='utf-8'))
     assert m['status']=='cancelled' and m['credited_seconds']==.5 and m['captures'][0]['records']==1

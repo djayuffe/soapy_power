@@ -27,12 +27,14 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import webbrowser
 import xml.parsers.expat
 
 from soapypower.filelock import replace
+from soapypower.files import iter_raw_byte_lines, iter_raw_chunks, raw_path
 from soapypower.gui_service import PS_ENV
 from soapypower.session_store import metadata as session_metadata
 
@@ -139,25 +141,143 @@ def tail(path, size=16000):
         return ''
 
 
+GZIP_TAIL_MAGIC = b'\x1f\x8b\x08'
+GZIP_TAIL_WINDOW = 4 * 1024 * 1024
+GZIP_TAIL_CACHE = OrderedDict()
+GZIP_TAIL_LOCK = threading.Lock()
+
+
+def _record_from_lines(lines):
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+            if isinstance(r, dict) and isinstance(r.get('power'), list) and isinstance(r.get('metadata', {}), dict):
+                return r
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            pass
+    return None
+
+
+def _complete_record_bytes(raw):
+    lines = raw.splitlines()
+    if raw and not raw.endswith(b'\n'):
+        lines = lines[:-1]
+    return _record_from_lines(lines)
+
+
+def _decompress_gzip_tail(data):
+    """Decompress concatenated gzip members tolerantly from a candidate header."""
+    output = bytearray()
+    pending = data
+    while pending:
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        try:
+            output.extend(decompressor.decompress(pending))
+        except zlib.error:
+            return bytes(output) if output else None
+        if not decompressor.eof:
+            break
+        pending = decompressor.unused_data
+    return bytes(output)
+
+
+def _gzip_record_streaming(path):
+    record = None
+    buffer = bytearray()
+    try:
+        for chunk in iter_raw_chunks(path):
+            buffer.extend(chunk)
+            while True:
+                index = buffer.find(b'\n')
+                if index < 0:
+                    break
+                line = bytes(buffer[:index])
+                del buffer[: index + 1]
+                try:
+                    r = json.loads(line)
+                except (ValueError, UnicodeDecodeError, RecursionError):
+                    continue
+                if isinstance(r, dict) and isinstance(r.get('power'), list) and isinstance(r.get('metadata', {}), dict):
+                    record = r
+    except OSError:
+        pass
+    return record
+
+
+def _gzip_record_at_end(path, size):
+    window = min(size, GZIP_TAIL_WINDOW)
+    if window <= 0:
+        return None
+    try:
+        with path.open('rb') as stream:
+            stream.seek(size - window)
+            data = stream.read(window)
+    except OSError:
+        return None
+    position = len(data)
+    attempts = 0
+    while attempts < 512:
+        position = data.rfind(GZIP_TAIL_MAGIC, 0, position)
+        if position < 0:
+            break
+        attempts += 1
+        decoded = _decompress_gzip_tail(data[position:])
+        if decoded:
+            record = _complete_record_bytes(decoded)
+            if record is not None:
+                return record
+    return _gzip_record_streaming(path)
+
+
+def _gzip_record_at_end_cached(path):
+    try:
+        stat = path.stat()
+        key = str(path.absolute())
+        signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return None
+    with GZIP_TAIL_LOCK:
+        cached = GZIP_TAIL_CACHE.get(key)
+        if cached is not None and cached[0] == signature:
+            GZIP_TAIL_CACHE.move_to_end(key)
+            return cached[1]
+    record = _gzip_record_at_end(path, stat.st_size)
+    with GZIP_TAIL_LOCK:
+        GZIP_TAIL_CACHE[key] = (signature, record)
+        GZIP_TAIL_CACHE.move_to_end(key)
+        while len(GZIP_TAIL_CACHE) > 64:
+            GZIP_TAIL_CACHE.popitem(last=False)
+    return record
+
+
+def _first_raw_record(path):
+    lines = iter_raw_byte_lines(path)
+    try:
+        line = next(lines, None)
+    except OSError:
+        line = None
+    finally:
+        lines.close()
+    if line and line.endswith(b'\n'):
+        try:
+            return json.loads(line)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            pass
+    return None
+
+
 def record_at_end(path):
     try:
+        path = raw_path(path)
+        if path.suffix.lower() == '.gz':
+            return _gzip_record_at_end_cached(path)
         with path.open('rb') as f:
             size = path.stat().st_size
             f.seek(max(0, size - 2 * 1024 * 1024))
             raw = f.read(2 * 1024 * 1024)
-            lines = raw.splitlines()
-            if raw and not raw.endswith(b'\n'):
-                lines = lines[:-1]
-        for line in reversed(lines):
-            try:
-                r = json.loads(line)
-                if isinstance(r, dict) and isinstance(r.get('power'), list) and isinstance(r.get('metadata', {}), dict):
-                    return r
-            except (ValueError, UnicodeDecodeError, RecursionError):
-                pass
+        return _complete_record_bytes(raw)
     except OSError:
-        pass
-    return None
+        return None
 
 
 def number(value, low, high, label, integer=False):
@@ -459,11 +579,67 @@ FAILURE_HINTS = (
     ),
     ('headroom rejected', ' (the signal came too close to full scale: lower the gain or use auto)'),
     ('read failed or timed out', ' (USB read timeout: check the cable and hub, then retry)'),
+    (
+        'native_chain_required',
+        ' (the selected receiver module did not expose the native telemetry chain; use a patched SoapyUHD module)',
+    ),
 )
 
 
 def failure_hint(reason):
     return next((hint for key, hint in FAILURE_HINTS if key in reason), '')
+
+
+RECEIVER_FAULTS = ('missing_packages:', 'no_b200_stack', 'venv_failed', 'pip_failed')
+
+
+def resolve_receiver_failures(jobs):
+    """Mark receiver-stack failures cleared by a later successful setup, probe or recorded scan (jobs newest first)."""
+    cleared = None
+    for job in jobs:
+        fields = result_fields(job.get('result'))
+        if job.get('outcome') == 'ok' and (job.get('mode') in ('setup', 'probe') or fields.get('SESSION')):
+            cleared = job.get('id')
+        elif cleared and job.get('outcome') == 'failed' and fields.get('RESULT', '').startswith(RECEIVER_FAULTS):
+            job['resolved_by'] = cleared
+            job['message'] = '{} Resolved by {}.'.format(job.get('message') or '', cleared).strip()
+    return jobs
+
+
+def resolve_report_failures(jobs):
+    """Annotate old report failures after a later successful report for the same session.
+
+    Keep original exit codes and outcomes for audit; only the active alert is
+    resolved. Compare recorded times rather than status-file modification order.
+    """
+    def instant(job, key):
+        try:
+            value = datetime.datetime.fromisoformat(job.get(key, '').replace('Z', '+00:00'))
+            return value.timestamp() if value.tzinfo is not None else None
+        except (ValueError, TypeError, AttributeError):
+            return None
+
+    successes = {}
+    for job in jobs:
+        fields = result_fields(job.get('result'))
+        session = fields.get('SESSION')
+        success = fields.get('RESULT') == 'reanalyze_0' or fields.get('REPORT') == '0'
+        when = instant(job, 'started_utc')
+        if session and success and job.get('outcome') == 'ok' and when is not None:
+            if session not in successes or when > successes[session][0]:
+                successes[session] = (when, job.get('id'))
+    for job in jobs:
+        fields = result_fields(job.get('result'))
+        result = fields.get('RESULT', '')
+        report_failed = fields.get('REPORT') not in (None, '', '0', 'skipped')
+        acquired = result in ('superscan_exit_0', 'hopscan_exit_0', 'superscan_stopped', 'done')
+        failed = (result.startswith('reanalyze_') and result != 'reanalyze_0') or (report_failed and acquired)
+        later = successes.get(fields.get('SESSION'))
+        ended = instant(job, 'finished_utc')
+        if failed and job.get('outcome') == 'failed' and later and ended is not None and later[0] >= ended:
+            job['resolved_by'] = later[1]
+            job['message'] = '{} Report recovered by {}.'.format(job.get('message') or '', later[1]).strip()
+    return jobs
 
 
 def job_summary(job):
@@ -538,7 +714,13 @@ def job_summary(job):
     elif result == 'hopscan_plan_failed':
         text = 'The hop-scan range was rejected; nothing was recorded.'
     elif result == 'superscan_gain_unqualified':
-        text = 'No gain passed the headroom and burst-reserve check; nothing was recorded.'
+        reason = fields.get('REASON')
+        text = (
+            'Gain calibration did not qualify a gain ({}); nothing was recorded.'.format(reason)
+            + failure_hint(reason)
+            if reason
+            else 'No gain passed the headroom and burst-reserve check; nothing was recorded.'
+        )
     elif result == 'superscan_plan_failed':
         text = 'The satellite band plan could not be built.'
     elif result == 'terminated':
@@ -588,6 +770,8 @@ def job_summary(job):
         reason = fields.get('REASON') or job.get('expert_error')
         if reason:
             text += ': ' + reason + failure_hint(reason)
+    elif result == 'reanalyze_missing_analysis_dependencies':
+        text = 'Report could not start: no Python environment with the required report packages; regenerate after repairing the report environment'
     elif result.startswith('reanalyze_'):
         text = 'Report regenerated' if result == 'reanalyze_0' else 'Report generation failed ({})'.format(result)
     elif result in ('probe_ok', 'setup_ok'):
@@ -620,6 +804,7 @@ class Control:
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.action_lock = threading.Lock()
+        self.radio_decode_lock = threading.Lock()
         self.last_queue = 0.0
         self.history = OrderedDict()
         self.health = (0, False)
@@ -1140,7 +1325,7 @@ class Control:
                 if isinstance(name, str) and bool(name) and NAME.fullmatch(name) and (self.sessions / name).is_dir()
                 else None
             )
-        return jobs
+        return resolve_report_failures(resolve_receiver_failures(jobs)) if enrich else jobs
 
     def job_phase(self, job):
         """Reconcile old runner records with durable capture state; never fake job completion."""
@@ -1746,6 +1931,7 @@ class Control:
             '.csv',
             '.json',
             '.jsonl',
+            '.gz',
             '.txt',
             '.log',
             '.npz',
@@ -1886,15 +2072,24 @@ class Control:
             filename = objects(m.get('captures'))[-1].get('file')
         path = self.child(folder, filename) if filename else folder / 'superscan.jsonl'
         if folder.name.startswith('hopscan-'):
-            raw = sorted(folder.glob('scan_*.jsonl'))
+            raw = sorted(list(folder.glob('scan_*.jsonl')) + list(folder.glob('scan_*.jsonl.gz')))
             path = raw[0] if raw else None
         if folder.name.startswith('expert-'):
-            candidates = sorted(folder.glob('attempt-*.jsonl'))
+            candidates = sorted(list(folder.glob('attempt-*.jsonl')) + list(folder.glob('attempt-*.jsonl.gz')))
             path = candidates[-1] if candidates else None
         if path is None or not path.is_file():
-            candidates = [p for p in folder.glob('*.jsonl') if self.child(folder, p.name) is not None]
+            candidates = [
+                p
+                for pattern in ('*.jsonl', '*.jsonl.gz')
+                for p in folder.glob(pattern)
+                if self.child(folder, p.name) is not None
+            ]
             path = max(candidates, key=lambda p: p.stat().st_mtime_ns) if candidates else None
-        if path is not None and self.child(folder, path.name) is None:
+        if path is not None:
+            path = raw_path(path)
+            if self.child(folder, path.name) is None:
+                path = None
+        if path is not None and not path.is_file():
             path = None
         row = record_at_end(path) if path else None
         live = None
@@ -1965,10 +2160,7 @@ class Control:
             try:
                 first = None
                 if active and path:
-                    with path.open('rb') as f:
-                        line = f.readline(2 * 1024 * 1024)
-                        if line.endswith(b'\n'):
-                            first = json.loads(line)
+                    first = _first_raw_record(path)
                 span = (
                     (
                         datetime.datetime.fromisoformat(row['time_stop'])
@@ -2256,6 +2448,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/app.js',
                 '/workbench.js',
                 '/satellites.js',
+                '/satellite-radio.js',
                 '/antenna-model.js',
                 '/antenna.js',
                 '/traceback.js',
@@ -2268,6 +2461,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/console.js',
                 '/overview.js',
                 '/visuals.js',
+                '/observatory.js',
                 '/diagnostics.js',
                 '/style.css',
             ):
@@ -2333,6 +2527,16 @@ class Handler(BaseHTTPRequestHandler):
                 if result['configured']:
                     result['preview'] = antenna.preview(result['profile'])
                 self.send(200, result)
+            elif url.path == '/api/satellites/icon':
+                from soapypower.satellite_media import icon
+                self.send(200, icon(parse_qs(url.query).get('norad', [''])[0]), 'image/svg+xml')
+            elif url.path == '/api/satellites/photo':
+                from soapypower.satellite_media import photo
+                try:
+                    raw,kind=photo(control.sessions,parse_qs(url.query).get('norad',[''])[0])
+                    self.send(200,raw,kind)
+                except (ValueError,OSError) as error:
+                    self.send(502,{'error':'Catalog photo unavailable; illustrative icon retained'})
             elif url.path == '/api/satellites/traceback-job':
                 from soapypower.traceback_jobs import status
 
@@ -2432,6 +2636,7 @@ class Handler(BaseHTTPRequestHandler):
                         '.svg',
                         '.json',
                         '.jsonl',
+                        '.gz',
                         '.npz',
                         '.npy',
                         '.csv',
@@ -2473,6 +2678,7 @@ class Handler(BaseHTTPRequestHandler):
                         '.csv',
                         '.txt',
                         '.jsonl',
+                        '.gz',
                         '.log',
                         '.npz',
                         '.npy',
@@ -2529,8 +2735,8 @@ class Handler(BaseHTTPRequestHandler):
                 not 0
                 < n
                 <= (
-                    4 * 1024 * 1024
-                    if self.path in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job')
+                    (12 * 1024 * 1024 if self.path == '/api/radio/decode' else 4 * 1024 * 1024)
+                    if self.path in ('/api/antenna', '/api/antenna/compile', '/api/satellites/traceback-job', '/api/radio/decode')
                     else 16384
                 )
                 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json'
@@ -2548,6 +2754,15 @@ class Handler(BaseHTTPRequestHandler):
             if request_id and not re.fullmatch(r'[a-f0-9]{32}', request_id):
                 raise ValueError('Invalid request ID')
             fingerprint = hashlib.sha256((self.path + json.dumps(data, sort_keys=True)).encode()).hexdigest()
+            if self.path == '/api/radio/decode':
+                if not c.radio_decode_lock.acquire(blocking=False):raise RuntimeError('Packet decoder is busy; retry when it finishes')
+                try:
+                    answer=subprocess.run([c.satellites.python(),'-m','soapypower.packet_radio'],input=json.dumps(data),text=True,capture_output=True,timeout=45,cwd=c.repo,env=dict(os.environ,PYTHONPATH=str(c.repo)))
+                    if answer.returncode:raise ValueError(answer.stderr[-1000:] or 'Packet decoding failed')
+                    self.send(200,json.loads(answer.stdout))
+                    return
+                finally:
+                    c.radio_decode_lock.release()
             c.action_lock.acquire()
             locked = True
             if request_id in c.responses:

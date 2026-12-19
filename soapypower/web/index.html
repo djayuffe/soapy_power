@@ -17,6 +17,7 @@
     <script defer src="/antenna.js"></script>
     <script defer src="/traceback.js"></script>
     <script defer src="/skyview.js"></script>
+    <script defer src="/satellite-radio.js"></script>
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
     <script defer src="/atlas.js"></script>
@@ -24,6 +25,7 @@
     <script defer src="/console.js"></script>
     <script defer src="/overview.js"></script>
     <script defer src="/visuals.js"></script>
+    <script defer src="/observatory.js"></script>
     <script defer src="/diagnostics.js"></script>
   </head>
   <body data-view="overview">
@@ -57,6 +59,7 @@
           Sessions
         </button>
         <button id="visuals-nav" data-open-view="visuals">Visuals</button>
+        <button id="observatory-nav" data-open-view="observatory" title="All seven recorded-radio observatory views">Observatory</button>
         <button id="queue-nav" data-open-view="queue">Queue <span id="queue-count" class="nav-count" hidden></span></button>
         <button id="atlas-nav" data-open-view="atlas" title="The selected session's whole run on one clock">Atlas</button>
       </div>
@@ -459,7 +462,7 @@
           </div>
                   <details class="session-library"><summary>Published visuals and data exports for the selected session</summary><div id="session-visuals" class="session-visuals"></div></details>
           <details class="session-library" open><summary>Session operations</summary><div id="session-maintenance" role="status" aria-live="polite"></div></details>
-          <details class="session-library"><summary>Trash — restore deleted sessions</summary><p id="session-trash-empty" class="subtle">Trash is empty.</p><div id="session-trash"></div></details>
+          <details class="session-library"><summary>Trash — restore or permanently delete sessions</summary><p id="session-trash-empty" class="subtle">Trash is empty.</p><div id="session-trash"></div><div class="actions"><button id="session-trash-empty-button" class="danger small" hidden disabled>Empty trash</button></div></details>
         </article>
 
       </section>
@@ -468,6 +471,20 @@
         <div class="visual-workspace"><aside class="visual-library"><label>Find files<input id="visual-search" type="search" placeholder="Name, partition or frequency"></label><label>Type<select id="visual-type"><option value="all">All files</option><option value="image">Figures / animations</option><option value="pdf">PDF reports</option><option value="html">Interactive reports</option><option value="data">Data exports</option></select></label><div id="visual-list" class="visual-list" role="list" aria-label="Session visualizations"></div><div class="visual-pagination"><button id="visual-page-prev" class="small" disabled>Previous files</button><span id="visual-page-info">—</span><button id="visual-page-next" class="small" disabled>More files</button></div></aside>
           <div class="visual-inspector" id="visual-inspector"><div class="visual-toolbar"><button id="visual-prev" class="small" disabled aria-label="Previous visualization">←</button><button id="visual-next" class="small" disabled aria-label="Next visualization">→</button><span id="visual-name">No file selected</span><button id="visual-zoom-out" class="small" disabled aria-label="Zoom out">−</button><button id="visual-fit" class="small" disabled>Fit</button><button id="visual-actual" class="small" disabled>1:1</button><button id="visual-zoom-in" class="small" disabled aria-label="Zoom in">+</button><span id="visual-pdf-controls" hidden><button id="visual-pdf-prev" class="small" aria-label="Previous PDF page">‹</button><label>Page <input id="visual-pdf-page" type="number" min="1" max="10000" value="1" aria-label="PDF page"></label><span id="visual-pdf-pages"></span><button id="visual-pdf-next" class="small" aria-label="Next PDF page">›</button></span><button id="visual-fullscreen" class="small">Expand</button><a id="visual-original" class="ghost small" target="_blank" rel="noopener" hidden>Open original ↗</a></div><div id="visual-stage" class="visual-stage" tabindex="0" role="region" aria-label="Selected visualization. Left and right change files, plus/minus zoom images, zero fits, Escape exits fullscreen."><div class="visual-empty">Choose a figure or report from the file library.<small>Original-resolution content loads on demand.</small></div></div><div class="visual-status"><span id="visual-status" role="status">No session selected</span><span id="visual-dimensions"></span></div></div>
         </div>
+      </section>
+      <section id="observatory-panel" class="panel observatory-panel" data-console-view="observatory" hidden aria-labelledby="observatory-title">
+        <div class="panel-heading"><div><h2 id="observatory-title">Evidence observatory</h2><span id="observatory-subtitle" class="subtle">Select a session to open all seven recorded-radio views.</span></div><div class="actions"><a class="ghost small" id="observatory-open" target="_blank" rel="noopener" hidden>Open in new tab ↗</a><button class="small" id="observatory-reload">Reload</button><button class="small" id="observatory-sessions">Choose session</button></div></div>
+        <div class="observatory-modes" role="group" aria-label="Observatory views">
+          <button class="small active" data-observatory-mode="relief" aria-pressed="true">Doppler cathedral</button>
+          <button class="small" data-observatory-mode="spectrum" aria-pressed="false">Sampled PSD</button>
+          <button class="small" data-observatory-mode="contrast" aria-pressed="false">Spectral light</button>
+          <button class="small" data-observatory-mode="band" aria-pressed="false">Locked band / dimensions</button>
+          <button class="small" data-observatory-mode="doppler" aria-pressed="false">Doppler evidence</button>
+          <button class="small" data-observatory-mode="sky" aria-pressed="false">Predicted sky</button>
+          <button class="small" data-observatory-mode="phase" aria-pressed="false">IQ / phase</button>
+        </div>
+        <div id="observatory-stage" class="observatory-stage"><div class="visual-empty">Choose a session to open its observatory views.</div></div>
+        <div class="visual-status"><span id="observatory-status" role="status">No session selected</span><span>Saved evidence only; no live positions or receiver control.</span></div>
       </section>
       <section class="panel atlas-panel" id="atlas-panel" data-console-view="atlas" hidden aria-labelledby="atlas-title">
         <div class="panel-heading">
@@ -520,6 +537,13 @@
           <label><span>Spectrum annotation</span><span><input type="checkbox" id="satellite-overlay" checked> Predicted downlinks</span></label>
         </div>
         <div class="satellite-connection"><span id="satellite-health" role="status">Connecting…</span><button id="satellite-retry">Reconnect predictions</button><label>Target duration<select id="satellite-duration"><option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option></select></label></div>
+        <section id="satellite-radio-panel" aria-labelledby="radio-title"><h3 id="radio-title">Satellite radio · measured Doppler and packet decoding</h3>
+          <div id="radio-portrait" class="satellite-portrait"></div>
+          <div class="satellite-toolbar"><label>Reference / rest frequency (Hz)<input id="radio-reference" type="number" value="435000000" min="1" step="1"></label><label>Observed frequency (Hz)<input id="radio-observed" type="number" value="435000000" min="1" step="0.1"></label><label>Fixed frequency bias (Hz)<input id="radio-bias" type="number" value="0" step="0.1"></label><label>Frequency uncertainty (Hz, optional)<input id="radio-uncertainty" type="number" min="0" step="0.1" placeholder="Unknown"></label><button id="radio-use-tx">Use selected transmitter</button><label><input id="radio-follow" type="checkbox">Follow measured line (±30 ppm, at least ±25 kHz)</label></div>
+          <p id="radio-speed" role="status">No measured Doppler estimate yet.</p><p class="quality-note">One-way radial velocity: −c Δf/f₀; positive is receding. This is not orbital speed. Unknown transmitter and receiver frequency errors affect the result. A nearby peak does not confirm satellite identity.</p>
+          <details><summary>Saved-IQ FSK / BPSK AX.25 packet decoder</summary><p>Receive-only, no receiver access. Little-endian complex64 IQ or a complex NPY vector, at most 1,000,000 samples (about 8 MB). Choose the real sample rate and baud. PSD and averaged phase products cannot substitute for contiguous IQ.</p>
+          <div class="satellite-toolbar"><label>IQ file<input id="radio-iq" type="file" accept=".npy,.cf32,.cfile,.bin"></label><label>Sample rate Hz<input id="radio-fs" type="number" value="192000" min="800"></label><label>Baud<input id="radio-baud" type="number" value="9600" min="100" max="100000"></label><label>Modulation<select id="radio-modulation"><option value="fsk">2-FSK discriminator</option><option value="bpsk">BPSK carrier recovery</option></select></label><label>Line coding<select id="radio-line"><option value="auto">NRZ / NRZI search</option><option value="nrzi">NRZI</option><option value="nrz">NRZ</option></select></label><label>Center correction Hz<input id="radio-offset" type="number" value="0"></label><label>Doppler rate Hz/s<input id="radio-drift" type="number" value="0"></label><label><input id="radio-g3ruh" type="checkbox">G3RUH descrambler (after NRZI)</label><button id="radio-decode">Decode saved IQ</button><button id="radio-export" disabled>Export packets JSON</button><button id="radio-kiss" disabled>Export KISS</button></div><p id="radio-decode-status" role="status"></p><canvas id="radio-symbols" width="720" height="160" role="img" aria-label="Demodulated soft symbols, not a confirmed modulation identity"></canvas><div id="radio-packets"></div><p class="quality-note">Only CRC-validated AX.25 frames are packets. No FEC, AFSK, adaptive baud tracking or spacecraft telemetry-schema decoder is included. SatNOGS modulation labels are catalog claims.</p></details>
+        </section>
         <details id="antenna-panel"><summary>QFH antenna model · shared receive profile</summary>
           <p class="quality-note">Model gain, polarization and noise assumptions inform planning and reports. Measured spectrum levels remain unchanged. <a href="/geoqfh/#antenna" target="_blank" rel="noopener">Open 3D pattern, cuts and link budget in GeoQFH ↗</a></p>
           <p id="antenna-status" role="status">Reading antenna profile…</p><div id="antenna-fields" class="satellite-toolbar"></div>
@@ -954,5 +978,6 @@
     </div>
   <dialog id="session-edit-dialog"><form id="session-edit-form"><h2>Session label and notes</h2><p id="session-edit-title" class="subtle"></p><label>Label<input id="session-label" maxlength="160"></label><label>Notes<textarea id="session-notes" maxlength="8000" rows="6"></textarea></label><div class="dialog-actions"><button type="button" id="session-edit-close">Cancel</button><button id="session-edit-save" type="submit">Save metadata</button></div></form></dialog>
     <dialog id="session-delete-dialog"><h2>Move session to trash?</h2><p id="session-delete-name"></p><p>Captured data and reports stay together. Restore the session from Trash.</p><div class="dialog-actions"><button id="session-delete-cancel">Cancel</button><button id="session-delete-confirm">Move to trash</button></div></dialog>
+    <dialog id="session-empty-trash-dialog"><h2>Empty trash permanently?</h2><p id="session-empty-trash-count"></p><p>All trashed sessions, captured data and reports will be deleted permanently. This cannot be undone.</p><div class="dialog-actions"><button id="session-empty-trash-cancel">Cancel</button><button id="session-empty-trash-confirm" class="danger">Empty trash</button></div></dialog>
   </body>
 </html>

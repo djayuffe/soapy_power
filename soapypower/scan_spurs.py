@@ -10,6 +10,8 @@ import html
 import json
 from pathlib import Path
 
+from soapypower.files import iter_raw_byte_lines
+
 
 def analyze_files(paths, output, max_records=192, max_groups=12, max_bins=8192):
     import numpy as np
@@ -27,105 +29,104 @@ def analyze_files(paths, output, max_records=192, max_groups=12, max_bins=8192):
 
     for source in paths:
         digest = hashlib.sha256()
-        with Path(source).open('rb') as stream:
-            for line in stream:
-                digest.update(line)
-                examined += 1
-                if len(line) > 4 * 1024**2:
-                    skip('oversized record')
-                    continue
-                try:
-                    r = json.loads(line)
-                    m = r['metadata']
-                    ctx = m['context']
-                    if m.get('measurement_status') != 'complete' or m.get('continuity') != 'verified':
-                        raise ValueError('incomplete or unverified acquisition')
-                    if m.get('frequency_sign', 1) != 1 or m.get('iq_conjugate') or ctx.get('lnb_lo', 0):
-                        raise ValueError('transformed frequency axis needs an explicit capture manifest')
-                    if ctx.get('agc') is True:
-                        raise ValueError('AGC context is not a fixed-gain comparison')
-                    if (
-                        m.get('headroom', {}).get('accepted') is False
-                        or m.get('rf_state', {}).get('after', {}).get('validity', {}).get('passed') is False
-                    ):
-                        raise ValueError('explicit receive guard failure')
-                    grid = m['frequency_grid']
-                    if type(grid['first_bin_index']) is not int:
-                        raise ValueError('IF grid index must be an integer')
-                    rate, step, center = float(m['sample_rate_hz']), float(grid['step_hz']), float(m['tuned_center_hz'])
-                    p = np.array([np.nan if v is None else v for v in r['power']], float)
-                    if (
-                        len(p) > max_bins
-                        or len(p) < 16
-                        or not np.isfinite([rate, step, center]).all()
-                        or min(rate, step) <= 0
-                    ):
-                        raise ValueError('unsupported grid size or frequency metadata')
-                    if grid['bin_count'] != len(p) or abs(float(grid['rf_origin_hz']) - center) > step * 1e-5:
-                        raise ValueError('grid origin does not match tuned center')
-                    analog = m.get('rf_state', {}).get('after', {}).get('tuning_components_hz', {}).get('RF')
-                    if analog is not None and abs(float(analog) - center) > step / 2:
-                        raise ValueError('nonzero analog/digital tuning split needs explicit LO manifest')
-                    unit = r['unit']
-                    if unit not in ('input power/Hz', 'dB(input power/Hz)', 'mW/Hz', 'dBm/Hz'):
-                        raise ValueError('unsupported density unit')
-                    if unit.startswith('dB'):
-                        p = np.power(10.0, p / 10.0)
-                    for k in set(r.get('estimated_bins',[]))|set(r.get('masked_bins',[])):
-                        if type(k) is not int or not 0<=k<len(p):raise ValueError('Invalid masked/estimated bin')
-                        p[k]=np.nan
-                    fixed = {
-                        k: v
-                        for k, v in ctx.items()
-                        if k not in ('frequency', 'freq', 'center_hz', 'frequency_hz', 'tuned_center_hz')
-                    }
-                    # Adjacent LO groups share an RF neighbourhood; distant bands
-                    # cannot be attributed using the same noise/signal environment.
-                    key = json.dumps(
-                        [
-                            fixed,
-                            rate,
-                            step,
-                            len(p),
-                            grid['first_bin_index'],
-                            unit,
-                            m.get('window'),
-                            m.get('segment_count'),
-                            m.get('overlap_samples'),
-                            m.get('detrend'),
-                            m.get('dc_mask_width_hz'),
-                            m.get('dc_offset_hz'),
-                            int(center // rate),
-                        ],
-                        sort_keys=True,
-                    )
-                    if key not in groups and len(groups) >= group_budget:
-                        worst = max(groups, key=lambda k: hashlib.sha256(k.encode()).hexdigest())
-                        if hashlib.sha256(key.encode()).hexdigest() >= hashlib.sha256(worst.encode()).hexdigest():
-                            skip('deterministic context sampling budget')
-                            continue
-                        del groups[worst]
-                    group = groups.setdefault(key, {})
-                    if center not in group and len(group) >= 8:
-                        skip('LO views per context budget')
+        for line in iter_raw_byte_lines(source):
+            digest.update(line)
+            examined += 1
+            if len(line) > 4 * 1024**2:
+                skip('oversized record')
+                continue
+            try:
+                r = json.loads(line)
+                m = r['metadata']
+                ctx = m['context']
+                if m.get('measurement_status') != 'complete' or m.get('continuity') != 'verified':
+                    raise ValueError('incomplete or unverified acquisition')
+                if m.get('frequency_sign', 1) != 1 or m.get('iq_conjugate') or ctx.get('lnb_lo', 0):
+                    raise ValueError('transformed frequency axis needs an explicit capture manifest')
+                if ctx.get('agc') is True:
+                    raise ValueError('AGC context is not a fixed-gain comparison')
+                if (
+                    m.get('headroom', {}).get('accepted') is False
+                    or m.get('rf_state', {}).get('after', {}).get('validity', {}).get('passed') is False
+                ):
+                    raise ValueError('explicit receive guard failure')
+                grid = m['frequency_grid']
+                if type(grid['first_bin_index']) is not int:
+                    raise ValueError('IF grid index must be an integer')
+                rate, step, center = float(m['sample_rate_hz']), float(grid['step_hz']), float(m['tuned_center_hz'])
+                p = np.array([np.nan if v is None else v for v in r['power']], float)
+                if (
+                    len(p) > max_bins
+                    or len(p) < 16
+                    or not np.isfinite([rate, step, center]).all()
+                    or min(rate, step) <= 0
+                ):
+                    raise ValueError('unsupported grid size or frequency metadata')
+                if grid['bin_count'] != len(p) or abs(float(grid['rf_origin_hz']) - center) > step * 1e-5:
+                    raise ValueError('grid origin does not match tuned center')
+                analog = m.get('rf_state', {}).get('after', {}).get('tuning_components_hz', {}).get('RF')
+                if analog is not None and abs(float(analog) - center) > step / 2:
+                    raise ValueError('nonzero analog/digital tuning split needs explicit LO manifest')
+                unit = r['unit']
+                if unit not in ('input power/Hz', 'dB(input power/Hz)', 'mW/Hz', 'dBm/Hz'):
+                    raise ValueError('unsupported density unit')
+                if unit.startswith('dB'):
+                    p = np.power(10.0, p / 10.0)
+                for k in set(r.get('estimated_bins',[]))|set(r.get('masked_bins',[])):
+                    if type(k) is not int or not 0<=k<len(p):raise ValueError('Invalid masked/estimated bin')
+                    p[k]=np.nan
+                fixed = {
+                    k: v
+                    for k, v in ctx.items()
+                    if k not in ('frequency', 'freq', 'center_hz', 'frequency_hz', 'tuned_center_hz')
+                }
+                # Adjacent LO groups share an RF neighbourhood; distant bands
+                # cannot be attributed using the same noise/signal environment.
+                key = json.dumps(
+                    [
+                        fixed,
+                        rate,
+                        step,
+                        len(p),
+                        grid['first_bin_index'],
+                        unit,
+                        m.get('window'),
+                        m.get('segment_count'),
+                        m.get('overlap_samples'),
+                        m.get('detrend'),
+                        m.get('dc_mask_width_hz'),
+                        m.get('dc_offset_hz'),
+                        int(center // rate),
+                    ],
+                    sort_keys=True,
+                )
+                if key not in groups and len(groups) >= group_budget:
+                    worst = max(groups, key=lambda k: hashlib.sha256(k.encode()).hexdigest())
+                    if hashlib.sha256(key.encode()).hexdigest() >= hashlib.sha256(worst.encode()).hexdigest():
+                        skip('deterministic context sampling budget')
                         continue
-                    # Earliest complete view per LO; repeated rows aren't independent LO evidence.
-                    group.setdefault(
-                        center,
-                        dict(
-                            power=p,
-                            center=center,
-                            rate=rate,
-                            step=step,
-                            first=int(grid['first_bin_index']),
-                            metadata=m,
-                            source=str(source),
-                            time=r.get('time_start'),
-                        ),
-                    )
-                    seen += 1
-                except (ValueError, TypeError, KeyError, IndexError, OverflowError) as error:
-                    skip(str(error))
+                    del groups[worst]
+                group = groups.setdefault(key, {})
+                if center not in group and len(group) >= 8:
+                    skip('LO views per context budget')
+                    continue
+                # Earliest complete view per LO; repeated rows aren't independent LO evidence.
+                group.setdefault(
+                    center,
+                    dict(
+                        power=p,
+                        center=center,
+                        rate=rate,
+                        step=step,
+                        first=int(grid['first_bin_index']),
+                        metadata=m,
+                        source=str(source),
+                        time=r.get('time_start'),
+                    ),
+                )
+                seen += 1
+            except (ValueError, TypeError, KeyError, IndexError, OverflowError) as error:
+                skip(str(error))
         sources.append(dict(path=str(source), sha256=digest.hexdigest()))
     reports = []
     for group in groups.values():

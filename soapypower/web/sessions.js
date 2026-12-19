@@ -25,7 +25,7 @@ function sessionsSync() {
   for (const job of storage.jobs.slice(0, 8)) {
     const item = document.createElement('div'); item.className = 'session-operation';
     const text = document.createElement('span');
-    text.textContent = `${job.action}: ${job.session} · ${job.state}${job.files_total ? ` · ${job.files_done || 0}/${job.files_total} files` : ''}${job.error ? ' · ' + job.error : ''}`;
+    text.textContent = `${job.action}: ${job.session} · ${job.state}${job.files_total ? ` · ${job.files_done || 0}/${job.files_total} files` : ''}${Number.isInteger(job.trash_entries_total) ? ` · ${job.trash_entries_removed || 0}/${job.trash_entries_total} trash entries` : ''}${job.error ? ' · ' + job.error : ''}`;
     item.append(text);
     if (job.download_url?.startsWith('/api/sessions/package?id=')) {
       const link = document.createElement('a'); link.href = job.download_url; link.textContent = 'Download ZIP'; link.setAttribute('download', ''); item.append(link);
@@ -53,17 +53,24 @@ function sessionsSync() {
   }
   trash.replaceChildren(entries);
   $('session-trash-empty').hidden = storage.trash.length > 0;
+  const emptyTrash = $('session-trash-empty-button');
+  if (emptyTrash) {
+    emptyTrash.hidden = storage.trash.length === 0;
+    emptyTrash.disabled = unavailable || !!model.state?.busy || storage.trash.length === 0;
+  }
 }
 async function sessionOperation(action, session = model.selected) {
-  if (!session || sessionBrowser.saving) return;
+  if (sessionBrowser.saving) return;
+  const payload = action === 'empty-trash' ? {action} : session ? {action, session} : null;
+  if (!payload) return;
   sessionBrowser.saving = true;
   try {
-    const result = await request('/api/sessions/action', {action, session});
+    const result = await request('/api/sessions/action', payload);
     sessionBrowser.job = result.maintenance_id;
     if (action === 'delete' && model.selected === session) {
       selectSession(null); model.tableSignature = null;
     }
-    notify(`${action} queued. Follow progress in Session operations.`);
+    notify(action === 'empty-trash' ? 'Empty trash queued. Follow progress in Session operations.' : `${action} queued. Follow progress in Session operations.`);
   } catch (error) { notify(error.message); }
   finally { sessionBrowser.saving = false; refresh(); }
 }
@@ -147,6 +154,16 @@ $('session-delete-cancel').onclick = () => $('session-delete-dialog').close();
 $('session-delete-confirm').onclick = () => {
   const id = $('session-delete-dialog').dataset.session;
   $('session-delete-dialog').close(); sessionOperation('delete', id);
+};
+$('session-trash-empty-button').onclick = () => {
+  const count = model.state?.storage?.trash?.length || 0;
+  if (!count) return;
+  put('session-empty-trash-count', `${count} trashed session${count === 1 ? '' : 's'} will be permanently deleted.`);
+  $('session-empty-trash-dialog').showModal();
+};
+$('session-empty-trash-cancel').onclick = () => $('session-empty-trash-dialog').close();
+$('session-empty-trash-confirm').onclick = () => {
+  $('session-empty-trash-dialog').close(); sessionOperation('empty-trash');
 };
 $('session-import').onclick = () => $('session-import-file').click();
 $('session-import-file').onchange = async event => {
