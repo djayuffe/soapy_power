@@ -29,6 +29,11 @@ unittest classes and says so; `python -m unittest discover` alone does not run t
 pytest modules. Tests that need matplotlib/scipy/sgp4/reportlab/pypdf, or POSIX
 (fcntl locks, symlink publication, process groups), skip with a reason (`-rs`).
 
+CI automatically cancels superseded runs on the same branch or pull request.
+Tags use their own concurrency group, so pushing to `master` cannot cancel a
+release tag's validation. When investigating a release, inspect the run for the
+exact tag and commit rather than a stale branch failure or a cancelled duplicate.
+
 The GitHub workflow runs required NumPy, SciPy and FFTW checks on Ubuntu 24.04 and
 Windows with Python 3.9 and 3.12 (Ubuntu 26.04 images have no Python 3.9), on macOS
 arm64 with Python 3.13 (the runner host's version), and on macOS Intel

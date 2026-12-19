@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### CI
+
+- Cancel superseded branch and pull-request validation runs automatically, while keeping release tags in independent concurrency groups.
+
 ## 1.15.0 - 2026-12-19
 
 Feature release: satellite radio tools, integrated QFH previews, expanded observatory views and compressed scan recovery.

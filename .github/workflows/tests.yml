@@ -2,6 +2,11 @@ name: Software validation
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+# New revisions supersede older checks on the same branch or pull request.
+# Tags keep a separate group so a master push cannot cancel release validation.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   mathematics:
     strategy:
