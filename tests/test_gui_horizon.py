@@ -54,7 +54,7 @@ def test_page_has_its_own_policy_token_and_only_listed_assets(server):
     body = page.read().decode()
     policy = page.headers['Content-Security-Policy']
     assert control.token in body and '__TOKEN__' not in body
-    assert "'unsafe-eval'" in policy and "connect-src 'self'" in policy and "frame-ancestors 'none'" in policy
+    assert "'unsafe-eval'" in policy and "connect-src 'self'" in policy and "frame-ancestors 'self'" in policy
     assert "'unsafe-eval'" not in get(url + '/').headers['Content-Security-Policy']
     for src in re.findall(r'(?:src|href)="/geoqfh/([^"]+)"', body):
         response = get(url + '/geoqfh/' + src)

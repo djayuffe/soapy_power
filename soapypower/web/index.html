@@ -8,6 +8,7 @@
       soapy_power | Receiver console
     </title>
     <link rel="stylesheet" href="/style.css">
+    <script src="/theme.js"></script>
     <script defer src="/clock.js"></script>
     <script defer src="/app.js">
     </script>
@@ -42,6 +43,7 @@
         <span id="connection">
           Connecting
         </span>
+        <button id="theme-toggle" type="button">Theme: Auto</button>
         <span class="local-tag">
           LOCAL
         </span>
@@ -53,7 +55,7 @@
           Overview
         </button>
         <button id="satellite-nav" data-open-view="satellites">SatNOGS</button>
-        <a class="nav-link" id="geoqfh-nav" href="/geoqfh/" target="_blank" rel="noopener" title="Terrain horizon, QFH antenna, link budget and 3D sky views (new tab)">GeoQFH</a>
+        <button id="geoqfh-nav" data-open-view="geoqfh" title="Terrain horizon, QFH antenna, link budget and 3D sky views">GeoQFH</button>
         <button id="workbench-nav">Workbench</button>
         <button id="history-nav" data-open-view="sessions">
           Sessions
@@ -487,6 +489,10 @@
         <div id="observatory-stage" class="observatory-stage"><div class="visual-empty">Choose a session to open its observatory views.</div></div>
         <div class="visual-status"><span id="observatory-status" role="status">No session selected</span><span>Saved evidence only; no live positions or receiver control.</span></div>
       </section>
+      <section id="geoqfh-panel" class="panel geoqfh-panel" data-console-view="geoqfh" hidden aria-labelledby="geoqfh-title">
+        <div class="panel-heading"><div><h2 id="geoqfh-title">GeoQFH · terrain, antenna and link budget</h2><span class="subtle">Terrain horizon, QFH pattern, link budget and 3D sky views, served by this receiver host.</span></div><div class="actions"><a class="ghost small" href="/geoqfh/" target="_blank" rel="noopener">Open in new tab ↗</a><button class="small" id="geoqfh-reload" type="button">Reload</button></div></div>
+        <iframe id="geoqfh-frame" class="geoqfh-frame" title="GeoQFH observatory" data-src="/geoqfh/" referrerpolicy="no-referrer"></iframe>
+      </section>
       <section class="panel atlas-panel" id="atlas-panel" data-console-view="atlas" hidden aria-labelledby="atlas-title">
         <div class="panel-heading">
           <div><h2 id="atlas-title">Session atlas</h2><span class="subtle" id="atlas-subtitle">The whole run on one clock</span></div>
@@ -546,7 +552,7 @@
           <div class="satellite-toolbar"><label>IQ file<input id="radio-iq" type="file" accept=".npy,.cf32,.cfile,.bin"></label><label>Sample rate Hz<input id="radio-fs" type="number" value="192000" min="800"></label><label>Baud<input id="radio-baud" type="number" value="9600" min="100" max="100000"></label><label>Modulation<select id="radio-modulation"><option value="fsk">2-FSK discriminator</option><option value="bpsk">BPSK carrier recovery</option></select></label><label>Line coding<select id="radio-line"><option value="auto">NRZ / NRZI search</option><option value="nrzi">NRZI</option><option value="nrz">NRZ</option></select></label><label>Center correction Hz<input id="radio-offset" type="number" value="0"></label><label>Doppler rate Hz/s<input id="radio-drift" type="number" value="0"></label><label><input id="radio-g3ruh" type="checkbox">G3RUH descrambler (after NRZI)</label><button id="radio-decode">Decode saved IQ</button><button id="radio-export" disabled>Export packets JSON</button><button id="radio-kiss" disabled>Export KISS</button></div><p id="radio-decode-status" role="status"></p><canvas id="radio-symbols" width="720" height="160" role="img" aria-label="Demodulated soft symbols, not a confirmed modulation identity"></canvas><div id="radio-packets"></div><p class="quality-note">Only CRC-validated AX.25 frames are packets. No FEC, AFSK, adaptive baud tracking or spacecraft telemetry-schema decoder is included. SatNOGS modulation labels are catalog claims.</p></details>
         </section>
         <details id="antenna-panel"><summary>QFH antenna model · shared receive profile</summary>
-          <p class="quality-note">Model gain, polarization and noise assumptions inform planning and reports. Measured spectrum levels remain unchanged. <a href="/geoqfh/#antenna" target="_blank" rel="noopener">Open 3D pattern, cuts and link budget in GeoQFH ↗</a></p>
+          <p class="quality-note">Model gain, polarization and noise assumptions inform planning and reports. Measured spectrum levels remain unchanged. <a href="/geoqfh/#antenna" data-geoqfh-view="antenna" target="_blank" rel="noopener">Open 3D pattern, cuts and link budget in GeoQFH ↗</a></p>
           <p id="antenna-status" role="status">Reading antenna profile…</p><div id="antenna-fields" class="satellite-toolbar"></div>
           <div class="actions"><button id="antenna-preview-button">Preview model</button><button id="antenna-save">Save receive model</button><button id="antenna-clear">Clear model</button><button id="antenna-reload">Reload saved model</button><button id="antenna-export">Export profile JSON</button><label>Import profile or gain grid<input id="antenna-import-file" type="file" accept=".json"></label></div>
           <canvas id="antenna-preview" width="720" height="240" style="max-width:100%;height:auto" role="img" aria-label="Antenna net-gain preview: azimuth north clockwise across, elevation minus 90 to plus 90 vertically. Grey means unavailable."></canvas>
@@ -618,7 +624,7 @@
             <button type="button" id="horizon-apply" title="Recompute the profile from the cached rasters with these parameters">Recompute from cache</button>
             <button type="button" id="horizon-clear">Remove mask</button>
           </div></form>
-          <p class="subtle"><a href="/geoqfh/" target="_blank" rel="noopener">Open the GeoQFH observatory</a> for the 3D terrain, profiles, Fresnel clearance, the QFH pattern and the link budget. Terrain © <a href="https://hoydedata.no/" target="_blank" rel="noopener">Kartverket</a> (CC BY 4.0); rasters and the profile stay on this host.</p>
+          <p class="subtle"><a href="/geoqfh/" data-geoqfh-view="" target="_blank" rel="noopener">Open the GeoQFH observatory</a> for the 3D terrain, profiles, Fresnel clearance, the QFH pattern and the link budget. Terrain © <a href="https://hoydedata.no/" target="_blank" rel="noopener">Kartverket</a> (CC BY 4.0); rasters and the profile stay on this host.</p>
         </details>
         <p class="subtle"><a href="https://db.satnogs.org/" target="_blank" rel="noopener">SatNOGS DB</a> · CC BY-SA · cached sources and TLE age shown above. No decoding or confirmed satellite identification from PSD alone.</p>
       </section>
@@ -650,7 +656,7 @@
         <div class="prefill-banner" id="prefill-banner" role="status" hidden></div>
         <div class="dialog-shortcuts">
           <button type="button" id="scan-satnogs">Plan from SatNOGS passes and transmitters</button>
-          <a class="button-link" href="/geoqfh/" id="scan-geoqfh">Pick a pass in GeoQFH</a>
+          <a class="button-link" href="/geoqfh/" id="scan-geoqfh" data-geoqfh-view="">Pick a pass in GeoQFH</a>
         </div>
         <div class="form-grid">
           <label>

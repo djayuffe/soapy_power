@@ -845,7 +845,7 @@ const LIVE_COLS = [
 view({ id: 'mission', name: 'Mission', icon: '◎',
   html: () => `<div class="kpis" id="mKpi"></div><div class="grid two">${card('Sky now', plotDiv('mSky', 520))}${card('Satellites above the horizon', '<div class="scroll" id="mLive" style="height:520px"></div>', { full: false })}</div>
   ${card('Upcoming passes', '<div class="toolbar"><button id="mScan" class="primary">Scan the selected pass with soapy_power…</button></div><div class="scroll" id="mNext" style="max-height:320px"></div>', { full: false })}${card('Next 6 hours', plotDiv('mGantt', 300))}`,
-  init() { $('mScan').onclick = guard(() => location.assign(passScanLink(selectedPass()))); },
+  init() { $('mScan').onclick = guard(() => (window.top || window).location.assign(passScanLink(selectedPass()))); },
   render() { this.tick(true); this.timeline(); },
   timeline() { const a = App.t, b = a + 6 * 3600000; if (!App.window) return emptyPlot('mGantt', 'Waiting for orbital data'); const l = App.passes.filter(p => p.los > a && p.aos < b).sort((x, y) => y.maxEl - x.maxEl).slice(0, 40); gantt('mGantt', l.sort((x, y) => x.aos - y.aos), 'maxEl'); const el = $('mGantt'); if (el?._fullLayout && l.length) Plotly.relayout(el, { 'xaxis.range': [new Date(a - 600000).toISOString(), new Date(b).toISOString()] }); this.at = a; },
   tick(force) {
@@ -907,7 +907,7 @@ view({ id: 'passes', name: 'Passes', icon: '◷',
     $('paCsv').onclick = guard(() => { const l = filteredPasses(); if (!l.length) throw Error('No passes to export'); download('passes.csv', toCSV([['name', 'norad', 'aos_utc', 'tca_utc', 'los_utc', 'duration_s', 'max_el_deg', 'az_aos', 'az_tca', 'az_los', 'min_range_km', 'peak_snr_db', 'decode_s', 'doppler_span_khz', 'clear_pct', 'sunlit_pct', 'tle_age_days'], ...l.map(p => [p.name, p.id, new Date(p.aos).toISOString(), new Date(p.tca).toISOString(), new Date(p.los).toISOString(), p.dur, p.maxEl, p.azAos, p.azTca, p.azLos, p.minRange, p.peakSnr, p.decode, p.dopSpan, p.clear, p.sunlit, p.age])])); });
     $('paSamples').onclick = guard(() => exportSamples(App.samples, 'samples.csv'));
     $('paSel').onclick = guard(() => exportSamples(selectedPass()?.samples || [], 'pass.csv'));
-    $('paScan').onclick = guard(() => location.assign(passScanLink(selectedPass())));
+    $('paScan').onclick = guard(() => (window.top || window).location.assign(passScanLink(selectedPass())));
   },
   render() {
     const l = filteredPasses(); gantt('paGantt', l, $('paMetric').value);

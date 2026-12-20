@@ -45,7 +45,7 @@ ASSETS = Path(__file__).with_name('web')
 GEOQFH_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; font-src 'self' data:; "
-    "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 )
 GEOQFH_FILES = frozenset(
     [
@@ -2441,7 +2441,7 @@ class Handler(BaseHTTPRequestHandler):
                     body,
                     'text/html; charset=utf-8',
                     {
-                        'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'"
+                        'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'none'"
                     },
                 )
             elif url.path in (
@@ -2459,6 +2459,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/atlas.js',
                 '/sessions.js',
                 '/console.js',
+                '/theme.js',
                 '/overview.js',
                 '/visuals.js',
                 '/observatory.js',

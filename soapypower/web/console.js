@@ -8,6 +8,7 @@ const CONSOLE_VIEWS = {
   sessions: ['Session library', 'Browse captures, manage archives and open report files.'],
   queue: ['Runner queue', 'Scheduled requests, running work and recent outcomes.'],
   atlas: ['Session atlas', 'Explore the selected recording across frequency, time and sky position.'],
+  geoqfh: ['GeoQFH', 'Terrain horizon, QFH antenna, link budget and 3D sky views for the receive site.'],
   satellites: ['Satellite operations', 'Predicted passes, sky geometry and ground tracks on one UTC clock.']
 };
 function consoleContext() {
@@ -31,6 +32,7 @@ function setConsoleView(requested, writeHistory = true) {
   for (const panel of document.querySelectorAll('[data-console-view]')) {
     panel.hidden = !panel.dataset.consoleView.split(' ').includes(view);
   }
+  if (view === 'geoqfh') geoqfhLoad();
   document.querySelector('.workspace-grid').hidden = !['overview', 'sessions', 'queue'].includes(view);
   for (const button of document.querySelectorAll('[data-open-view]')) {
     if (button.dataset.openView === view) button.setAttribute('aria-current', 'page');
@@ -50,6 +52,25 @@ function setConsoleView(requested, writeHistory = true) {
     if (view === 'overview' && typeof scheduleDraw === 'function') scheduleDraw();
     if (view === 'atlas' && typeof atlasResize === 'function') atlasResize();
     if (view === 'satellites' && typeof scheduleSkyDraw === 'function') scheduleSkyDraw();
+  });
+}
+// GeoQFH runs in its own same-origin page; embed it lazily so the heavy 3D libraries load only when opened.
+function geoqfhLoad(hash) {
+  const frame = document.getElementById('geoqfh-frame');
+  if (!frame) return;
+  const target = (frame.dataset.src || '/geoqfh/') + (hash ? '#' + hash : '');
+  if (!frame.getAttribute('src') || hash !== undefined) frame.setAttribute('src', target);
+}
+document.getElementById('geoqfh-reload')?.addEventListener?.('click', () => {
+  const frame = document.getElementById('geoqfh-frame');
+  if (frame?.contentWindow) frame.contentWindow.location.reload();
+});
+for (const link of document.querySelectorAll('[data-geoqfh-view]')) {
+  link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    setConsoleView('geoqfh');
+    geoqfhLoad(link.dataset.geoqfhView || '');
   });
 }
 for (const button of document.querySelectorAll('[data-open-view]')) {
