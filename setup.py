@@ -30,7 +30,8 @@ setup(
             'soapy_power_experiment=soapypower.experiments:main',
             'soapy_power_analysis=soapypower.analysis_cli:main',
             'soapy_power_telemetry=soapypower.telemetry_cli:main',
-            'soapy_power_spurs=soapypower.spur_cli:main'
+            'soapy_power_spurs=soapypower.spur_cli:main',
+            'soapy_power_iq=soapypower.iq_cli:main'
         ],
     },
     python_requires='>=3.6',

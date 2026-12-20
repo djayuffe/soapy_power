@@ -8,6 +8,7 @@
 
 ### Added
 
+- `soapy_power_iq` console script for the raw IQ recorder, and `docs/TOOLS.md` listing every script in `tools/` by role, with a test that fails when a script is added without an entry.
 - "All features" hub on the overview. It groups every console view, the scan, probe, workbench and diagnostics dialogs, the IQ, radio and traceback panels, and all 13 GeoQFH pages, with live queue, session and command counts. A test fails if a view or GeoQFH page has no entry.
 - Receive-only raw IQ recording (`iq` command, hardware queue only) with a manifest and SHA-256, plus decoding of a recording to frames and an HTML report. Available from the satellite panel and as "Record IQ…" beside the scan buttons in GeoQFH.
 - Generic spacecraft models (cubesat, smallsat, weather, comms, station) chosen per NORAD id from one data file, `satmodel.json`. Shown as a rotatable viewer in the satellite panel, as markers in the sky, overview and atlas, in GeoQFH Local 3D, Globe and antenna scenes, and in the IQ report, traceback dossier and orbit report. These are nominal bus shapes, not the actual spacecraft, and not to scale.

@@ -140,7 +140,7 @@ def analyse(path, out, tag):
     dwell = (T1 - T0).ravel(); gaps = (T0[:, 1:] - T1[:, :-1]).ravel(); period = np.diff(T0[:, 0]); span = T1[-1, -1] - T0[0, 0]
     summary = dict(tag=tag, file=str(path), **info, span_s=float(span), sweep_period_s=float(np.median(period)),
                    dwell_s=float(np.median(dwell)), retune_gap_s=float(np.median(gaps)),
-                   duty_pct=float(100 * np.sum(dwell) / (nsw * np.median(period) * 1.0 * 1 if False else span)),
+                   duty_pct=float(100 * np.sum(dwell) / span),
                    floor_db=float(np.nanmedian(Med - tpl_st)), floor_ripple_p2p_db=float(np.nanpercentile(floor, 99) - np.nanpercentile(floor, 1)),
                    sweep_median_sd_db=float(np.nanstd(np.nanmedian(S, 1))),
                    sweep_to_sweep_sd_db=float(sd_t), theory_sd_db=float(theory),
