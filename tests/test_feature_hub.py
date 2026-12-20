@@ -34,3 +34,9 @@ def test_hub_script_is_served(server):  # noqa: F811
     _, url = server
     response = get(url + '/hub.js')
     assert response.status == 200
+
+
+def test_hub_observatory_modes_exist():
+    modes = set(re.findall(r"\['(\w+)', '[^']+'\]", (WEB / 'observatory.js').read_text(encoding='utf-8').split('];')[0]))
+    used = set(re.findall(r"mode: '(\w+)'", hub_text()))
+    assert used and used <= modes, used - modes

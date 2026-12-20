@@ -34,6 +34,7 @@ function setConsoleView(requested, writeHistory = true) {
   }
   if (view === 'geoqfh') geoqfhLoad();
   document.querySelector('.workspace-grid').hidden = !['overview', 'sessions', 'queue'].includes(view);
+  document.getElementById('doppler-nav')?.removeAttribute?.('aria-current');
   for (const button of document.querySelectorAll('[data-open-view]')) {
     if (button.dataset.openView === view) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -79,4 +80,8 @@ for (const button of document.querySelectorAll('[data-open-view]')) {
 window.addEventListener('popstate', () => setConsoleView(new URL(location.href).searchParams.get('view'), false));
 setConsoleView(new URL(location.href).searchParams.get('view'), false);
 consoleContext();
-document.getElementById('doppler-nav')?.addEventListener?.('click', () => { setConsoleView('geoqfh'); geoqfhLoad('doppler'); });
+document.getElementById('doppler-nav')?.addEventListener?.('click', () => {
+  setConsoleView('geoqfh'); geoqfhLoad('doppler');
+  document.getElementById('geoqfh-nav')?.removeAttribute('aria-current');
+  document.getElementById('doppler-nav')?.setAttribute('aria-current', 'page');
+});

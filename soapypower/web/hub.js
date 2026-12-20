@@ -19,7 +19,7 @@ const HUB = [
   ]],
   ['Analyse', [
     ['Evidence observatory', 'Seven recorded-radio 3D views', {view: 'observatory'}],
-    ['Doppler evidence', 'Recorded carrier tracks against saved orbit geometry', {view: 'observatory'}],
+    ['Doppler evidence', 'Recorded carrier tracks against saved orbit geometry', {view: 'observatory', mode: 'doppler'}],
     ['Session atlas', 'Frequency, time and sky position on one clock', {view: 'atlas'}],
     ['Visualizations', 'Figures, interactive reports and exports', {view: 'visuals'}]
   ]],
@@ -49,6 +49,7 @@ function hubGo(target) {
   if (target.click) { document.getElementById(target.click)?.click(); return; }
   if (target.geoqfh) { setConsoleView('geoqfh'); geoqfhLoad(target.geoqfh); return; }
   setConsoleView(target.view);
+  if (target.mode && typeof observatorySetMode === 'function') observatorySetMode(target.mode);
   if (target.anchor) requestAnimationFrame(() => document.getElementById(target.anchor)?.scrollIntoView({block: 'start'}));
 }
 
