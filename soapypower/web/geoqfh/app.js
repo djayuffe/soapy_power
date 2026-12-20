@@ -844,8 +844,8 @@ const LIVE_COLS = [
 /* ===== Mission ===== */
 view({ id: 'mission', name: 'Mission', icon: '◎',
   html: () => `<div class="kpis" id="mKpi"></div><div class="grid two">${card('Sky now', plotDiv('mSky', 520))}${card('Satellites above the horizon', '<div class="scroll" id="mLive" style="height:520px"></div>', { full: false })}</div>
-  ${card('Upcoming passes', '<div class="toolbar"><button id="mScan" class="primary">Scan the selected pass with soapy_power…</button></div><div class="scroll" id="mNext" style="max-height:320px"></div>', { full: false })}${card('Next 6 hours', plotDiv('mGantt', 300))}`,
-  init() { $('mScan').onclick = guard(() => (window.top || window).location.assign(passScanLink(selectedPass()))); },
+  ${card('Upcoming passes', '<div class="toolbar"><button id="mScan" class="primary">Scan the selected pass with soapy_power…</button>' + iqControls('mIq') + '</div><div class="scroll" id="mNext" style="max-height:320px"></div>', { full: false })}${card('Next 6 hours', plotDiv('mGantt', 300))}`,
+  init() { $('mScan').onclick = guard(() => (window.top || window).location.assign(passScanLink(selectedPass()))); wireIq('mIq'); },
   render() { this.tick(true); this.timeline(); },
   timeline() { const a = App.t, b = a + 6 * 3600000; if (!App.window) return emptyPlot('mGantt', 'Waiting for orbital data'); const l = App.passes.filter(p => p.los > a && p.aos < b).sort((x, y) => y.maxEl - x.maxEl).slice(0, 40); gantt('mGantt', l.sort((x, y) => x.aos - y.aos), 'maxEl'); const el = $('mGantt'); if (el?._fullLayout && l.length) Plotly.relayout(el, { 'xaxis.range': [new Date(a - 600000).toISOString(), new Date(b).toISOString()] }); this.at = a; },
   tick(force) {
@@ -869,6 +869,21 @@ const PASS_COLS = [
   { h: 'Satellite', v: p => p.name }, { h: 'AOS UTC', v: p => p.aos, f: p => isoS(p.aos).slice(5) + (p.openStart ? ' ◂' : '') }, { h: 'TCA', v: p => p.tca, f: p => hms(p.tca) }, { h: 'LOS', v: p => p.los, f: p => (isoS(p.los).slice(0, 10) === isoS(p.aos).slice(0, 10) ? hms(p.los) : isoS(p.los).slice(5)) + (p.openEnd ? ' ▸' : '') }, { h: 'Duration', num: 1, v: p => p.dur, f: p => dur(p.dur) },
   { h: 'Max el °', num: 1, v: p => p.maxEl, f: p => fx(p.maxEl, 1) }, { h: 'Az AOS→TCA→LOS', v: p => p.azAos, f: p => `${compass(p.azAos)} → ${compass(p.azTca)} → ${compass(p.azLos)}` }, { h: 'Min km', num: 1, v: p => p.minRange, f: p => fx(p.minRange, 0) },
   { h: 'Peak SNR', num: 1, v: p => p.peakSnr, f: p => fx(p.peakSnr, 1) }, { h: 'Decode s', num: 1, v: p => p.decode, f: p => fx(p.decode, 0), title: 'Expected decodable seconds from the logistic decode proxy' }, { h: 'Δ Doppler kHz', num: 1, v: p => p.dopSpan, f: p => fx(p.dopSpan, 2) }, { h: 'Clear %', num: 1, v: p => p.clear, f: p => fx(p.clear, 0) }, { h: 'Sunlit %', num: 1, v: p => p.sunlit, f: p => fx(p.sunlit, 0) }, { h: 'TLE age d', num: 1, v: p => p.age, f: p => fx(p.age, 1) }];
+/* Raw IQ for the selected pass: the console plans and validates the recording, the operator confirms, the runner records it. */
+const iqControls = id => `<label class="f inline"><span>IQ s</span><input id="${id}Sec" type="number" min="5" max="600" value="30" style="width:64px"></label><label class="f inline"><span>Baud</span><input id="${id}Baud" type="number" min="100" max="100000" value="9600" style="width:76px"></label><button id="${id}Rec" title="Record raw IQ of the selected pass transmitter on the receiver host">Record IQ…</button>`;
+async function recordPassIq(p, baud, seconds) {
+  if (!p) throw Error('Select a pass first');
+  if (p.los <= Date.now() + 60000) throw Error('That pass has ended; pick an upcoming or current one');
+  const freq_hz = Math.round(satFreq(p.id) * 1e6), norad = Number(p.id);
+  if (!Number.isInteger(norad)) throw Error('This pass has no NORAD number');
+  const plan = await Soapy.post('/api/iq/plan', { freq_hz, baud: Number(baud), seconds: Number(seconds), norad, label: String(p.name || '').slice(0, 60) });
+  const text = `Record ${seconds} s of raw IQ from ${p.name} at ${(freq_hz / 1e6).toFixed(4)} MHz?\n${(plan.output_rate_hz / 1e3).toFixed(1)} kS/s, ${(plan.output_samples * 8 / 1e6).toFixed(1)} MB. The receiver is held for the whole recording; nothing else can use it meanwhile.`;
+  if (!confirm(text)) { toast('IQ recording cancelled; nothing queued'); return; }
+  await Soapy.post('/api/expert', { command: plan.command, values: plan.values, runtime: plan.runtime, seconds: plan.seconds, anti_spur: false });
+  toast('IQ recording queued. Decode it in the console (SatNOGS → Raw IQ recordings).', 'info');
+}
+function wireIq(id) { $(id + 'Rec').onclick = guard(() => recordPassIq(selectedPass(), $(id + 'Baud').value, $(id + 'Sec').value)); }
+
 /* soapy_power console link for a pass: a custom satellite band around the catalogued downlinks (Doppler + 10 kHz
    margin), starting 2 min before AOS and ending 1 min after LOS. The console opens its scan dialog prefilled; nothing
    is queued until the operator starts it there. */
@@ -900,7 +915,7 @@ function exportSamples(list, name) {
   download(name, toCSV([head, ...list.map(s => [s.name, s.id, ...SAMPLE_COLS.map(k => k === 't' ? new Date(s.t).toISOString() : k === 'az' || k === 'el' ? s[k] / D : k === 'fres' && !fin(s[k]) ? '' : s[k])])]));
 }
 view({ id: 'passes', name: 'Passes', icon: '◷',
-  html: () => `<div class="toolbar"><label class="f inline"><span>Min peak elevation °</span><input id="paMin" type="number" min="0" max="89" value="0"></label><label class="f inline"><span>Search</span><input id="paQ" type="search" placeholder="name or NORAD"></label><label class="f inline chk"><input id="paFuture" type="checkbox"><span>Upcoming only</span></label>${sel('paMetric', 'Colour by', Object.entries(PASS_METRIC).map(([k, v]) => [k, v[0]]), 'maxEl')}<span class="grow"></span><button id="paCsv">Passes CSV</button><button id="paSamples">All samples CSV</button><button id="paSel">Selected pass CSV</button><button id="paScan" class="primary">Scan selected pass…</button></div>
+  html: () => `<div class="toolbar"><label class="f inline"><span>Min peak elevation °</span><input id="paMin" type="number" min="0" max="89" value="0"></label><label class="f inline"><span>Search</span><input id="paQ" type="search" placeholder="name or NORAD"></label><label class="f inline chk"><input id="paFuture" type="checkbox"><span>Upcoming only</span></label>${sel('paMetric', 'Colour by', Object.entries(PASS_METRIC).map(([k, v]) => [k, v[0]]), 'maxEl')}<span class="grow"></span><button id="paCsv">Passes CSV</button><button id="paSamples">All samples CSV</button><button id="paSel">Selected pass CSV</button><button id="paScan" class="primary">Scan selected pass…</button>${iqControls('paIq')}</div>
   ${card('Pass timeline', '<div class="scroll" style="max-height:620px">' + plotDiv('paGantt', 420) + '</div>')}${card('Pass table', '<div class="scroll" id="paTable" style="max-height:520px"></div>', { full: false })}${card('Satellite summary', '<div class="scroll" id="paSum" style="max-height:360px"></div>', { full: false })}`,
   init() {
     for (const i of ['paMin', 'paQ', 'paFuture', 'paMetric']) $(i).addEventListener('input', () => this.render());
@@ -908,6 +923,7 @@ view({ id: 'passes', name: 'Passes', icon: '◷',
     $('paSamples').onclick = guard(() => exportSamples(App.samples, 'samples.csv'));
     $('paSel').onclick = guard(() => exportSamples(selectedPass()?.samples || [], 'pass.csv'));
     $('paScan').onclick = guard(() => (window.top || window).location.assign(passScanLink(selectedPass())));
+    wireIq('paIq');
   },
   render() {
     const l = filteredPasses(); gantt('paGantt', l, $('paMetric').value);

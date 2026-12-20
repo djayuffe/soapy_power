@@ -20,6 +20,7 @@ MODULES = {
     'noise': 'soapypower.noise_audit',
     'scan-spurs': 'soapypower.scan_spurs',
     'scan-report': 'soapypower.scan_report',
+    'iq': 'soapypower.iq_cli',
 }
 INPUTS = {
     'input',

@@ -6289,6 +6289,261 @@
         }
       ],
       "mutex": []
+    },
+    {
+      "id": "iq",
+      "tool": "iq",
+      "module": "soapypower.iq_cli",
+      "command": [],
+      "description": "Record bounded raw IQ for a satellite pass transmitter (receive only).",
+      "options": [
+        {
+          "dest": "help",
+          "flags": [
+            "-h",
+            "--help"
+          ],
+          "kind": "text",
+          "nargs": 0,
+          "required": false,
+          "default": "==SUPPRESS==",
+          "choices": null,
+          "help": "show this help message and exit",
+          "group": "options",
+          "converter": null,
+          "role": "managed",
+          "polarity": true
+        },
+        {
+          "dest": "device",
+          "flags": [
+            "--device"
+          ],
+          "kind": "text",
+          "nargs": null,
+          "required": true,
+          "default": null,
+          "choices": null,
+          "help": "SoapySDR device selector, e.g. driver=uhd,type=b200",
+          "group": "options",
+          "converter": null,
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "freq",
+          "flags": [
+            "--freq"
+          ],
+          "kind": "number",
+          "nargs": null,
+          "required": true,
+          "default": null,
+          "choices": null,
+          "help": "Centre frequency in Hz",
+          "group": "options",
+          "converter": "float",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "rate",
+          "flags": [
+            "--rate"
+          ],
+          "kind": "number",
+          "nargs": null,
+          "required": false,
+          "default": 250000.0,
+          "choices": null,
+          "help": "Receiver sample rate in samples per second",
+          "group": "options",
+          "converter": "float",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "decimate",
+          "flags": [
+            "--decimate"
+          ],
+          "kind": "integer",
+          "nargs": null,
+          "required": false,
+          "default": 1,
+          "choices": null,
+          "help": "Integer decimation applied before writing",
+          "group": "options",
+          "converter": "int",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "offset_hz",
+          "flags": [
+            "--offset-hz"
+          ],
+          "kind": "number",
+          "nargs": null,
+          "required": false,
+          "default": 0.0,
+          "choices": null,
+          "help": "Baseband shift applied before decimation, in Hz",
+          "group": "options",
+          "converter": "float",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "gain",
+          "flags": [
+            "--gain"
+          ],
+          "kind": "number",
+          "nargs": null,
+          "required": false,
+          "default": 30.0,
+          "choices": null,
+          "help": "Receiver gain in dB",
+          "group": "options",
+          "converter": "float",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "antenna",
+          "flags": [
+            "--antenna"
+          ],
+          "kind": "text",
+          "nargs": null,
+          "required": false,
+          "default": "RX2",
+          "choices": null,
+          "help": "Receiver antenna port",
+          "group": "options",
+          "converter": null,
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "duration",
+          "flags": [
+            "--duration"
+          ],
+          "kind": "number",
+          "nargs": null,
+          "required": false,
+          "default": 20.0,
+          "choices": null,
+          "help": "Recording length in seconds",
+          "group": "options",
+          "converter": "float",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "baud",
+          "flags": [
+            "--baud"
+          ],
+          "kind": "number",
+          "nargs": null,
+          "required": false,
+          "default": 9600.0,
+          "choices": null,
+          "help": "Symbol rate hint stored for the decoder",
+          "group": "options",
+          "converter": "float",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "modulation",
+          "flags": [
+            "--modulation"
+          ],
+          "kind": "text",
+          "nargs": null,
+          "required": false,
+          "default": "fsk",
+          "choices": [
+            "fsk",
+            "bpsk"
+          ],
+          "help": "Modulation hint stored for the decoder",
+          "group": "options",
+          "converter": null,
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "norad",
+          "flags": [
+            "--norad"
+          ],
+          "kind": "integer",
+          "nargs": null,
+          "required": false,
+          "default": 0,
+          "choices": null,
+          "help": "NORAD catalog number of the target, 0 for none",
+          "group": "options",
+          "converter": "int",
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "transmitter_id",
+          "flags": [
+            "--transmitter-id"
+          ],
+          "kind": "text",
+          "nargs": null,
+          "required": false,
+          "default": "",
+          "choices": null,
+          "help": "SatNOGS transmitter id of the target",
+          "group": "options",
+          "converter": null,
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "label",
+          "flags": [
+            "--label"
+          ],
+          "kind": "text",
+          "nargs": null,
+          "required": false,
+          "default": "",
+          "choices": null,
+          "help": "Short free-text label stored with the recording",
+          "group": "options",
+          "converter": null,
+          "role": "value",
+          "polarity": true
+        },
+        {
+          "dest": "output",
+          "flags": [
+            "-o",
+            "--output"
+          ],
+          "kind": "text",
+          "nargs": null,
+          "required": true,
+          "default": null,
+          "choices": null,
+          "help": "Manifest path (managed by the job runner)",
+          "group": "options",
+          "converter": null,
+          "role": "output",
+          "polarity": true
+        }
+      ],
+      "mutex": []
     }
   ]
 }

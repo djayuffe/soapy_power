@@ -23,7 +23,7 @@ from soapypower.filelock import read_text, replace
 
 CATALOG = Path(__file__).with_name('web') / 'options.json'
 NAME = re.compile(r'^expert-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$')
-HARDWARE = {'acquisition', 'telemetry:inventory', 'calibration:auto', 'experiments:run'}
+HARDWARE = {'acquisition', 'iq', 'telemetry:inventory', 'calibration:auto', 'experiments:run'}
 
 
 def catalog():

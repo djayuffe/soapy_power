@@ -1702,6 +1702,34 @@ class Control:
             self.snapshot_cache = (0, None)
             return {'state': 'cancel_requested', 'detail': r.stdout.strip()}
 
+    def iq_decode(self, payload):
+        """Decode a saved raw-IQ recording in a CPU-only child; one decode at a time."""
+        from soapypower.iq_session import DECODE_OPTIONS, locate
+
+        if not isinstance(payload, dict) or 'id' not in payload or set(payload) - {'id'} - DECODE_OPTIONS:
+            raise ValueError('Expected a recording id and decoder options')
+        options = {k: v for k, v in payload.items() if k != 'id'}
+        locate(self.sessions, payload['id'])
+        if not self.radio_decode_lock.acquire(blocking=False):
+            raise RuntimeError('Packet decoder is busy; retry when it finishes')
+        try:
+            answer = subprocess.run(
+                [self.satellites.python(), '-m', 'soapypower.iq_session', str(self.sessions), payload['id']],
+                input=json.dumps(options),
+                text=True,
+                capture_output=True,
+                timeout=300,
+                cwd=self.repo,
+                env=dict(os.environ, PYTHONPATH=str(self.repo)),
+            )
+        finally:
+            self.radio_decode_lock.release()
+        if answer.returncode:
+            raise ValueError(answer.stderr[-1000:] or 'Packet decoding failed')
+        result = json.loads(answer.stdout)
+        result.pop('packets', None) if len(answer.stdout) > 2_000_000 else None
+        return result
+
     def expert(self, payload):
         from soapypower.gui_jobs import queue, preflight
         from soapypower.gui_service import file_lock
@@ -2460,6 +2488,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/sessions.js',
                 '/console.js',
                 '/theme.js',
+                '/iq.js',
                 '/overview.js',
                 '/visuals.js',
                 '/observatory.js',
@@ -2528,6 +2557,10 @@ class Handler(BaseHTTPRequestHandler):
                 if result['configured']:
                     result['preview'] = antenna.preview(result['profile'])
                 self.send(200, result)
+            elif url.path == '/api/iq/recordings':
+                from soapypower.iq_session import recordings
+
+                self.send(200, dict(recordings=recordings(control.sessions)))
             elif url.path == '/api/satellites/icon':
                 from soapypower.satellite_media import icon
 
@@ -2846,6 +2879,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = c.horizon_action(data)
             elif self.path == '/api/satellites/prepare':
                 result = c.satellites.prepare(data)
+            elif self.path == '/api/iq/plan':
+                from soapypower.iq_session import plan
+
+                result = plan(data)
+            elif self.path == '/api/iq/decode':
+                result = c.iq_decode(data)
             elif self.path == '/api/plan':
                 from soapypower.gui_jobs import preflight
 

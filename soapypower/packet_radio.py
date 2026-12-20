@@ -133,6 +133,36 @@ def decode(samples, sample_rate_hz, baud=9600, modulation='fsk', offset_hz=0, dr
     return dict(schema='satellite-packets-v1',modulation=modulation,framing='AX.25 HDLC CRC-16/X.25',baud=baud,sample_rate_hz=fs,analyzed_samples=len(x),duration_s=len(x)/fs,offset_hz=offset,drift_hz_s=drift,residual_bpsk_offset_hz=residual,g3ruh=g3ruh,packets=packets,packet_count=len(packets),crc_failed_candidates=bad,timing_variants=variants,soft_symbols_preview=[float(v) for v in smooth[::max(1,len(smooth)//512)][:512]],scope='Experimental saved-IQ decoder: fixed declared baud, bounded timing-phase search and BPSK square-law carrier estimate. No FEC, adaptive timing, AFSK, higher-order PSK, encryption or spacecraft-specific telemetry parser. CRC verifies frame integrity, not satellite identity.')
 
 
+def decode_file(path,sample_rate_hz,window=1000000,overlap_s=2.0,max_samples=20000000,**options):
+    """Decode a saved little-endian CF32 recording in overlapping windows (the decoder itself takes 1M samples)."""
+    import numpy as np
+    fs=float(sample_rate_hz)
+    raw=np.memmap(path,dtype='<c8',mode='r')
+    total=len(raw)
+    if total<128 or total>max_samples:raise ValueError('Recording must hold 128–%d complex samples'%max_samples)
+    if not 128<=window<=1000000:raise ValueError('Invalid decode window')
+    step=max(window//2,window-int(overlap_s*fs))
+    packets=[];bad=0;variants=0;windows=0;first=None
+    start=0
+    while True:
+        chunk=np.array(raw[start:start+window])
+        if len(chunk)<128:break
+        result=decode(chunk,fs,**options);windows+=1
+        first=first or result
+        bad+=result['crc_failed_candidates'];variants=max(variants,result['timing_variants'])
+        earlier=list(packets)  # a transmission seen again in the overlap is the same frame at the same absolute time
+        for p in result['packets']:
+            at=p['time_from_start_s']+start/fs
+            if any(q['frame_hex']==p['frame_hex'] and abs(q['time_from_start_s']-at)<4/float(options.get('baud',9600)) for q in earlier):continue
+            packets.append(dict(p,time_from_start_s=at))
+        if start+window>=total:break
+        start+=step
+    packets.sort(key=lambda p:p['time_from_start_s'])
+    out=dict(first,packets=packets[:512],packet_count=len(packets[:512]),crc_failed_candidates=bad,timing_variants=variants,analyzed_samples=total,duration_s=total/fs,windows=windows,source='file')
+    out.pop('soft_symbols_preview',None)
+    return out
+
+
 def request(data):
     import numpy as np
     if not isinstance(data,dict) or set(data)-{'iq_base64','format','sample_rate_hz','baud','modulation','offset_hz','drift_hz_s','line_code','g3ruh'}:raise ValueError('Unknown packet decoder fields')

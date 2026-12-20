@@ -19,6 +19,7 @@
     <script defer src="/traceback.js"></script>
     <script defer src="/skyview.js"></script>
     <script defer src="/satellite-radio.js"></script>
+    <script defer src="/iq.js"></script>
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
     <script defer src="/atlas.js"></script>
@@ -551,6 +552,11 @@
           <details><summary>Saved-IQ FSK / BPSK AX.25 packet decoder</summary><p>Receive-only, no receiver access. Little-endian complex64 IQ or a complex NPY vector, at most 1,000,000 samples (about 8 MB). Choose the real sample rate and baud. PSD and averaged phase products cannot substitute for contiguous IQ.</p>
           <div class="satellite-toolbar"><label>IQ file<input id="radio-iq" type="file" accept=".npy,.cf32,.cfile,.bin"></label><label>Sample rate Hz<input id="radio-fs" type="number" value="192000" min="800"></label><label>Baud<input id="radio-baud" type="number" value="9600" min="100" max="100000"></label><label>Modulation<select id="radio-modulation"><option value="fsk">2-FSK discriminator</option><option value="bpsk">BPSK carrier recovery</option></select></label><label>Line coding<select id="radio-line"><option value="auto">NRZ / NRZI search</option><option value="nrzi">NRZI</option><option value="nrz">NRZ</option></select></label><label>Center correction Hz<input id="radio-offset" type="number" value="0"></label><label>Doppler rate Hz/s<input id="radio-drift" type="number" value="0"></label><label><input id="radio-g3ruh" type="checkbox">G3RUH descrambler (after NRZI)</label><button id="radio-decode">Decode saved IQ</button><button id="radio-export" disabled>Export packets JSON</button><button id="radio-kiss" disabled>Export KISS</button></div><p id="radio-decode-status" role="status"></p><canvas id="radio-symbols" width="720" height="160" role="img" aria-label="Demodulated soft symbols, not a confirmed modulation identity"></canvas><div id="radio-packets"></div><p class="quality-note">Only CRC-validated AX.25 frames are packets. No FEC, AFSK, adaptive baud tracking or spacecraft telemetry-schema decoder is included. SatNOGS modulation labels are catalog claims.</p></details>
         </section>
+        <section id="iq-panel" aria-labelledby="iq-title"><h3 id="iq-title">Raw IQ recordings · record and decode</h3>
+          <p class="quality-note">Records bounded, decimated complex IQ from the B200 for the selected transmitter (receive only; the runner holds the receiver for the whole length). Saved recordings are hashed and decoded offline for CRC-valid AX.25 frames; a report is written next to each recording.</p>
+          <div class="satellite-toolbar"><label>Length (s)<input id="iq-seconds" type="number" value="30" min="5" max="600"></label><button id="iq-record" type="button" disabled>Record IQ for the selected transmitter…</button><button id="iq-refresh" class="small" type="button">Refresh</button><span id="iq-status" role="status" class="subtle"></span></div>
+          <div class="table-scroll"><table><thead><tr><th>RECORDING</th><th>CENTRE</th><th>RATE</th><th>LENGTH</th><th>NORAD</th><th>FRAMES</th><th>ACTIONS</th></tr></thead><tbody id="iq-rows"><tr><td colspan="7">No recordings yet.</td></tr></tbody></table></div>
+        </section>
         <details id="antenna-panel"><summary>QFH antenna model · shared receive profile</summary>
           <p class="quality-note">Model gain, polarization and noise assumptions inform planning and reports. Measured spectrum levels remain unchanged. <a href="/geoqfh/#antenna" data-geoqfh-view="antenna" target="_blank" rel="noopener">Open 3D pattern, cuts and link budget in GeoQFH ↗</a></p>
           <p id="antenna-status" role="status">Reading antenna profile…</p><div id="antenna-fields" class="satellite-toolbar"></div>
@@ -654,6 +660,7 @@
           Select the receiver, connected input and acquisition procedure. The plan preview shows hops, revisit time and raw data before anything is queued.
         </p>
         <div class="prefill-banner" id="prefill-banner" role="status" hidden></div>
+        <p class="dialog-intro">Need raw IQ instead of spectra? <a href="#iq-panel" id="scan-iq-link">Record IQ of a satellite transmitter</a> and decode its packets offline.</p>
         <div class="dialog-shortcuts">
           <button type="button" id="scan-satnogs">Plan from SatNOGS passes and transmitters</button>
           <a class="button-link" href="/geoqfh/" id="scan-geoqfh" data-geoqfh-view="">Pick a pass in GeoQFH</a>
