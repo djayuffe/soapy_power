@@ -2489,6 +2489,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/console.js',
                 '/theme.js',
                 '/iq.js',
+                '/hub.js',
                 '/satmodel.js',
                 '/satmodel-ui.js',
                 '/overview.js',

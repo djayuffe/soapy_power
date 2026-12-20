@@ -22,6 +22,7 @@
     <script defer src="/satmodel.js"></script>
     <script defer src="/satmodel-ui.js"></script>
     <script defer src="/iq.js"></script>
+    <script defer src="/hub.js"></script>
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
     <script defer src="/atlas.js"></script>
@@ -92,6 +93,10 @@
         <span id="job-alert-text"></span>
         <button class="ghost small" id="job-alert-close" type="button">Dismiss</button>
       </div>
+      <section class="panel feature-hub" id="feature-hub" data-console-view="overview" aria-labelledby="hub-title">
+        <div class="panel-heading"><div><h2 id="hub-title">All features</h2><span class="subtle">Every view, tool and dialog in one place</span></div></div>
+        <div id="feature-hub-groups"></div>
+      </section>
       <section class="metrics" data-console-view="overview" aria-label="Acquisition totals">
         <article>
           <span class="metric-label">

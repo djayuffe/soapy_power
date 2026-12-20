@@ -1113,3 +1113,10 @@ html[data-theme="dark"] .app-header{background:#0d1218;border-bottom:1px solid #
 #satmodel-canvas{width:200px;height:150px;flex:none;cursor:grab;touch-action:none;border-radius:6px;background:var(--t-bg-2,#0d1928)}
 #satmodel-canvas:active{cursor:grabbing}
 #satmodel-caption{font-size:12px;opacity:.8}
+
+.feature-hub{margin-bottom:12px}
+.hub-group h3{margin:10px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
+.hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.hub-card{display:flex;flex-direction:column;gap:2px;text-align:left;position:relative;padding:9px 12px}
+.hub-card span{font-size:12px;opacity:.75}
+.hub-card em{position:absolute;top:8px;right:10px;font-style:normal;font-size:11px;padding:0 7px;border-radius:9px;border:1px solid var(--t-line,#ffffff40)}
