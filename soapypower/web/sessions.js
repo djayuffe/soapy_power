@@ -18,6 +18,7 @@ function sessionsSync() {
     const button = $('session-' + action);
     button.disabled = unavailable || !row || (action !== 'edit' && (active(row) || row.status === 'reporting' || model.state?.busy));
   }
+  $('overview-delete').disabled = $('session-delete').disabled;
   $('session-import').disabled = unavailable || !!model.state?.busy;
   $('session-archive').textContent = row?.archived ? 'Unarchive' : 'Archive';
   put('session-count', `${model.state?.sessions?.filter(sessionVisible).length || 0} shown · ${model.state?.sessions?.length || 0} indexed (latest 1,000)`);
@@ -27,7 +28,12 @@ function sessionsSync() {
     const text = document.createElement('span');
     text.textContent = `${job.action}: ${job.session} · ${job.state}${job.files_total ? ` · ${job.files_done || 0}/${job.files_total} files` : ''}${Number.isInteger(job.trash_entries_total) ? ` · ${job.trash_entries_removed || 0}/${job.trash_entries_total} trash entries` : ''}${job.error ? ' · ' + job.error : ''}`;
     item.append(text);
-    if (job.download_url?.startsWith('/api/sessions/package?id=')) {
+    if (job.action === 'pack' && job.package_available) {
+      const drop = document.createElement('button'); drop.textContent = 'Delete ZIP'; drop.className = 'danger small'; drop.disabled = unavailable;
+      drop.onclick = () => { if (confirm('Delete this packed ZIP permanently? The scan itself is not affected.')) sessionOperation('delete-package', job.id); };
+      item.append(drop);
+    }
+    if (job.download_url?.startsWith('/api/sessions/package?id=') && job.package_available !== false) {
       const link = document.createElement('a'); link.href = job.download_url; link.textContent = 'Download ZIP'; link.setAttribute('download', ''); item.append(link);
     }
     if (['queued', 'running'].includes(job.state) && ['pack', 'import'].includes(job.action)) {
@@ -49,7 +55,9 @@ function sessionsSync() {
     const label = document.createElement('span'); label.textContent = entry.label || entry.session;
     const restore = document.createElement('button'); restore.textContent = 'Restore'; restore.disabled = unavailable || !!model.state?.busy;
     restore.onclick = () => sessionOperation('restore', entry.id);
-    row.append(label, restore); entries.append(row);
+    const purge = document.createElement('button'); purge.textContent = 'Delete permanently'; purge.className = 'danger small'; purge.disabled = restore.disabled;
+    purge.onclick = () => { $('session-purge-dialog').dataset.entry = entry.id; put('session-purge-name', entry.label || entry.session); $('session-purge-dialog').showModal(); };
+    row.append(label, restore, purge); entries.append(row);
   }
   trash.replaceChildren(entries);
   $('session-trash-empty').hidden = storage.trash.length > 0;
@@ -70,7 +78,7 @@ async function sessionOperation(action, session = model.selected) {
     if (action === 'delete' && model.selected === session) {
       selectSession(null); model.tableSignature = null;
     }
-    notify(action === 'empty-trash' ? 'Empty trash queued. Follow progress in Session operations.' : `${action} queued. Follow progress in Session operations.`);
+    notify(action === 'empty-trash' ? 'Empty trash queued. Follow progress in Session operations.' : action === 'delete' ? 'Moved to trash queued. Restore it from Sessions → Trash.' : `${action} queued. Follow progress in Session operations.`);
   } catch (error) { notify(error.message); }
   finally { sessionBrowser.saving = false; refresh(); }
 }
@@ -145,6 +153,12 @@ $('session-archive').onclick = () => {
   sessionOperation(row?.archived ? 'unarchive' : 'archive');
 };
 $('session-pack').onclick = () => sessionOperation('pack');
+$('session-purge-cancel').onclick = () => $('session-purge-dialog').close();
+$('session-purge-confirm').onclick = () => {
+  const id = $('session-purge-dialog').dataset.entry;
+  $('session-purge-dialog').close(); if (id) sessionOperation('purge', id);
+};
+$('overview-delete').onclick = () => $('session-delete').click();
 $('session-delete').onclick = () => {
   const row = model.state?.sessions?.find(s => s.id === model.selected); if (!row) return;
   $('session-delete-dialog').dataset.session = row.id;

@@ -150,6 +150,7 @@
               </a>
               <button class="ghost small" id="open-atlas" hidden>Atlas</button>
               <button class="ghost small" id="open-expert-job" hidden>Workbench controls</button>
+              <button class="ghost small danger" id="overview-delete" disabled title="Move this session to trash; restore it from Sessions">Move to trash</button>
               <button class="ghost small" id="generate-report" disabled>
                 Generate report
               </button>
@@ -978,6 +979,7 @@
     </div>
   <dialog id="session-edit-dialog"><form id="session-edit-form"><h2>Session label and notes</h2><p id="session-edit-title" class="subtle"></p><label>Label<input id="session-label" maxlength="160"></label><label>Notes<textarea id="session-notes" maxlength="8000" rows="6"></textarea></label><div class="dialog-actions"><button type="button" id="session-edit-close">Cancel</button><button id="session-edit-save" type="submit">Save metadata</button></div></form></dialog>
     <dialog id="session-delete-dialog"><h2>Move session to trash?</h2><p id="session-delete-name"></p><p>Captured data and reports stay together. Restore the session from Trash.</p><div class="dialog-actions"><button id="session-delete-cancel">Cancel</button><button id="session-delete-confirm">Move to trash</button></div></dialog>
+    <dialog id="session-purge-dialog"><h2>Delete this scan permanently?</h2><p id="session-purge-name"></p><p>Its captured data and reports will be deleted from the disk. This cannot be undone.</p><div class="dialog-actions"><button id="session-purge-cancel">Cancel</button><button id="session-purge-confirm" class="danger">Delete permanently</button></div></dialog>
     <dialog id="session-empty-trash-dialog"><h2>Empty trash permanently?</h2><p id="session-empty-trash-count"></p><p>All trashed sessions, captured data and reports will be deleted permanently. This cannot be undone.</p><div class="dialog-actions"><button id="session-empty-trash-cancel">Cancel</button><button id="session-empty-trash-confirm" class="danger">Empty trash</button></div></dialog>
   </body>
 </html>

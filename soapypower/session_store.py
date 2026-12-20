@@ -58,6 +58,9 @@ class Cancelled(Exception):
     pass
 
 
+AUDITED = ('delete', 'restore', 'purge', 'empty-trash', 'delete-package')
+
+
 class Store:
     def __init__(self, control):
         self.control = control
@@ -79,6 +82,8 @@ class Store:
                     # A persisted running job without this process's worker cannot resume by itself.
                     if data.get('state') in ('running', 'queued') and data.get('id') != self.current:
                         data = dict(data, state='interrupted', error='Service restarted; retry the operation')
+                    if data.get('action') == 'pack' and data.get('state') == 'completed' and IDENT.fullmatch(str(data.get('id'))):
+                        data['package_available'] = (self.packages / (data['id'] + '.zip')).is_file()
                     out.append(data)
             trash = []
             for path in sorted(self.trash.glob('*/entry.json')):
@@ -148,11 +153,14 @@ class Store:
             return self.start(
                 action, 'trash', lambda dest, update: self.execute(action, None, 'trash', dest, update)
             )
-        if action not in ('archive', 'unarchive', 'delete', 'restore', 'pack') or set(data) != {'action', 'session'}:
-            raise ValueError('Expected session and archive/unarchive/delete/restore/pack action, or empty-trash')
-        if action == 'restore':
+        if action not in ('archive', 'unarchive', 'delete', 'restore', 'purge', 'delete-package', 'pack') or set(data) != {
+            'action',
+            'session',
+        }:
+            raise ValueError('Expected session and archive/unarchive/delete/restore/purge/delete-package/pack action, or empty-trash')
+        if action in ('restore', 'purge', 'delete-package'):
             if not isinstance(data['session'], str) or not IDENT.fullmatch(data['session']):
-                raise ValueError('Invalid trash entry')
+                raise ValueError('Invalid trash entry' if action != 'delete-package' else 'Invalid package id')
             folder = None
         else:
             folder = self.control.session(safe_name(data['session']))
@@ -202,6 +210,7 @@ class Store:
                         # Publish the terminal state and release ownership as one
                         # transition. Snapshot readers and the next admission must
                         # not observe one without the other.
+                        self.audit(action, name, terminal)
                         with self.lock:
                             try:
                                 update(finished_unix=time.time(), **terminal)
@@ -212,6 +221,27 @@ class Store:
 
             threading.Thread(target=run, name='session-' + ident, daemon=True).start()
             return dict(state='queued', maintenance_id=ident)
+
+    def audit(self, action, name, outcome):
+        """Append one JSON line per destructive maintenance operation (ids and counts only, never paths)."""
+        if action not in AUDITED:
+            return
+        entry = dict(
+            utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+            action=action,
+            target=name,
+            state=outcome.get('state'),
+            error=outcome.get('error'),
+        )
+        for key in ('removed_trash_entries', 'removed_sessions', 'removed_package', 'freed_bytes', 'restored_session'):
+            if key in outcome:
+                entry[key] = outcome[key]
+        try:
+            fd = os.open(self.root / '.session-audit.jsonl', os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, 'a', encoding='utf-8') as handle:
+                handle.write(json.dumps({k: v for k, v in entry.items() if v is not None}, ensure_ascii=False) + '\n')
+        except OSError:
+            pass  # the audit trail must never turn a finished operation into a failure
 
     def check_cancel(self):
         if self.cancel_event.is_set():
@@ -276,18 +306,31 @@ class Store:
             return self.pack(folder, dest, update)
         elif action == 'empty-trash':
             return self.empty_trash(update)
+        elif action == 'purge':
+            return self.empty_trash(update, name)
+        elif action == 'delete-package':
+            path = self.package(name)
+            size = path.stat().st_size
+            path.unlink()
+            return dict(removed_package=name, freed_bytes=size)
         return dict(session=name)
 
-    def empty_trash(self, update):
-        """Permanently remove validated trash entries after the caller holds maintenance leases."""
+    def empty_trash(self, update, only=None):
+        """Permanently remove validated trash entries (one entry id, or all) once the caller holds maintenance leases."""
         if self.trash.is_symlink():
             raise ValueError('Trash directory cannot be a link')
         if not self.trash.exists():
+            if only is not None:
+                raise ValueError('Trash entry not found')
             return dict(removed_trash_entries=0, removed_sessions=0)
         if not self.trash.is_dir():
             raise ValueError('Trash path is not a directory')
         base = self.trash.resolve()
         entries = sorted(self.trash.iterdir())
+        if only is not None:
+            entries = [entry for entry in entries if entry.name == only]
+            if not entries:
+                raise ValueError('Trash entry not found')
         for entry in entries:
             if entry.is_symlink():
                 raise ValueError('Trash entries cannot be links')

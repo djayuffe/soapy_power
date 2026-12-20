@@ -237,6 +237,52 @@ def test_empty_trash_requires_action_only_and_removes_all_entries(workspace):
     assert again['removed_trash_entries'] == 0 and again['removed_sessions'] == 0
 
 
+def test_purge_removes_only_the_chosen_trash_entry(workspace):
+    c, folder = workspace
+    second = folder.with_name('fullrange-20261202-120001')
+    second.mkdir()
+    atomic_json(second / 'captures.json', dict(status='completed', captures=[]))
+    operation(c, 'delete')
+    operation(c, 'delete', second.name)
+    first, other = sorted(c.store.snapshot()['trash'], key=lambda e: e['session'] != NAME)
+    with pytest.raises(ValueError, match='Invalid trash entry'):
+        c.store.action(dict(action='purge', session='../' + first['id']))
+    assert operation(c, 'purge', 'f' * 32)['state'] == 'failed'
+    result = operation(c, 'purge', first['id'])
+    assert result['state'] == 'completed' and result['removed_trash_entries'] == 1 and result['removed_sessions'] == 1
+    assert [e['id'] for e in c.store.snapshot()['trash']] == [other['id']]
+    assert (c.store.trash / other['id'] / 'session').is_dir() and not (c.store.trash / first['id']).exists()
+
+
+def test_delete_package_removes_only_the_zip(workspace):
+    c, folder = workspace
+    done = operation(c, 'pack')
+    assert done['state'] == 'completed'
+    zipped = c.store.packages / (done['id'] + '.zip')
+    assert zipped.is_file()
+    assert next(j for j in c.store.snapshot()['jobs'] if j['id'] == done['id'])['package_available'] is True
+    with pytest.raises(ValueError, match='Invalid package id'):
+        c.store.action(dict(action='delete-package', session='../x'))
+    result = operation(c, 'delete-package', done['id'])
+    assert result['state'] == 'completed' and result['freed_bytes'] > 0
+    assert not zipped.exists() and folder.is_dir()
+    assert next(j for j in c.store.snapshot()['jobs'] if j['id'] == done['id'])['package_available'] is False
+    assert operation(c, 'delete-package', done['id'])['state'] == 'failed'
+
+
+def test_destructive_operations_are_audited(workspace):
+    c, folder = workspace
+    operation(c, 'archive')
+    operation(c, 'delete')
+    entry = c.store.snapshot()['trash'][0]
+    operation(c, 'purge', entry['id'])
+    empty_trash(c)
+    lines = [json.loads(x) for x in (c.store.root / '.session-audit.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert [x['action'] for x in lines] == ['delete', 'purge', 'empty-trash']
+    assert all(x['state'] == 'completed' and x['utc'].endswith('Z') for x in lines)
+    assert lines[1]['removed_sessions'] == 1 and str(folder) not in json.dumps(lines)
+
+
 def test_empty_trash_rejects_links_without_deleting_entries(workspace, tmp_path):
     c, folder = workspace
     operation(c, 'delete')
