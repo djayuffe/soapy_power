@@ -14,10 +14,12 @@ const HUB = [
     ['Satellite operations', 'SatNOGS passes, transmitters and predictions', {view: 'satellites'}],
     ['Satellite radio', 'Measured Doppler and packet decoding', {view: 'satellites', anchor: 'satellite-radio-panel'}],
     ['Sky and world tracking', 'Sky dome, ground tracks and the spacecraft model', {view: 'satellites', anchor: 'sky-title'}],
+    ['Doppler studio', 'Doppler curve, rate and tuning plan for a pass, with measured overlay', {geoqfh: 'doppler'}],
     ['Traceback dossier', 'Match an observed trace to candidate orbits', {view: 'satellites', anchor: 'traceback-title'}]
   ]],
   ['Analyse', [
     ['Evidence observatory', 'Seven recorded-radio 3D views', {view: 'observatory'}],
+    ['Doppler evidence', 'Recorded carrier tracks against saved orbit geometry', {view: 'observatory'}],
     ['Session atlas', 'Frequency, time and sky position on one clock', {view: 'atlas'}],
     ['Visualizations', 'Figures, interactive reports and exports', {view: 'visuals'}]
   ]],
@@ -32,6 +34,7 @@ const HUB = [
     ['Sky POV', 'View from the antenna', {geoqfh: 'pov'}],
     ['Local 3D', 'Passes in local ENU space', {geoqfh: 'orbit'}],
     ['Globe and map', 'Ground tracks on a globe', {geoqfh: 'globe'}],
+    ['Doppler studio', 'Predicted Doppler, rate and tuning plan', {geoqfh: 'doppler'}],
     ['Antenna', 'QFH pattern and gain', {geoqfh: 'antenna'}],
     ['Link and noise', 'Link budget and system noise', {geoqfh: 'link'}],
     ['Terrain', 'Horizon and terrain mask', {geoqfh: 'terrain'}],

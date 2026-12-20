@@ -8,6 +8,7 @@
 
 ### Added
 
+- Doppler studio: a main-menu button that opens a GeoQFH page with the predicted Doppler curve, Doppler rate, Doppler against elevation and a tuning plan for the selected pass, with CSV export of both and an optional measured-carrier overlay showing the residual and its RMS. The carrier, receiver bandwidth, allowed tuning error and plan step are adjustable.
 - `soapy_power_iq` console script for the raw IQ recorder, and `docs/TOOLS.md` listing every script in `tools/` by role, with a test that fails when a script is added without an entry.
 - "All features" hub on the overview. It groups every console view, the scan, probe, workbench and diagnostics dialogs, the IQ, radio and traceback panels, and all 13 GeoQFH pages, with live queue, session and command counts. A test fails if a view or GeoQFH page has no entry.
 - Receive-only raw IQ recording (`iq` command, hardware queue only) with a manifest and SHA-256, plus decoding of a recording to frames and an HTML report. Available from the satellite panel and as "Record IQ…" beside the scan buttons in GeoQFH.

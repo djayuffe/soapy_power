@@ -1442,6 +1442,98 @@ function mergedMesh(range, quality, layer) {
   return meshCache = { key, rasters: T.rasters, tiles, used, low: fin(low) ? low : 0, high: fin(high) ? high : 1 };
 }
 function rayPoints(az, el, range, z0) { const out = [], k = Math.max(1, S.mask.refraction); for (let i = 0; i <= 40; i++) { const d = range * i / 40 * 1.4, [X, Y] = siteXY(az, d), x = X - App.terrain.site.x, y = Y - App.terrain.site.y; if (Math.abs(x) > range || Math.abs(y) > range) break; out.push([x, y, z0 + d * Math.tan(el) + d * d / (2 * R_E * k)]); } return out; }
+/* ---- Doppler studio: predicted Doppler, rate and tuning plan for the selected pass; optional measured overlay ---- */
+const Dop = {
+  measured: [],
+  carrier(p) { const v = parseFloat($('dpFc').value); return fin(v) && v > 0 ? v : satFreq(p.id); },
+  series(p, fMHz) {
+    const rows = p.samples.filter(s => fin(s.rate)).map(s => ({ t: s.t, el: s.el / D, hz: -fMHz * 1e6 * s.rate / 299792.458 }));
+    rows.forEach((r, i) => {
+      const a = rows[Math.max(0, i - 1)], b = rows[Math.min(rows.length - 1, i + 1)], dt = (b.t - a.t) / 1000;
+      r.rate = dt > 0 ? (b.hz - a.hz) / dt : NaN;
+    });
+    return rows;
+  },
+  at(rows, ms) {
+    if (!rows.length || ms < rows[0].t || ms > rows.at(-1).t) return NaN;
+    let i = 0; while (i + 1 < rows.length - 1 && rows[i + 1].t < ms) i++;
+    const f = (ms - rows[i].t) / (rows[i + 1].t - rows[i].t || 1);
+    return rows[i].hz + f * (rows[i + 1].hz - rows[i].hz);
+  },
+  plan(rows, step, tol) {
+    // retune only when the held frequency has drifted by more than `tol` Hz from the prediction
+    const out = []; let held = null;
+    for (let t = rows[0].t; t <= rows.at(-1).t; t += step * 1000) {
+      const hz = this.at(rows, t);
+      if (held === null || Math.abs(hz - held) > tol) { held = hz; out.push({ t, hz }); }
+    }
+    return out;
+  },
+  parse(text) {
+    const out = [];
+    for (const line of text.split(/\r?\n/)) {
+      const [a, b] = line.split(/[,;\t ]+/); let t = Number(a); const hz = Number(b);
+      if (!fin(t) || !fin(hz)) continue; if (t < 1e11) t *= 1000; out.push({ t, hz });
+    }
+    return out;
+  }
+};
+view({ id: 'doppler', name: 'Doppler studio', icon: '∿',
+  html: () => card('Doppler inputs', `<div class="fields">
+    <label class="field"><span>Carrier MHz (blank = the pass downlink)</span><input id="dpFc" type="number" step="any" min="1"></label>
+    <label class="field"><span>Receiver bandwidth kHz</span><input id="dpBw" type="number" step="any" min="0.1" value="12.5"></label>
+    <label class="field"><span>Allowed tuning error Hz</span><input id="dpTol" type="number" step="any" min="1" value="500"></label>
+    <label class="field"><span>Plan step s</span><input id="dpStep" type="number" step="1" min="1" max="120" value="5"></label></div>
+    <div class="toolbar"><button id="dpPlanCsv">Export tuning plan CSV</button><button id="dpSeriesCsv">Export Doppler series CSV</button>
+    <label class="field"><span>Measured carrier CSV (unix seconds, Hz offset)</span><input id="dpMeasured" type="file" accept=".csv,.txt"></label><button id="dpClear">Clear measured</button></div>
+    <p class="note" id="dpNote"></p>`)
+  + `<div class="kpis" id="dpKpi"></div>
+  <div class="grid two">${card('Predicted Doppler shift', plotDiv('dpCurve', 420))}${card('Doppler rate', plotDiv('dpRate', 420))}</div>
+  <div class="grid two">${card('Doppler against elevation', plotDiv('dpEl', 380))}${card('Measured minus predicted', plotDiv('dpResid', 380))}</div>
+  ${card('Tuning plan (retune when the held frequency is off by more than the allowed error)', '<div class="scroll" id="dpPlan" style="max-height:320px"></div>')}
+  <p class="note">Predictions come from SGP4 and the observer position. A measured trace comes from your own recording; this view does not decide identity or reception. See the Evidence observatory Doppler view and the Traceback dossier for recorded-data matching.</p>`,
+  init() {
+    for (const id of ['dpFc', 'dpBw', 'dpTol', 'dpStep']) $(id).oninput = () => this.render();
+    $('dpMeasured').onchange = guard(async () => { const f = $('dpMeasured').files[0]; if (!f) return; Dop.measured = Dop.parse(await f.text()); if (!Dop.measured.length) throw Error('No "unix_seconds, offset_hz" rows found'); toast(Dop.measured.length + ' measured points loaded', 'good'); this.render(); });
+    $('dpClear').onclick = () => { Dop.measured = []; $('dpMeasured').value = ''; this.render(); };
+    $('dpSeriesCsv').onclick = guard(() => { const c = this.cur(); if (!c) throw Error('Select a pass first'); download('doppler-series.csv', toCSV([['utc', 'elevation_deg', 'doppler_hz', 'rate_hz_per_s'], ...c.rows.map(r => [new Date(r.t).toISOString(), +r.el.toFixed(2), +r.hz.toFixed(1), +r.rate.toFixed(3)])])); });
+    $('dpPlanCsv').onclick = guard(() => { const c = this.cur(); if (!c) throw Error('Select a pass first'); download('tuning-plan.csv', toCSV([['utc', 'tune_offset_hz', 'tune_hz'], ...c.plan.map(r => [new Date(r.t).toISOString(), +r.hz.toFixed(1), Math.round(c.f * 1e6 + r.hz)])])); });
+  },
+  cur() {
+    const p = selectedPass(); if (!p) return null;
+    const rows = Dop.series(p, Dop.carrier(p)); if (rows.length < 3) return null;
+    const f = Dop.carrier(p), plan = Dop.plan(rows, Math.max(1, +$('dpStep').value || 5), Math.max(1, +$('dpTol').value || 500));
+    return { p, f, rows, plan };
+  },
+  render() {
+    const c = this.cur();
+    if (!c) { for (const id of ['dpCurve', 'dpRate', 'dpEl', 'dpResid']) emptyPlot(id, 'Select a pass with a known downlink'); kpis('dpKpi', []); $('dpPlan').textContent = ''; $('dpNote').textContent = ''; return; }
+    const { p, f, rows, plan } = c, bw = Math.max(.1, +$('dpBw').value || 12.5) * 1000, x = rows.map(r => new Date(r.t).toISOString());
+    const peak = rows.reduce((a, b) => Math.abs(b.hz) > Math.abs(a.hz) ? b : a), maxRate = rows.reduce((a, b) => Math.abs(b.rate) > Math.abs(a.rate) ? b : a);
+    let tca = null; for (let i = 1; i < rows.length; i++) if (rows[i - 1].hz > 0 && rows[i].hz <= 0) { const k = rows[i - 1].hz / (rows[i - 1].hz - rows[i].hz); tca = rows[i - 1].t + k * (rows[i].t - rows[i - 1].t); }
+    const span = rows.at(-1).t - rows[0].t, fixedSpan = (() => { const mid = tca ?? (rows[0].t + span / 2); let lo = mid, hi = mid; for (const r of rows) if (Math.abs(r.hz) <= bw / 2) { lo = Math.min(lo, r.t); hi = Math.max(hi, r.t); } return hi - lo; })();
+    kpis('dpKpi', [['Carrier', fx(f, 4) + ' MHz', cleanName(p.name)], ['Doppler span', fx(rows[0].hz / 1000, 2) + ' → ' + fx(rows.at(-1).hz / 1000, 2) + ' kHz', 'peak ' + fx(Math.abs(peak.hz) / 1000, 2) + ' kHz'],
+      ['Steepest rate', fx(Math.abs(maxRate.rate), 1) + ' Hz/s', 'at ' + hms(maxRate.t) + ' UTC'], ['Zero crossing', tca ? hms(tca) + ' UTC' : 'none in pass', 'closest approach'],
+      ['Fixed tune inside ±' + fx(bw / 2000, 2) + ' kHz', fx(fixedSpan / 1000, 0) + ' s', 'of ' + fx(span / 1000, 0) + ' s'], ['Retunes needed', String(plan.length), 'every ≥ ' + fx(+$('dpStep').value || 5, 0) + ' s, tol ' + fx(+$('dpTol').value || 500, 0) + ' Hz']]);
+    $('dpNote').textContent = `${cleanName(p.name)} · ${isoS(p.aos)} → ${hms(p.los)} UTC · max ${fx(p.maxEl, 0)}°`;
+    const shade = [{ type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: -bw / 2, y1: bw / 2, fillcolor: THEME.accent, opacity: .12, line: { width: 0 } }];
+    const meas = Dop.measured.filter(m => m.t >= rows[0].t && m.t <= rows.at(-1).t);
+    plot('dpCurve', [{ type: 'scatter', mode: 'lines', name: 'Predicted', x, y: rows.map(r => r.hz), line: { color: THEME.accent, width: 2 } },
+      { type: 'scatter', mode: 'markers', name: 'Tuning plan', x: plan.map(r => new Date(r.t).toISOString()), y: plan.map(r => r.hz), marker: { color: THEME.text, size: 5 } },
+      ...(meas.length ? [{ type: 'scatter', mode: 'markers', name: 'Measured', x: meas.map(m => new Date(m.t).toISOString()), y: meas.map(m => m.hz), marker: { color: '#ff7a59', size: 5 } }] : [])],
+      { margin: { l: 62, r: 12, t: 10, b: 36 }, xaxis: axis('UTC', { type: 'date', tickformat: '%H:%M:%S' }), yaxis: axis('Hz'), shapes: shade, showlegend: true, legend: { orientation: 'h', y: 1.12, font: { color: THEME.text } } });
+    plot('dpRate', [{ type: 'scatter', mode: 'lines', x, y: rows.map(r => r.rate), line: { color: THEME.accent, width: 2 } }], { margin: { l: 62, r: 12, t: 10, b: 36 }, xaxis: axis('UTC', { type: 'date', tickformat: '%H:%M:%S' }), yaxis: axis('Hz/s') });
+    plot('dpEl', [{ type: 'scatter', mode: 'lines', x: rows.map(r => r.el), y: rows.map(r => r.hz), line: { color: THEME.accent, width: 2 } }], { margin: { l: 62, r: 12, t: 10, b: 36 }, xaxis: axis('Elevation °'), yaxis: axis('Hz') });
+    if (meas.length) {
+      const res = meas.map(m => ({ t: m.t, d: m.hz - Dop.at(rows, m.t) })).filter(r => fin(r.d)), rms = Math.sqrt(res.reduce((a, r) => a + r.d * r.d, 0) / (res.length || 1));
+      plot('dpResid', [{ type: 'scatter', mode: 'markers', x: res.map(r => new Date(r.t).toISOString()), y: res.map(r => r.d), marker: { color: '#ff7a59', size: 5 } }], { margin: { l: 62, r: 12, t: 26, b: 36 }, xaxis: axis('UTC', { type: 'date', tickformat: '%H:%M:%S' }), yaxis: axis('Hz'), title: { text: `${res.length} points · RMS ${fx(rms, 1)} Hz`, font: { size: 12, color: THEME.sub } } });
+    } else emptyPlot('dpResid', 'Load a measured carrier CSV to compare');
+    const tbl = document.createElement('table'), head = tbl.createTHead().insertRow();
+    for (const h of ['UTC', 'Offset Hz', 'Tune MHz']) head.insertCell().textContent = h;
+    const body = tbl.createTBody(); for (const r of plan.slice(0, 400)) { const row = body.insertRow(); row.insertCell().textContent = hms(r.t); row.insertCell().textContent = fx(r.hz, 0); row.insertCell().textContent = fx(f + r.hz / 1e6, 6); }
+    $('dpPlan').replaceChildren(tbl);
+  }
+});
 view({ id: 'terrain', name: 'Terrain', icon: '▲',
   html: () => card('Kartverket terrain (DTM) and surface (DOM)', `<div class="toolbar"><button id="tLoad" class="primary" title="Cached rasters from the receiver host; downloaded there when missing">Load real terrain</button><button id="tFetch" title="The receiver host downloads fresh Kartverket rasters (≈15 MB)">Download again</button><button id="tPublish" title="soapy_power recomputes this horizon from the same rasters and uses it for predictions and reports">Publish terrain mask</button>${fields('obs.agl', 'obs.datum', 'mask.domExclude', 'mask.refraction', 'mask.source')}</div><p class="status" id="tStatus" role="status"></p>`, { full: false }) +
     card('3D scene', `<div class="toolbar">${sel('tRadius', 'Radius', [['250', '250 m'], ['1000', '1 km'], ['5000', '5 km'], ['20000', '20 km'], ['50000', '50 km']], '5000')}${sel('tQuality', 'Mesh per axis', [['160', '160'], ['256', '256'], ['384', '384'], ['512', '512'], ['768', '768'], ['1024', '1024 (heavy)']], '256')}${sel('tEx', 'Vertical ×', [['1', '1'], ['2', '2'], ['5', '5'], ['10', '10']], '2')}${sel('tLayer', 'Surface', [['both', 'DTM + DOM'], ['dtm', 'DTM only']], 'both')}${sel('tHeight', 'Height', [['620', 'Normal'], ['900', 'Tall'], ['1200', 'Extra tall']], '620')}<label class="f inline chk"><input id="tRays" type="checkbox" checked><span>Satellite rays</span></label><label class="f inline chk"><input id="tHor" type="checkbox" checked><span>Horizon obstacles</span></label></div>${plotDiv('tScene', 620)}<p class="note" id="tNote"></p>`) +

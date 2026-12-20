@@ -79,3 +79,4 @@ for (const button of document.querySelectorAll('[data-open-view]')) {
 window.addEventListener('popstate', () => setConsoleView(new URL(location.href).searchParams.get('view'), false));
 setConsoleView(new URL(location.href).searchParams.get('view'), false);
 consoleContext();
+document.getElementById('doppler-nav')?.addEventListener?.('click', () => { setConsoleView('geoqfh'); geoqfhLoad('doppler'); });
