@@ -2577,8 +2577,10 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     raw, kind = photo(control.sessions, parse_qs(url.query).get('norad', [''])[0])
                     self.send(200, raw, kind)
-                except (ValueError, OSError):
-                    self.send(502, {'error': 'Catalog photo unavailable; illustrative icon retained'})
+                except ValueError:
+                    self.send(404, {'error': 'No catalog photo for this satellite; the generic model is shown instead'})
+                except OSError:
+                    self.send(502, {'error': 'Catalog photo unavailable; the generic model is shown instead'})
             elif url.path == '/api/satellites/traceback-job':
                 from soapypower.traceback_jobs import status
 

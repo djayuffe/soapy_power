@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- `/api/satellites/photo` answers 404 when a satellite has no catalog photo and 502 only when the upstream fetch fails (it returned 502 for both). The satellite radio panel text now says "generic spacecraft model" instead of "illustrative icon".
+
 ### Added
 
 - "All features" hub on the overview. It groups every console view, the scan, probe, workbench and diagnostics dialogs, the IQ, radio and traceback panels, and all 13 GeoQFH pages, with live queue, session and command counts. A test fails if a view or GeoQFH page has no entry.
