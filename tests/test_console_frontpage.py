@@ -211,3 +211,46 @@ vm.runInContext('observatorySuspend()',context);assert.equal(stage.children.leng
 ''',
         'observatory.js',
     )
+
+
+def test_geoqfh_is_a_console_view_in_the_same_workspace_as_the_other_menus():
+    html = (ROOT / 'soapypower/web/index.html').read_text(encoding='utf-8')
+    page = Elements()
+    page.feed(html)
+    assert 'geoqfh' in page.views and 'geoqfh-frame' in page.ids
+    # a workspace button like Overview or SatNOGS, not a link that opens a new tab
+    assert 'id="geoqfh-nav" data-open-view="geoqfh"' in html
+    assert '<iframe id="geoqfh-frame"' in html and 'data-src="/geoqfh/"' in html
+    console = (ROOT / 'soapypower/web/console.js').read_text(encoding='utf-8')
+    assert "geoqfh: ['GeoQFH'" in console and "view === 'geoqfh'" in console
+    # the embedded page must leave the frame when it hands a pass to the scan form
+    assert '(window.top || window).location.assign' in (ROOT / 'soapypower/web/geoqfh/app.js').read_text(encoding='utf-8')
+
+
+def test_theme_follows_system_and_remembers_the_choice(tmp_path):
+    run_js(
+        tmp_path,
+        r'''
+const vm=require('vm'),fs=require('fs'),assert=require('assert');
+function makeContext(stored,dark){
+  const store=new Map(stored?[['soapy-theme',stored]]:[]);const handlers={};const events=[];
+  const root={dataset:{}};const doc={documentElement:root,getElementById:()=>null,addEventListener(n,f){handlers[n]=f;}};
+  const query={matches:dark,addEventListener(n,f){handlers.media=f;}};
+  const win={dispatchEvent(e){events.push(e.detail);},matchMedia:()=>query};
+  const ctx={window:win,document:doc,localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v)},matchMedia:()=>query,CustomEvent:function(n,o){this.detail=o.detail;}};
+  win.window=win;vm.createContext(ctx);vm.runInContext(fs.readFileSync('soapypower/web/theme.js','utf8'),ctx);
+  return {ctx,root,store,events,handlers,query};
+}
+let t=makeContext(null,true);
+assert.equal(t.root.dataset.theme,'dark');assert.equal(t.root.dataset.themeMode,'auto');
+t.query.matches=false;t.handlers.media();t.handlers.DOMContentLoaded&&0;
+let a=makeContext(null,false);assert.equal(a.root.dataset.theme,'light');
+a.ctx.window.soapyTheme.set('dark');assert.equal(a.root.dataset.theme,'dark');assert.equal(a.store.get('soapy-theme'),'dark');
+a.ctx.window.soapyTheme.set('bogus');assert.equal(a.root.dataset.theme,'dark');
+assert.equal(makeContext('light',true).root.dataset.theme,'light');
+assert.equal(makeContext('nonsense',true).root.dataset.theme,'dark');
+const c=makeContext(null,false);c.ctx.window.soapyTheme.cycle();assert.equal(c.ctx.window.soapyTheme.mode,'light');
+c.ctx.window.soapyTheme.cycle();assert.equal(c.ctx.window.soapyTheme.mode,'dark');c.ctx.window.soapyTheme.cycle();assert.equal(c.ctx.window.soapyTheme.mode,'auto');
+''',
+        'theme.js',
+    )

@@ -4,6 +4,8 @@
 
 ### Added
 
+- GeoQFH opens inside the console workspace, next to Overview, SatNOGS and the other views (`?view=geoqfh`), instead of a separate tab. It loads on first use; "Open in new tab" remains. Picking a pass there still hands it to the scan form.
+- Light, dark and automatic (follows the system) console themes, chosen with the header toggle and remembered per browser. GeoQFH keeps its dark scheme.
 - Permanently delete a single trashed scan, delete one or all packed ZIPs, and empty the trash from the Sessions tab, each behind a confirmation. Trash entries show their size.
 - Append-only audit trail (`sessions/.session-audit.jsonl`, mode 0600) for delete, restore, purge, empty-trash, ZIP deletion and sweeps. It records ids and counts only, never paths.
 - Startup sweep that removes leftovers of interrupted maintenance operations (staging copies, partial ZIPs, session-less trash entries) without touching live work.

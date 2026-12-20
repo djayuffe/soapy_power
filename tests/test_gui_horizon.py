@@ -55,7 +55,11 @@ def test_page_has_its_own_policy_token_and_only_listed_assets(server):
     policy = page.headers['Content-Security-Policy']
     assert control.token in body and '__TOKEN__' not in body
     assert "'unsafe-eval'" in policy and "connect-src 'self'" in policy and "frame-ancestors 'self'" in policy
-    assert "'unsafe-eval'" not in get(url + '/').headers['Content-Security-Policy']
+    console_policy = get(url + '/').headers['Content-Security-Policy']
+    assert "'unsafe-eval'" not in console_policy
+    # the console may frame only this host's own GeoQFH page, and nothing may frame the console
+    assert "frame-src 'self'" in console_policy and "frame-ancestors 'none'" in console_policy
+    assert get(url + '/theme.js').status == 200
     for src in re.findall(r'(?:src|href)="/geoqfh/([^"]+)"', body):
         response = get(url + '/geoqfh/' + src)
         assert response.status == 200 and response.headers['X-Content-Type-Options'] == 'nosniff'
