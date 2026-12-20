@@ -19,6 +19,8 @@ function sessionsSync() {
     button.disabled = unavailable || !row || (action !== 'edit' && (active(row) || row.status === 'reporting' || model.state?.busy));
   }
   $('overview-delete').disabled = $('session-delete').disabled;
+  const zips = storage.jobs.filter(job => job.action === 'pack' && job.package_available).length;
+  $('session-packages-clear').disabled = unavailable || !!model.state?.busy || zips === 0;
   $('session-import').disabled = unavailable || !!model.state?.busy;
   $('session-archive').textContent = row?.archived ? 'Unarchive' : 'Archive';
   put('session-count', `${model.state?.sessions?.filter(sessionVisible).length || 0} shown · ${model.state?.sessions?.length || 0} indexed (latest 1,000)`);
@@ -52,7 +54,8 @@ function sessionsSync() {
   const trash = $('session-trash'), entries = document.createDocumentFragment();
   for (const entry of storage.trash) {
     const row = document.createElement('div'); row.className = 'session-operation';
-    const label = document.createElement('span'); label.textContent = entry.label || entry.session;
+    const label = document.createElement('span');
+    label.textContent = (entry.label || entry.session) + (Number.isFinite(entry.bytes) ? ` · ${(entry.bytes / 1048576).toFixed(entry.bytes < 1e8 ? 1 : 0)} MB` : '');
     const restore = document.createElement('button'); restore.textContent = 'Restore'; restore.disabled = unavailable || !!model.state?.busy;
     restore.onclick = () => sessionOperation('restore', entry.id);
     const purge = document.createElement('button'); purge.textContent = 'Delete permanently'; purge.className = 'danger small'; purge.disabled = restore.disabled;
@@ -69,7 +72,7 @@ function sessionsSync() {
 }
 async function sessionOperation(action, session = model.selected) {
   if (sessionBrowser.saving) return;
-  const payload = action === 'empty-trash' ? {action} : session ? {action, session} : null;
+  const payload = action === 'empty-trash' || action === 'delete-packages' ? {action} : session ? {action, session} : null;
   if (!payload) return;
   sessionBrowser.saving = true;
   try {
@@ -157,6 +160,9 @@ $('session-purge-cancel').onclick = () => $('session-purge-dialog').close();
 $('session-purge-confirm').onclick = () => {
   const id = $('session-purge-dialog').dataset.entry;
   $('session-purge-dialog').close(); if (id) sessionOperation('purge', id);
+};
+$('session-packages-clear').onclick = () => {
+  if (confirm('Delete every packed ZIP permanently? The scans themselves are not affected; pack them again to recreate a ZIP.')) sessionOperation('delete-packages');
 };
 $('overview-delete').onclick = () => $('session-delete').click();
 $('session-delete').onclick = () => {

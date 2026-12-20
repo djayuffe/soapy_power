@@ -58,7 +58,20 @@ class Cancelled(Exception):
     pass
 
 
-AUDITED = ('delete', 'restore', 'purge', 'empty-trash', 'delete-package')
+def tree_bytes(path):
+    """Sum of regular file sizes below path, links not followed (best effort, for display only)."""
+    total = 0
+    for root, _, files in os.walk(path, followlinks=False):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+AUDITED = ('delete', 'restore', 'purge', 'empty-trash', 'delete-package', 'delete-packages', 'sweep')
+STALE_STAGING_SECONDS = 24 * 3600
 
 
 class Store:
@@ -82,7 +95,11 @@ class Store:
                     # A persisted running job without this process's worker cannot resume by itself.
                     if data.get('state') in ('running', 'queued') and data.get('id') != self.current:
                         data = dict(data, state='interrupted', error='Service restarted; retry the operation')
-                    if data.get('action') == 'pack' and data.get('state') == 'completed' and IDENT.fullmatch(str(data.get('id'))):
+                    if (
+                        data.get('action') == 'pack'
+                        and data.get('state') == 'completed'
+                        and IDENT.fullmatch(str(data.get('id')))
+                    ):
                         data['package_available'] = (self.packages / (data['id'] + '.zip')).is_file()
                     out.append(data)
             trash = []
@@ -147,17 +164,18 @@ class Store:
 
     def action(self, data):
         action = data.get('action')
-        if action == 'empty-trash':
+        if action in ('empty-trash', 'delete-packages'):
             if set(data) != {'action'}:
-                raise ValueError('Expected empty-trash action only')
+                raise ValueError('Expected {} action only'.format(action))
+            target = 'trash' if action == 'empty-trash' else 'packages'
             return self.start(
-                action, 'trash', lambda dest, update: self.execute(action, None, 'trash', dest, update)
+                action, target, lambda dest, update: self.execute(action, None, target, dest, update)
             )
         if action not in ('archive', 'unarchive', 'delete', 'restore', 'purge', 'delete-package', 'pack') or set(data) != {
             'action',
             'session',
         }:
-            raise ValueError('Expected session and archive/unarchive/delete/restore/purge/delete-package/pack action, or empty-trash')
+            raise ValueError('Expected session and archive/unarchive/delete/restore/purge/delete-package/pack action, or empty-trash/delete-packages')
         if action in ('restore', 'purge', 'delete-package'):
             if not isinstance(data['session'], str) or not IDENT.fullmatch(data['session']):
                 raise ValueError('Invalid trash entry' if action != 'delete-package' else 'Invalid package id')
@@ -173,6 +191,7 @@ class Store:
             if self.closed or self.current:
                 raise RuntimeError('Session maintenance is already running')
             self.guards()
+            self.sweep()
             ident = uuid.uuid4().hex
             dest = self.jobs / ident
             dest.mkdir(parents=True, mode=0o700)
@@ -233,7 +252,14 @@ class Store:
             state=outcome.get('state'),
             error=outcome.get('error'),
         )
-        for key in ('removed_trash_entries', 'removed_sessions', 'removed_package', 'freed_bytes', 'restored_session'):
+        for key in (
+            'removed_trash_entries',
+            'removed_sessions',
+            'removed_package',
+            'removed_packages',
+            'freed_bytes',
+            'restored_session',
+        ):
             if key in outcome:
                 entry[key] = outcome[key]
         try:
@@ -242,6 +268,60 @@ class Store:
                 handle.write(json.dumps({k: v for k, v in entry.items() if v is not None}, ensure_ascii=False) + '\n')
         except OSError:
             pass  # the audit trail must never turn a finished operation into a failure
+
+    def sweep(self):
+        """Free the space an interrupted operation left behind (caller holds self.lock; nothing is running).
+
+        An upload/import staging copy can be 16 GiB and a pack leaves a .partial ZIP; after a crash nothing else
+        would ever remove them. Job records stay so the history still shows what happened.
+        """
+        freed = 0
+        try:
+            lease = file_lock(self.root / '.session-store.lock', blocking=False)
+            lease.__enter__()  # another service process may own a live operation: then leave everything alone
+        except (BlockingIOError, OSError):
+            return 0
+        try:
+            for job in self.jobs.iterdir():
+                if job.is_symlink() or not job.is_dir():
+                    continue
+                state = read_state(job / 'job.json').get('state')
+                if state in ('running', 'queued'):
+                    stale = True  # persisted as live, but no worker owns it (start() holds the lock with current unset)
+                elif state is None:
+                    stale = time.time() - job.stat().st_mtime > STALE_STAGING_SECONDS  # upload staging without a record
+                else:
+                    stale = False
+                if not stale:
+                    continue
+                for leftover in ('upload.zip', 'session'):
+                    path = job / leftover
+                    if path.is_symlink():
+                        path.unlink()
+                    elif path.is_dir():
+                        freed += tree_bytes(path)
+                        shutil.rmtree(path, ignore_errors=True)
+                    elif path.is_file():
+                        freed += path.stat().st_size
+                        path.unlink()
+                if state is None:
+                    shutil.rmtree(job, ignore_errors=True)
+            if self.packages.is_dir() and not self.packages.is_symlink():
+                for partial in self.packages.glob('*.partial'):
+                    if not partial.is_symlink() and partial.is_file():
+                        freed += partial.stat().st_size
+                        partial.unlink()
+            if self.trash.is_dir() and not self.trash.is_symlink():
+                for entry in self.trash.iterdir():  # an entry whose move never happened has no session to restore
+                    if entry.is_dir() and not entry.is_symlink() and not (entry / 'session').exists():
+                        shutil.rmtree(entry, ignore_errors=True)
+        except OSError:
+            return 0
+        finally:
+            lease.__exit__(None, None, None)
+        if freed:
+            self.audit('sweep', 'interrupted-operations', dict(state='completed', freed_bytes=freed))
+        return freed
 
     def check_cancel(self):
         if self.cancel_event.is_set():
@@ -282,7 +362,13 @@ class Store:
             entry.mkdir(parents=True)
             atomic_json(
                 entry / 'entry.json',
-                dict(id=dest.name, session=name, deleted_unix=time.time(), label=metadata(folder)['label']),
+                dict(
+                    id=dest.name,
+                    session=name,
+                    deleted_unix=time.time(),
+                    label=metadata(folder)['label'],
+                    bytes=tree_bytes(folder),
+                ),
             )
             try:
                 os.replace(folder, entry / 'session')
@@ -308,12 +394,29 @@ class Store:
             return self.empty_trash(update)
         elif action == 'purge':
             return self.empty_trash(update, name)
+        elif action == 'delete-packages':
+            return self.delete_packages()
         elif action == 'delete-package':
             path = self.package(name)
             size = path.stat().st_size
             path.unlink()
             return dict(removed_package=name, freed_bytes=size)
         return dict(session=name)
+
+    def delete_packages(self):
+        """Remove every packed ZIP (derived data: packing the sessions again recreates them)."""
+        if self.packages.is_symlink():
+            raise ValueError('Package directory cannot be a link')
+        removed = freed = 0
+        if self.packages.is_dir():
+            for path in sorted(self.packages.glob('*.zip')):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                size = path.stat().st_size
+                path.unlink()
+                removed += 1
+                freed += size
+        return dict(removed_packages=removed, freed_bytes=freed)
 
     def empty_trash(self, update, only=None):
         """Permanently remove validated trash entries (one entry id, or all) once the caller holds maintenance leases."""

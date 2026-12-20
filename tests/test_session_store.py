@@ -283,6 +283,73 @@ def test_destructive_operations_are_audited(workspace):
     assert lines[1]['removed_sessions'] == 1 and str(folder) not in json.dumps(lines)
 
 
+def test_delete_packages_removes_every_zip_and_needs_action_only(workspace):
+    c, folder = workspace
+    first, second = operation(c, 'pack'), operation(c, 'pack')
+    stray = c.store.packages / 'notes.txt'
+    stray.write_text('keep', encoding='utf-8')
+    with pytest.raises(ValueError, match='delete-packages'):
+        c.store.action(dict(action='delete-packages', session=NAME))
+    result = wait(c, c.store.action(dict(action='delete-packages')))
+    assert result['state'] == 'completed' and result['removed_packages'] == 2 and result['freed_bytes'] > 0
+    assert not list(c.store.packages.glob('*.zip')) and stray.exists() and folder.is_dir()
+    assert all(j['package_available'] is False for j in c.store.snapshot()['jobs'] if j['id'] in (first['id'], second['id']))
+    assert wait(c, c.store.action(dict(action='delete-packages')))['removed_packages'] == 0
+
+
+def test_trash_entry_records_its_size(workspace):
+    c, folder = workspace
+    expected = sum(p.stat().st_size for p in folder.rglob('*') if p.is_file())
+    operation(c, 'delete')
+    assert c.store.snapshot()['trash'][0]['bytes'] == expected > 0
+
+
+def test_sweep_frees_interrupted_operation_leftovers_but_not_live_staging(workspace):
+    c, folder = workspace
+    store = c.store
+    dead = store.jobs / ('a' * 32)
+    (dead / 'session').mkdir(parents=True)
+    (dead / 'session' / 'big.bin').write_bytes(b'x' * 4096)
+    (dead / 'upload.zip').write_bytes(b'y' * 1024)
+    atomic_json(dead / 'job.json', dict(id='a' * 32, action='import', state='running'))
+    finished = store.jobs / ('b' * 32)
+    finished.mkdir()
+    (finished / 'upload.zip').write_bytes(b'keep')
+    atomic_json(finished / 'job.json', dict(id='b' * 32, action='import', state='completed'))
+    fresh = store.jobs / ('c' * 32)  # upload staging of an import that has not written its record yet
+    fresh.mkdir()
+    (fresh / 'upload.zip').write_bytes(b'live')
+    old = store.jobs / ('d' * 32)
+    old.mkdir()
+    (old / 'upload.zip').write_bytes(b'abandoned')
+    os.utime(old, (1, 1))
+    store.packages.mkdir(exist_ok=True)
+    (store.packages / ('e' * 32 + '.partial')).write_bytes(b'z' * 512)
+    orphan = store.trash / ('f' * 32)
+    orphan.mkdir(parents=True)
+    atomic_json(orphan / 'entry.json', dict(id='f' * 32, session=NAME))
+    assert store.sweep() == 4096 + 1024 + 9 + 512
+    assert not (dead / 'session').exists() and not (dead / 'upload.zip').exists() and (dead / 'job.json').is_file()
+    assert (finished / 'upload.zip').read_bytes() == b'keep' and (fresh / 'upload.zip').read_bytes() == b'live'
+    assert not old.exists() and not list(store.packages.glob('*.partial')) and not orphan.exists()
+    audit = [json.loads(x) for x in (store.root / '.session-audit.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert audit[-1]['action'] == 'sweep' and audit[-1]['freed_bytes'] == 4096 + 1024 + 9 + 512
+    assert store.sweep() == 0
+
+
+def test_sweep_is_skipped_while_another_process_holds_the_store_lease(workspace):
+    from soapypower.gui_service import file_lock
+
+    c, folder = workspace
+    dead = c.store.jobs / ('a' * 32)
+    dead.mkdir(parents=True)
+    (dead / 'upload.zip').write_bytes(b'y')
+    atomic_json(dead / 'job.json', dict(id='a' * 32, action='import', state='running'))
+    with file_lock(c.store.root / '.session-store.lock', blocking=False):
+        assert c.store.sweep() == 0
+    assert (dead / 'upload.zip').exists()
+
+
 def test_empty_trash_rejects_links_without_deleting_entries(workspace, tmp_path):
     c, folder = workspace
     operation(c, 'delete')
