@@ -1,4 +1,4 @@
-import os,json,csv,sys
+import os,json,csv
 from pathlib import Path
 import numpy as np
 import argparse,tempfile

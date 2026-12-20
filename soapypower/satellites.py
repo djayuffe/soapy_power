@@ -771,7 +771,7 @@ class SatelliteService:
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.communicate()
-                    raise ValueError('Satellite prediction exceeded 30 s CPU worker budget')
+                    raise ValueError('Satellite prediction exceeded 30 s CPU worker budget') from None
                 if child.returncode:
                     message = stderr.strip().splitlines()[-1] if stderr.strip() else 'Satellite prediction failed'
                     if 'No module named' in message and 'sgp4' in message:

@@ -22,7 +22,7 @@ def aggregate(path, start_hz, stop_hz, bins=4096, time_bin=1.0, edge_fraction=.1
         raise ValueError('unknown aggregation mode')
     context_signature = None
     cells = {}
-    first = last = previous = None
+    first = last = previous = previous_time = None
     records = sweeps = 0
     step = (stop_hz-start_hz)/bins
     for r in read_records(path):

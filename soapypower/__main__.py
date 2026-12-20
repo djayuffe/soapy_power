@@ -23,7 +23,7 @@ def float_with_multiplier(string):
         try:
             num *= multipliers[multi]
         except KeyError:
-            raise ValueError('Unknown multiplier: {}'.format(multi))
+            raise ValueError('Unknown multiplier: {}'.format(multi)) from None
     if not math.isfinite(num):
         raise ValueError('number must be finite')
     return num

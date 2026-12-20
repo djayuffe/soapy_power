@@ -188,4 +188,4 @@ def request(data):
 
 if __name__=='__main__':
     try:print(json.dumps(request(json.load(sys.stdin)),allow_nan=False))
-    except Exception as e:print(str(e),file=sys.stderr);raise SystemExit(2)
+    except Exception as e:print(str(e),file=sys.stderr);raise SystemExit(2) from e
