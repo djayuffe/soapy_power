@@ -129,7 +129,7 @@ def test_plan_builds_a_queueable_expert_payload_and_rejects_bad_input():
 from test_gui_horizon import get, post, server  # noqa: E402,F401  (HTTP fixture)
 
 
-def test_console_routes_list_plan_and_decode_recordings(server):
+def test_console_routes_list_plan_and_decode_recordings(server):  # noqa: F811
     control, url = server
     assert json.loads(get(url + '/api/iq/recordings').read())['recordings'] == []
     iq, payload = fsk()

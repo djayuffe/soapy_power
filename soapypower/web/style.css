@@ -1108,3 +1108,8 @@ html[data-theme="dark"] .app-header{background:#0d1218;border-bottom:1px solid #
 #theme-toggle{padding:4px 9px;font-size:12px;background:transparent;color:#e4e9ef;border:1px solid #5d7288}
 #theme-toggle:hover{background:#34475b}
 .geoqfh-frame{display:block;width:100%;height:calc(100vh - 210px);min-height:560px;border:1px solid var(--line);border-radius:6px;background:#0a121d}
+
+.satmodel-viewer{display:flex;gap:12px;align-items:center;margin:0 0 12px;padding:8px;border:1px solid var(--t-line,#ffffff2e);border-radius:8px}
+#satmodel-canvas{width:200px;height:150px;flex:none;cursor:grab;touch-action:none;border-radius:6px;background:var(--t-bg-2,#0d1928)}
+#satmodel-canvas:active{cursor:grabbing}
+#satmodel-caption{font-size:12px;opacity:.8}

@@ -351,7 +351,7 @@ def test_frontend_bindings_have_matching_elements():
 def test_expert_http_plan_artifact_and_job_flow(server):
     c, url = server
     options = json.load(get(url + '/api/options'))
-    assert len(options['commands']) == 44
+    assert len(options['commands']) == 45
     data = {'command': 'spurs:plan', 'values': {'count': 3}}
     plan = json.load(post(c, url, '/api/plan', data))
     assert not plan['hardware'] and '--out' in plan['argv']

@@ -548,6 +548,7 @@ function atlasDrawSky() {
       const [x, y] = P(s.az, s.el), mine = p.norad === sat;
       g.strokeStyle = mine ? C.select : p.heard ? C.detection : C.text; g.lineWidth = 1.6;
       g.beginPath(); g.arc(x, y, mine ? 6 : 4.5, 0, Math.PI * 2); g.stroke();
+      if (mine && globalThis.SatModel?.data) SatModel.stamp(g, SatModel.classify(p.norad, p.name), x, y - 15, 11);
       if ((p.heard || mine) && labels++ < 8) { g.fillStyle = C.label; g.textAlign = 'left'; g.font = '10px ui-monospace,monospace'; g.fillText(String(p.name || p.norad).slice(0, 16), x + 8, y - 7); }
     }
     g.fillStyle = C.label; g.textAlign = 'left'; g.font = '11px ui-monospace,monospace'; g.fillText(`${atlasMath.utc(cursor)} UTC`, 8, 12);

@@ -16,7 +16,7 @@ def test_icons_exist_for_unknown_and_known_norad_without_network(server):
     for norad in (1,25544,69101,999999):
         response=get(url+'/api/satellites/icon?norad='+str(norad))
         assert response.headers['Content-Type']=='image/svg+xml'
-        text=response.read().decode();assert 'NORAD '+str(norad) in text and 'illustrative' in text
+        text=response.read().decode();assert 'NORAD '+str(norad) in text and 'not the actual spacecraft' in text
     assert get(url+'/satellite-radio.js').status==200
 
 

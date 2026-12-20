@@ -2489,6 +2489,8 @@ class Handler(BaseHTTPRequestHandler):
                 '/console.js',
                 '/theme.js',
                 '/iq.js',
+                '/satmodel.js',
+                '/satmodel-ui.js',
                 '/overview.js',
                 '/visuals.js',
                 '/observatory.js',
@@ -2557,6 +2559,8 @@ class Handler(BaseHTTPRequestHandler):
                 if result['configured']:
                     result['preview'] = antenna.preview(result['profile'])
                 self.send(200, result)
+            elif url.path == '/satmodel.json':
+                self.send(200, (ASSETS / 'satmodel.json').read_bytes(), 'application/json; charset=utf-8')
             elif url.path == '/api/iq/recordings':
                 from soapypower.iq_session import recordings
 
@@ -2564,7 +2568,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == '/api/satellites/icon':
                 from soapypower.satellite_media import icon
 
-                self.send(200, icon(parse_qs(url.query).get('norad', [''])[0]), 'image/svg+xml')
+                query = parse_qs(url.query)
+                self.send(200, icon(query.get('norad', [''])[0], query.get('name', [''])[0][:80]), 'image/svg+xml')
             elif url.path == '/api/satellites/photo':
                 from soapypower.satellite_media import photo
 

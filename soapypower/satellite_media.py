@@ -23,9 +23,10 @@ def norad_id(value):
     return int(value)
 
 
-def icon(norad):
-    n=norad_id(norad);h=(n*137)%360
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="96" viewBox="0 0 128 96" role="img"><title>NORAD {n} — illustrative satellite icon, not a spacecraft photograph</title><rect width="128" height="96" rx="10" fill="#142332"/><g stroke="#9fd7ef" stroke-width="2"><path fill="hsl({h},60%,35%)" d="M5 29h38v34H5zm80 0h38v34H85z"/><path d="M17 29v34m13-34v34m68-34v34m13-34v34M5 46h38m42 0h38"/><path fill="#bdcbd7" d="m45 30 19-11 19 11v34L64 77 45 64z"/><path fill="#738b9e" d="m64 42 19-12v34L64 77z"/><path d="M64 42 45 30m19 12v35m0-58V9m-8 0h16"/></g><text x="64" y="91" fill="#dcebf2" font-family="sans-serif" font-size="10" text-anchor="middle">NORAD {n}</text></svg>').encode()
+def icon(norad,name=''):
+    from soapypower.satellite_model import svg
+    n=norad_id(norad)
+    return svg(n,name).encode()
 
 
 def photo(sessions,norad):

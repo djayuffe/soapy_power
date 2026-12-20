@@ -19,6 +19,8 @@
     <script defer src="/traceback.js"></script>
     <script defer src="/skyview.js"></script>
     <script defer src="/satellite-radio.js"></script>
+    <script defer src="/satmodel.js"></script>
+    <script defer src="/satmodel-ui.js"></script>
     <script defer src="/iq.js"></script>
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
@@ -546,6 +548,7 @@
         </div>
         <div class="satellite-connection"><span id="satellite-health" role="status">Connecting…</span><button id="satellite-retry">Reconnect predictions</button><label>Target duration<select id="satellite-duration"><option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option></select></label></div>
         <section id="satellite-radio-panel" aria-labelledby="radio-title"><h3 id="radio-title">Satellite radio · measured Doppler and packet decoding</h3>
+          <div class="satmodel-viewer"><canvas id="satmodel-canvas" width="240" height="160" tabindex="0" role="img" aria-label="Generic 3D spacecraft model of the selected satellite. Drag or use arrow keys to rotate."></canvas><p id="satmodel-caption" class="quality-note">Select a transmitter to see its generic spacecraft model. Drag to rotate.</p></div>
           <div id="radio-portrait" class="satellite-portrait"></div>
           <div class="satellite-toolbar"><label>Reference / rest frequency (Hz)<input id="radio-reference" type="number" value="435000000" min="1" step="1"></label><label>Observed frequency (Hz)<input id="radio-observed" type="number" value="435000000" min="1" step="0.1"></label><label>Fixed frequency bias (Hz)<input id="radio-bias" type="number" value="0" step="0.1"></label><label>Frequency uncertainty (Hz, optional)<input id="radio-uncertainty" type="number" min="0" step="0.1" placeholder="Unknown"></label><button id="radio-use-tx">Use selected transmitter</button><label><input id="radio-follow" type="checkbox">Follow measured line (±30 ppm, at least ±25 kHz)</label></div>
           <p id="radio-speed" role="status">No measured Doppler estimate yet.</p><p class="quality-note">One-way radial velocity: −c Δf/f₀; positive is receding. This is not orbital speed. Unknown transmitter and receiver frequency errors affect the result. A nearby peak does not confirm satellite identity.</p>

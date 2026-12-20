@@ -283,8 +283,10 @@ def export(dossier, output):
                     for row in zip(*(points[k] for k in ('t','measured_hz','predicted_hz','residual_hz','azimuth_deg','elevation_deg','range_km'))):writer.writerow([candidate['norad'],*row])
         printable['doppler_comparison']=dict(comparison,candidates=[{k:v for k,v in c.items() if k!='points'} for c in comparison['candidates']],observed_trace=dict(point_columns=['unix_s','observed_hz'],sample_count=len(comparison.get('observed_trace',{}).get('points',[]))),sample_records='All observations remain in traceback.json and observed-trace.csv, including when every orbit is rejected; eligible per-orbit samples are in doppler-comparison.csv')
         chart+='<p><a href="observed-trace.csv">Observed trace CSV</a> · <a href="doppler-comparison.csv">Per-orbit comparison CSV</a></p>'
+    from soapypower.satellite_model import svg as model_svg
+    model='<div style="float:right;margin:0 0 12px 16px">'+model_svg(int(dossier['norad']),str(dossier.get('name') or ''),width=160,height=120)+'</div>' if str(dossier.get('norad','')).isdigit() else ''
     sections = ''.join(f'<details><summary>{html.escape(k.replace("_", " "))}</summary><pre>{html.escape(json.dumps(v, ensure_ascii=False, indent=2))}</pre></details>' for k, v in printable.items())
-    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Satellite traceback</title><style>body{font:16px system-ui;background:#101b26;color:#e6eef4;max-width:1200px;margin:40px auto;padding:20px}summary{font-weight:600;padding:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}details{border-bottom:1px solid #476077}</style><h1>Satellite evidence · '+str(dossier['norad'])+'</h1>'+chart+sections, encoding='utf-8')
+    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Satellite traceback</title><style>body{font:16px system-ui;background:#101b26;color:#e6eef4;max-width:1200px;margin:40px auto;padding:20px}summary{font-weight:600;padding:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}details{border-bottom:1px solid #476077}</style><h1>Satellite evidence · '+str(dossier['norad'])+'</h1>'+model+chart+sections, encoding='utf-8')
 
 
 def import_gcat(reference, query, input_path=None, cancelled=None):

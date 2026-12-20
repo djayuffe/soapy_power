@@ -4,6 +4,8 @@
 
 ### Added
 
+- Receive-only raw IQ recording (`iq` command, hardware queue only) with a manifest and SHA-256, plus decoding of a recording to frames and an HTML report. Available from the satellite panel and as "Record IQ…" beside the scan buttons in GeoQFH.
+- Generic spacecraft models (cubesat, smallsat, weather, comms, station) chosen per NORAD id from one data file, `satmodel.json`. Shown as a rotatable viewer in the satellite panel, as markers in the sky, overview and atlas, in GeoQFH Local 3D, Globe and antenna scenes, and in the IQ report, traceback dossier and orbit report. These are nominal bus shapes, not the actual spacecraft, and not to scale.
 - GeoQFH opens inside the console workspace, next to Overview, SatNOGS and the other views (`?view=geoqfh`), instead of a separate tab. It loads on first use; "Open in new tab" remains. Picking a pass there still hands it to the scan form.
 - Light, dark and automatic (follows the system) console themes, chosen with the header toggle and remembered per browser. GeoQFH keeps its dark scheme.
 - Permanently delete a single trashed scan, delete one or all packed ZIPs, and empty the trash from the Sessions tab, each behind a confirmation. Trash entries show their size.

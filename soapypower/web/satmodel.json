@@ -1,0 +1,56 @@
+{
+  "schema": "satellite-model-v1",
+  "scope": "Generic spacecraft bus models chosen from the catalog name or NORAD number. Nominal shapes and sizes for orientation and recognition only; not the actual spacecraft.",
+  "materials": {"body": "#b9c3ce", "panel": "#2f5d9e", "antenna": "#e0b84c", "radiator": "#e8e3da", "dark": "#3a4552"},
+  "classes": {
+    "cubesat": {"label": "CubeSat (3U)", "size_m": 0.34, "parts": [
+      {"c": [0, 0, 0], "s": [0.1, 0.1, 0.34], "m": "body"},
+      {"c": [-0.155, 0, 0], "s": [0.2, 0.004, 0.32], "m": "panel"},
+      {"c": [0.155, 0, 0], "s": [0.2, 0.004, 0.32], "m": "panel"},
+      {"c": [0, 0, 0.3], "s": [0.006, 0.006, 0.26], "m": "antenna"},
+      {"c": [0.14, 0.055, -0.17], "s": [0.28, 0.006, 0.006], "m": "antenna"},
+      {"c": [0, 0.052, 0.12], "s": [0.07, 0.004, 0.07], "m": "dark"}
+    ]},
+    "smallsat": {"label": "Small satellite (microsat bus)", "size_m": 1.0, "parts": [
+      {"c": [0, 0, 0], "s": [0.5, 0.5, 0.6], "m": "body"},
+      {"c": [-0.85, 0, 0], "s": [1.2, 0.02, 0.5], "m": "panel"},
+      {"c": [0.85, 0, 0], "s": [1.2, 0.02, 0.5], "m": "panel"},
+      {"c": [0, 0, 0.62], "s": [0.012, 0.012, 0.5], "m": "antenna"},
+      {"c": [0, 0.27, 0], "s": [0.3, 0.03, 0.3], "m": "dark"},
+      {"c": [0.35, 0, 0.42], "s": [0.5, 0.012, 0.012], "m": "antenna"}
+    ]},
+    "weather": {"label": "Weather satellite (large bus, single array)", "size_m": 4.0, "parts": [
+      {"c": [0, 0, 0], "s": [1.2, 1.2, 3.0], "m": "body"},
+      {"c": [1.1, 0, 0], "s": [1.0, 0.08, 0.08], "m": "dark"},
+      {"c": [3.6, 0, 0], "s": [4.6, 0.04, 2.2], "m": "panel"},
+      {"c": [0, 0, 2.1], "s": [0.05, 0.05, 1.8], "m": "antenna"},
+      {"c": [-0.9, 0, 1.0], "s": [0.6, 0.6, 0.5], "m": "radiator"},
+      {"c": [0, 0.65, -1.0], "s": [0.8, 0.1, 0.8], "m": "dark"}
+    ]},
+    "comms": {"label": "Communications satellite (flat-panel bus)", "size_m": 3.0, "parts": [
+      {"c": [0, 0, 0], "s": [2.8, 0.18, 1.4], "m": "body"},
+      {"c": [0, -0.1, 0.0], "s": [2.6, 0.02, 1.25], "m": "dark"},
+      {"c": [2.6, 0, 0], "s": [4.8, 0.03, 1.4], "m": "panel"},
+      {"c": [0, 0.12, 0.9], "s": [0.1, 0.1, 0.4], "m": "antenna"}
+    ]},
+    "station": {"label": "Crewed space station (truss, modules, arrays)", "size_m": 10.0, "parts": [
+      {"c": [0, 0, 0], "s": [10.0, 0.4, 0.4], "m": "body"},
+      {"c": [0, 0, 0.0], "s": [0.9, 0.9, 6.0], "m": "radiator"},
+      {"c": [0, 0.0, -3.4], "s": [1.1, 1.1, 1.2], "m": "body"},
+      {"c": [-4.2, 0, 0], "s": [0.06, 1.0, 3.3], "m": "panel"},
+      {"c": [-4.2, 0, 3.4], "s": [0.06, 1.0, 3.3], "m": "panel"},
+      {"c": [4.2, 0, 0], "s": [0.06, 1.0, 3.3], "m": "panel"},
+      {"c": [4.2, 0, 3.4], "s": [0.06, 1.0, 3.3], "m": "panel"},
+      {"c": [-2.2, 0.0, 0.0], "s": [0.06, 1.0, 3.3], "m": "panel"},
+      {"c": [2.2, 0.0, 0.0], "s": [0.06, 1.0, 3.3], "m": "panel"},
+      {"c": [0, 0.8, 1.4], "s": [0.12, 0.12, 1.4], "m": "antenna"}
+    ]}
+  },
+  "rules": [
+    {"class": "station", "norad": [25544, 48274, 53239, 54216], "name": "ISS|ZARYA|TIANHE|TIANGONG|CSS \\(|MENGTIAN|WENTIAN"},
+    {"class": "weather", "name": "NOAA|METEOR|GOES|METOP|FENGYUN|FY-?[0-9]|HIMAWARI|DMSP|ELEKTRO|SUOMI|JPSS|TERRA|AQUA"},
+    {"class": "comms", "name": "STARLINK|ONEWEB|IRIDIUM|GLOBALSTAR|ORBCOMM|INTELSAT|SES-|ASTRA"},
+    {"class": "smallsat", "name": "-OSCAR| SO-[0-9]|^AO-[0-9]|FOX-|AMSAT|LILACSAT|DELFI|HUMSAT|BEESAT|GRBALPHA|LUME|UVSQ|SWAYAM"}
+  ],
+  "default": "cubesat"
+}

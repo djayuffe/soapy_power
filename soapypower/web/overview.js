@@ -151,7 +151,7 @@ function overviewSkyPaint(timestamp=performance.now()) {
   const drawn=visible.filter(o=>o.norad!==overview.norad).slice(0,47);if(selected&&selected.state.el>=0)drawn.push(selected);
   for(const object of drawn){const isSelected=object.norad===overview.norad,color=isSelected?'#ffaf6b':'#76cadb';
     if(isSelected){const points=object.times_s.map((_,i)=>object.el_deg[i]>=horizonMaskAt(source.horizon,source.floor??0,object.az_deg[i])&&object.el_deg[i]>=0?P(object.az_deg[i],object.el_deg[i]):null);path(points,color,1.6);}
-    const p=P(object.state.az,object.state.el);c.fillStyle=color;c.beginPath();c.arc(p.x,p.y,isSelected?4:2.5,0,2*Math.PI);c.fill();overview.hits.push({...p,norad:object.norad});
+    const p=P(object.state.az,object.state.el);c.fillStyle=color;c.beginPath();c.arc(p.x,p.y,isSelected?4:2.5,0,2*Math.PI);c.fill();overview.hits.push({...p,norad:object.norad});if(isSelected&&globalThis.SatModel?.data)SatModel.stamp(c,SatModel.classify(object.norad,object.name),p.x,p.y-16,12);
     if(isSelected){c.textAlign='left';c.fillText(String(object.name).slice(0,25),Math.min(w-160,Math.max(5,p.x+8)),Math.max(13,p.y-9));}
   }
   const status=!source.objects.length?'No valid geometry at this time; waiting for reference or prediction update':selected&&selected.state.el<selected.mask?'Selected object is below the elevation mask':`${visible.length} above-mask objects in returned geometry · ${Math.min(48,drawn.length)} shown`;

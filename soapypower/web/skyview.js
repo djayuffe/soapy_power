@@ -240,6 +240,7 @@ function drawPolar(pass,state,time) {
     const point=skyProjection(state.az,state.el,cx,cy,r);
     c.fillStyle=state.el>skyMaskAt(state.az)?'#a1e4ee':'#d4ad6c';c.beginPath();c.arc(point.x,point.y,6,0,Math.PI*2);c.fill();
     c.strokeStyle='#fff';c.lineWidth=1;c.stroke();skyView.hits.push({...point,pass});
+    if(globalThis.SatModel?.data)SatModel.stamp(c,SatModel.classify(pass.norad,pass.name),point.x,point.y-17,12);
     c.textAlign='left';c.fillText(pass.name.slice(0,24),point.x+9,point.y-9);
   }
   c.restore();

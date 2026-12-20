@@ -25,7 +25,7 @@ def test_catalog_matches_actual_parsers():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert jobs.catalog() == module.generate()
-    assert len(jobs.catalog()['commands']) == 44
+    assert len(jobs.catalog()['commands']) == 45
 
 
 def test_all_leaf_commands_plan_and_parse_without_execution(tmp_path):

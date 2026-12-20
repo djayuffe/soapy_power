@@ -122,7 +122,12 @@ def decode_recording(sessions, ident, options=None, utc=None):
     temp = folder / '.decode.json.tmp'
     temp.write_text(json.dumps(result, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     os.replace(temp, folder / 'decode.json')
-    page = report_html(ident, manifest, result)
+    model = ''
+    if isinstance(manifest.get('norad'), int):
+        from soapypower.satellite_model import svg
+
+        model = svg(manifest['norad'], manifest.get('label') or '', width=160, height=120)
+    page = report_html(ident, manifest, result, model)
     temp = folder / '.iq-report.html.tmp'
     temp.write_text(page, encoding='utf-8')
     os.replace(temp, folder / 'iq-report.html')

@@ -297,6 +297,9 @@ def plot(context, output):
             fig.text(.04, .073, 'Geometry: unit east / north / up sightlines. Dome radius represents direction, not distance or orbital altitude.', fontsize=10, color=muted)
             fig.text(.04, .047, 'SGP4 predictions from an archived reference. Not measured antenna pointing, received-signal identity or proof of reception.', fontsize=10, color=muted)
             fig.text(.04, .023, 'Only acquisition-window samples are shown; peak values are sampled maxima, not full-pass culmination. The mask was frozen with the reference.', fontsize=9, color=muted)
+            if table and str(table[0][2]).isdigit():
+                from soapypower.satellite_model import draw_inset
+                draw_inset(fig.add_axes([.80, .885, .16, .11]), int(table[0][2]), {str(t['norad']): t['name'] for t in data.get('tracks', [])}.get(table[0][2], table[0][1]))
             name = 'orbital-az-el-' + variant
             fig.savefig(output/(name+'.png'), dpi=200)
             fig.savefig(output/(name+'.pdf'))
