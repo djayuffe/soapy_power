@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Permanently delete a single trashed scan, delete one or all packed ZIPs, and empty the trash from the Sessions tab, each behind a confirmation. Trash entries show their size.
+- Append-only audit trail (`sessions/.session-audit.jsonl`, mode 0600) for delete, restore, purge, empty-trash, ZIP deletion and sweeps. It records ids and counts only, never paths.
+- Startup sweep that removes leftovers of interrupted maintenance operations (staging copies, partial ZIPs, session-less trash entries) without touching live work.
+
+### Fixed
+
+- Permanent delete and Empty trash no longer refuse scans that contain internal generation links (`analysis`, `reference`, `part-NN`). Links that leave the trash entry are still rejected.
+
 ## 1.15.1 - 2026-12-19
 
 Recommended patch release for v1.15.0. Includes every satellite-radio, QFH,
