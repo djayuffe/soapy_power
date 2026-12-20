@@ -447,7 +447,11 @@ class Store:
                 for child in list(directories) + list(files):
                     path = folder / child
                     if path.is_symlink():
-                        raise ValueError('Trash entries cannot contain links')
+                        # Sessions keep relative generation pointers (analysis -> .analysis-generations/...). They are
+                        # removed as links, never followed; only a link that leaves the entry is refused.
+                        if not Path(os.path.realpath(path)).is_relative_to(resolved):
+                            raise ValueError('Trash entries cannot contain links that leave the entry')
+                        continue
                     if not path.resolve().is_relative_to(resolved):
                         raise ValueError('Trash entry escapes storage')
         sessions = sum(1 for entry in entries if (entry / 'session').is_dir())

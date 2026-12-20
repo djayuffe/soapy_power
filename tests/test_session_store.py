@@ -350,6 +350,22 @@ def test_sweep_is_skipped_while_another_process_holds_the_store_lease(workspace)
     assert (dead / 'upload.zip').exists()
 
 
+def test_purge_and_empty_trash_remove_sessions_with_internal_generation_links(workspace):
+    c, folder = workspace
+    (folder / '.analysis-generations' / 'gen-1').mkdir(parents=True)
+    (folder / '.analysis-generations' / 'gen-1' / 'result.json').write_text('{}', encoding='utf-8')
+    try:
+        (folder / 'latest-analysis').symlink_to('.analysis-generations/gen-1', target_is_directory=True)
+        (folder / 'dangling').symlink_to('.gone-generations/none', target_is_directory=True)
+    except OSError:
+        pytest.skip('Symlink privilege unavailable')
+    operation(c, 'delete')
+    entry = c.store.snapshot()['trash'][0]
+    result = operation(c, 'purge', entry['id'])
+    assert result['state'] == 'completed' and result['removed_sessions'] == 1
+    assert list(c.store.trash.iterdir()) == []
+
+
 def test_empty_trash_rejects_links_without_deleting_entries(workspace, tmp_path):
     c, folder = workspace
     operation(c, 'delete')
