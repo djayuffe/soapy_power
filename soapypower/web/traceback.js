@@ -52,11 +52,31 @@ function tracebackUseTrace(){
 $('traceback-observed-load').onclick=()=>tracebackFindTraces();
 $('traceback-observed-use').onclick=tracebackUseTrace;
 // Entry point for the Atlas and other views: trace one satellite against the selected session.
-function tracebackOpen(norad,session){
+async function tracebackOpen(norad,session){
   session=session||model.selected;
   if(session)$('traceback-session').value=session;
   if(norad!=null&&norad!==''){if(typeof traceSatellite==='function')traceSatellite(norad);else $('traceback-object').value=String(norad);}
-  if(session)tracebackFindTraces(session);
+  if(!session)return;
+  await tracebackFindTraces(session);
+  // Automatic: an explicit trace action on a satellite runs the comparison on the longest measured trace.
+  if(norad!=null&&norad!==''&&tracebackUI.traces.length&&!tracebackUI.id)tracebackAutoRun();
+}
+function tracebackLongest(){return tracebackUI.traces.slice().sort((a,b)=>b.span_s-a.span_s||b.samples-a.samples)[0];}
+function tracebackAutoRun(){
+  const best=tracebackLongest();if(!best)return;
+  $('traceback-observed-select').value=best.id;tracebackUseTrace();
+  if($('traceback-object').value.trim())$('traceback-compare').click();
+}
+// Automatic preparation: when the view opens for a session, list its traces and preselect the longest.
+let tracebackAutoSession=null;
+async function tracebackAuto(){
+  const session=model.selected;
+  if(!session||session===tracebackAutoSession||tracebackUI.submitting)return;
+  tracebackAutoSession=session;
+  if(!$('traceback-session').value)$('traceback-session').value=session;
+  await tracebackFindTraces(session);
+  const best=tracebackLongest();
+  if(best&&!$('traceback-trace').value.trim()){$('traceback-observed-select').value=best.id;tracebackUseTrace();tracebackNote(`${tracebackUI.traces.length} measured traces found in ${session}; the longest (${best.label}, ${best.span_s.toFixed(0)} s) is loaded. Enter the NORAD or COSPAR id and compare.`);}
 }
 
 // ---- evidence: observed trace against the best candidate orbits, with a table so colour is never the only cue
@@ -109,6 +129,6 @@ async function tracebackFromWaterfall(session,pageName){
   await tracebackFindTraces(session);
   const select=$('traceback-observed-select');
   const match=tracebackUI.traces.find(t=>pageName&&t.page&&t.page.endsWith(pageName));
-  if(match){select.value=match.id;}
+  if(match){select.value=match.id;tracebackUseTrace();}
   requestAnimationFrame(()=>$('traceback-title')?.scrollIntoView({block:'start'}));
 }

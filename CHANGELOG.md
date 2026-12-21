@@ -163,3 +163,4 @@ Versions 1.7.0 to 1.13.0 are recorded section by section in the
 - The Atlas "Traceback" action pre-fills the object and session and lists the traces.
 - New waterfall pages store the exact time origin (`t_ref_unix`).
 - Finished comparisons plot the observed trace against the three lowest-RMS candidates, with a table, residual CSV download and a Doppler studio link; the Waterfall view has a Traceback button for the band on screen.
+- Automatic: opening Satellites for a session lists its measured traces and loads the longest; the Atlas Traceback action loads it and runs the comparison.

@@ -21,6 +21,7 @@ function consoleContext() {
   if (typeof visualBrowserSync === 'function') visualBrowserSync();
   if (typeof observatorySync === 'function') observatorySync();
   if (typeof waterfallSync === 'function') waterfallSync();
+  if (typeof tracebackAuto === 'function' && document.body.dataset.view === 'satellites') tracebackAuto();
   if (typeof diagnosticsSync === 'function') diagnosticsSync();
   const count = model.state?.pending?.length || 0;
   const badge = document.getElementById('queue-count'); badge.textContent = String(count); badge.hidden = count === 0;
@@ -54,6 +55,7 @@ function setConsoleView(requested, writeHistory = true) {
     if (view === 'visuals' && typeof visualBrowserSync === 'function') visualBrowserSync();
     if (view === 'observatory' && typeof observatorySync === 'function') observatorySync();
     if (view === 'waterfall' && typeof waterfallSync === 'function') waterfallSync();
+    if (view === 'satellites' && typeof tracebackAuto === 'function') tracebackAuto();
     if (view === 'overview' && typeof scheduleDraw === 'function') scheduleDraw();
     if (view === 'atlas' && typeof atlasResize === 'function') atlasResize();
     if (view === 'satellites' && typeof scheduleSkyDraw === 'function') scheduleSkyDraw();

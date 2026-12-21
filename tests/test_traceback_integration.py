@@ -116,3 +116,9 @@ def test_evidence_and_waterfall_entry_wiring():
         assert needle in js
     assert 'id="traceback-evidence"' in html and 'id="waterfall-traceback"' in html
     assert 'tracebackFromWaterfall' in (WEB / 'waterfall.js').read_text(encoding='utf-8')
+
+
+def test_automatic_preparation_and_autorun_wiring():
+    js = (WEB / 'traceback.js').read_text(encoding='utf-8')
+    assert 'async function tracebackAuto' in js and 'function tracebackAutoRun' in js and 'tracebackLongest' in js
+    assert "tracebackAuto" in (WEB / 'console.js').read_text(encoding='utf-8')
