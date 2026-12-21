@@ -51,14 +51,25 @@ function atlasFxVisible() {
 }
 
 // ------------------------------------------------------------------------------------------- satellite actions
-function atlasFxOpenGeoqfh(view, norad) {
+// Hand a satellite (and optionally its measured trace) to GeoQFH. A frame that is already open only changes its hash and
+// fires no load event, so the message is repeated until the page acknowledges it; a newer hand-over replaces an older one.
+const atlasFxHandover = {id: 0, timer: null};
+function atlasFxOpenGeoqfh(view, norad, trace = null) {
   setConsoleView('geoqfh');
   geoqfhLoad(view);
   const frame = $('geoqfh-frame');
+  clearInterval(atlasFxHandover.timer);
   if (!frame || norad == null) return;
-  const send = () => { try { frame.contentWindow.postMessage({type: 'soapy-select-sat', norad}, location.origin); } catch { /* frame not ready */ } };
-  frame.addEventListener('load', () => { send(); setTimeout(send, 1500); setTimeout(send, 5000); }, {once: true});
+  const id = ++atlasFxHandover.id; let left = 60;
+  const send = () => {
+    if (left-- <= 0) return clearInterval(atlasFxHandover.timer);
+    try { frame.contentWindow.postMessage({type: 'soapy-select-sat', id, norad, trace}, location.origin); } catch { /* frame not ready */ }
+  };
+  atlasFxHandover.timer = setInterval(send, 500); send();
 }
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('message', event => {
+  if (event.origin === location.origin && event.data?.type === 'soapy-select-ack' && event.data.id === atlasFxHandover.id) clearInterval(atlasFxHandover.timer);
+});
 
 function atlasFxGo(action) {
   const norad = atlasUI.satellite;
@@ -66,7 +77,7 @@ function atlasFxGo(action) {
   if (action === 'pov') return atlasFxOpenGeoqfh('pov', norad);
   const anchors = {radio: 'satellite-radio-panel', traceback: 'traceback-title', iq: 'iq-panel'};
   setConsoleView('satellites');
-  if (action === 'traceback' && typeof tracebackOpen === 'function') tracebackOpen(norad);
+  if (action === 'traceback' && typeof tracebackOpen === 'function') tracebackOpen(norad, atlasUI.session, atlasUI.data?.points.filter(p => p.norad === norad && !p.doubtful) || []);
   requestAnimationFrame(() => document.getElementById(anchors[action])?.scrollIntoView({block: 'start'}));
 }
 

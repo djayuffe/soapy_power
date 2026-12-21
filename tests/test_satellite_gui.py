@@ -330,8 +330,11 @@ selectWorldSatellite(remote);assert.equal(globalClock.mode,'live');assert.equal(
 const dateline={times_s:[1000,2000],lat_deg:[10,20],lon_deg:[179,-179],alt_m:[500000,600000]};
 const ground=worldAt(dateline,1500);assert.equal(ground.lon,-180);assert.equal(ground.lat,15);
 assert.equal(worldAt(dateline,2500),null);assert.equal(worldProjection(0,0,800,400).x,400);
-const segments=[];worldLine({beginPath(){},moveTo(x,y){segments.push('move');},lineTo(x,y){segments.push('line');},stroke(){}},[[179,0],[-179,0]],800,400);
-assert.deepEqual(segments,['move','move']);assert.equal(footprint(ground,0).length,181);
+const segments=[];worldLine({beginPath(){},moveTo(x,y){segments.push(['move',x,y]);},lineTo(x,y){segments.push(['line',x,y]);},stroke(){}},[[179,0],[-179,20]],800,400);
+// the track runs to the map edge and continues from the other one at the same latitude; nothing is drawn across the map
+assert.deepEqual(segments.map(q=>q[0]),['move','line','move','line']);assert.equal(segments[1][1],800);assert.equal(segments[2][1],0);assert.equal(segments[1][2],segments[2][2]);
+for(let i=1;i<segments.length;i++)if(segments[i][0]==='line')assert.ok(Math.abs(segments[i][1]-segments[i-1][1])<10);
+assert.equal(footprint(ground,0).length,181);
 assert.equal(satelliteAt({times_s:[1]},1),null);
 globalClock.mode='playback';globalClock.playing=true;globalClock.time=1999;globalClock.end=2000;globalClock.lastFrame=1000;globalClock.advance(2000);
 assert.equal(globalClock.time,2000);assert.equal(globalClock.playing,false);

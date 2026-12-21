@@ -189,7 +189,8 @@ def rank(candidates, queried):
     best = eligible[0]['rms_hz'] if eligible else None
     for i, c in enumerate(eligible, 1):
         c['rank'] = i
-        c['rms_ratio_to_best'] = (c['rms_hz'] / best) if best else None
+        # a perfect best fit (zero RMS) has no finite ratio; None keeps the JSON finite
+        c['rms_ratio_to_best'] = c['rms_hz'] / best if best else (1.0 if c['rms_hz'] == best else None)
         c['delta_rms_hz'] = c['rms_hz'] - best
     reasons = {}
     for c in candidates:
@@ -198,10 +199,10 @@ def rank(candidates, queried):
     out = dict(eligible=len(eligible), rejected=len(candidates) - len(eligible), rejection_reasons=reasons,
                best_norad=eligible[0]['norad'] if eligible else None, queried_norad=queried,
                queried_rank=next((c['rank'] for c in eligible if c['norad'] == queried), None))
-    if len(eligible) > 1 and best and best > 0:
-        ratio = eligible[1]['rms_hz'] / best
+    if len(eligible) > 1:
+        ratio = eligible[1]['rms_ratio_to_best']
         out.update(runner_up_norad=eligible[1]['norad'], runner_up_ratio=ratio,
-                   separation='clearly lower RMS' if ratio >= 2 else 'modestly lower RMS' if ratio >= 1.25 else 'not separable from the runner-up')
+                   separation='clearly lower RMS' if ratio is None or ratio >= 2 else 'modestly lower RMS' if ratio >= 1.25 else 'not separable from the runner-up')
     elif len(eligible) == 1:
         out['separation'] = 'only one eligible orbit'
     else:
@@ -318,7 +319,7 @@ def export(dossier, output):
     tables = ''
     if comparison and comparison.get('ranking'):
         rk = comparison['ranking']
-        rows = ''.join(f"<tr><td>{c['rank']}</td><td>{c['norad']}</td><td>{c['rms_hz']:.2f}</td><td>{c['rms_ratio_to_best']:.2f}</td><td>{c['fitted_carrier_hz'] / 1e6:.6f}</td><td>{c['element_check']['tle_age_days_at_scan_midpoint']:.2f}</td></tr>" for c in comparison['candidates'] if c.get('eligible'))
+        rows = ''.join(f"<tr><td>{c['rank']}</td><td>{c['norad']}</td><td>{c['rms_hz']:.2f}</td><td>{'—' if c['rms_ratio_to_best'] is None else format(c['rms_ratio_to_best'], '.2f')}</td><td>{c['fitted_carrier_hz'] / 1e6:.6f}</td><td>{c['element_check']['tle_age_days_at_scan_midpoint']:.2f}</td></tr>" for c in comparison['candidates'] if c.get('eligible'))
         tables += ('<h2>Ranking</h2><p>' + html.escape(str(rk.get('separation'))) + ' · eligible ' + str(rk['eligible']) + ', rejected ' + str(rk['rejected'])
                    + (' · queried object rank ' + str(rk['queried_rank']) if rk.get('queried_rank') else '') + '</p>'
                    '<table><tr><th>Rank</th><th>NORAD</th><th>RMS Hz</th><th>x best</th><th>Carrier MHz</th><th>Element age d</th></tr>' + rows + '</table>')

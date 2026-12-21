@@ -5,7 +5,6 @@ drifting track is a list of (frequency, sweep row) points. Absolute UTC time of 
 measured start time of that row in the hop the frequency belongs to. Nothing here opens a receiver."""
 import datetime as dt
 import hashlib
-import json
 import math
 from pathlib import Path
 
@@ -80,5 +79,13 @@ def list_traces(folder):
     return dict(traces=traces, skipped=skipped, note='Time origin comes from the waterfall page; whole-second precision applies to pages written before t_ref_unix was stored.')
 
 
-def to_json(value):
-    return json.dumps(value, separators=(',', ':'))
+def match(folder, origin, points):
+    """The session's own trace `origin` when `points` are exactly its samples, else None. Lets a report say whether a
+    submitted trace really is the one measured in the capture instead of repeating the browser's claim."""
+    if not origin:
+        return None
+    for trace in list_traces(folder)['traces']:
+        if trace['id'] == origin:
+            same = [[float(t), float(f)] for t, f in points] == [[float(t), float(f)] for t, f in trace['points']]
+            return {k: v for k, v in trace.items() if k != 'points'} if same else None
+    return None

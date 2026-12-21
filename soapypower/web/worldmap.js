@@ -23,8 +23,12 @@ function worldLine(c,points,w,h,close=false) {
   for(const pair of points) {
     const point=worldProjection(pair[0],pair[1],w,h);
     if(!point){previous=null;continue;}
-    if(!previous||Math.abs(point.x-previous.x)>w/2)c.moveTo(point.x,point.y);
-    else c.lineTo(point.x,point.y);
+    if(!previous)c.moveTo(point.x,point.y);
+    else if(Math.abs(point.x-previous.x)>w/2) {
+      // crossing the dateline: run to one edge and continue from the other at the interpolated latitude
+      const east=previous.x>w/2,edge=east?w:0,next=point.x+(east?w:-w),part=(edge-previous.x)/((next-previous.x)||1),y=previous.y+part*(point.y-previous.y);
+      c.lineTo(edge,y);c.moveTo(w-edge,y);c.lineTo(point.x,point.y);
+    } else c.lineTo(point.x,point.y);
     previous=point;
   }
   if(close)c.closePath();c.stroke();
@@ -40,6 +44,29 @@ function footprint(position,mask=0) {
     const lambda=lon+Math.atan2(Math.sin(bearing)*Math.sin(beta)*Math.cos(lat),Math.cos(beta)-Math.sin(lat)*Math.sin(phi));
     points.push([lambda*180/Math.PI,phi*180/Math.PI]);
   }return points;
+}
+// Sub-solar point (deg), Astronomical Almanac low-precision series: about 0.01° over 1950–2050.
+function subsolarPoint(unix) {
+  const rad=Math.PI/180,n=unix/86400+2440587.5-2451545,g=(357.528+.9856003*n)*rad;
+  const lambda=(280.46+.9856474*n+1.915*Math.sin(g)+.02*Math.sin(2*g))*rad,eps=(23.439-4e-7*n)*rad;
+  const ra=Math.atan2(Math.cos(eps)*Math.sin(lambda),Math.cos(lambda))/rad,gmst=280.46061837+360.98564736629*n;
+  return {lat:Math.asin(Math.sin(eps)*Math.sin(lambda))/rad,lon:((ra-gmst+180)%360+360)%360-180};
+}
+// Shade where the Sun is more than `depression` degrees below the horizon, column by column (any season, any latitude).
+function drawNight(c,time,w,h,depression,style) {
+  const rad=Math.PI/180,sun=subsolarPoint(time),sd=Math.sin(sun.lat*rad),cd=Math.cos(sun.lat*rad),limit=-Math.sin(depression*rad);
+  c.fillStyle=style;
+  for(let x=0;x<w;x+=2) {
+    // sin(alt) = sd·sin φ + cd·cos H·cos φ = A·cos(φ−φ0): dark where cos(φ−φ0) < limit/A
+    const b=cd*Math.cos((x/w*360-180-sun.lon)*rad),A=Math.hypot(sd,b),phi0=Math.atan2(sd,b)/rad;
+    if(A<1e-9)continue;
+    const half=Math.acos(Math.max(-1,Math.min(1,limit/A)))/rad;
+    for(const turn of [-360,0,360]) {
+      const lo=Math.max(-90,phi0+half+turn),hi=Math.min(90,phi0+360-half+turn);
+      if(hi>lo)c.fillRect(x,(90-hi)/180*h,2,(hi-lo)/180*h);
+    }
+  }
+  return sun;
 }
 function worldSelected(pass,time) {
   const source=skyView.mode==='playback'?skyView.snapshot:skyView.latest;
@@ -59,6 +86,12 @@ function drawWorldMap(pass,time,force=false) {
       // Preserve +180 at the right edge of static polygons.
       const x=(lon+180)/360*w,y=(90-lat)/180*h;if(i)c.lineTo(x,y);else c.moveTo(x,y);
     });c.closePath();c.fill('evenodd');c.stroke();
+  }
+  if(finite(time)) {
+    for(const depression of [0,6,12])drawNight(c,time,w,h,depression,'rgba(3,8,14,.24)');
+    const sun=subsolarPoint(time),p=worldProjection(sun.lon,sun.lat,w,h);
+    c.fillStyle='#f2ca83';c.beginPath();c.arc(p.x,p.y,4,0,2*Math.PI);c.fill();
+    c.strokeStyle='rgba(242,202,131,.35)';c.lineWidth=3;c.beginPath();c.arc(p.x,p.y,7,0,2*Math.PI);c.stroke();
   }
   c.strokeStyle='#304353';c.lineWidth=.5;
   for(let lon=-150;lon<180;lon+=30){const x=(lon+180)/360*w;c.beginPath();c.moveTo(x,0);c.lineTo(x,h);c.stroke();}
@@ -92,7 +125,7 @@ function drawWorldMap(pass,time,force=false) {
     c.strokeRect(p.x-4,p.y-4,8,8);c.fillStyle='#f2ca83';c.fillText('Observer',Math.min(w-70,p.x+8),Math.max(14,p.y-8));
   }
   skyPut('world-position',position?`Sub-satellite ${format(position.lat,3)}°, ${format(position.lon,3)}° · altitude ${format(position.alt/1000,1)} km`:'No geometry at the shared clock time');
-  skyPut('world-status',worldMap.error||`${source?.world?.length||0} orbital tracks${source?.world_truncated?' · catalog limit: 512; narrow RF range':''} · same UTC clock as sky plot · amber approximate visibility footprint`);
+  skyPut('world-status',worldMap.error||`${source?.world?.length||0} orbital tracks${source?.world_truncated?' · catalog limit: 512; narrow RF range':''} · same UTC clock as sky plot · amber approximate visibility footprint · shaded: night and civil/nautical twilight`);
 }
 $('world-map').addEventListener('click',event=>{
   const rect=$('world-map').getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;

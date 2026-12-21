@@ -259,9 +259,15 @@ function rangeRate(g, obs) {
   const dx = g.ecf.x - obs.ecf.x, dy = g.ecf.y - obs.ecf.y, dz = g.ecf.z - obs.ecf.z;
   return (dx * vx + dy * vy + dz * vz) / Math.hypot(dx, dy, dz);
 }
+/* Unit vector to the Sun, equator and equinox of date: Astronomical Almanac low-precision series (0.01° for 1950–2050).
+   satellite.js 6.0.1 sunPos() is not used: it is up to 1° off against Astronomy Engine. */
+function sunVector(ms) {
+  const n = ms / 86400000 + 2440587.5 - 2451545, g = (357.528 + .9856003 * n) * D;
+  const l = (280.46 + .9856474 * n + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * D, e = (23.439 - 4e-7 * n) * D;
+  return [Math.cos(l), Math.cos(e) * Math.sin(l), Math.sin(e) * Math.sin(l)];
+}
 function sunState(ms, obs) {
-  const date = new Date(ms), jd = ms / 86400000 + 2440587.5, s = satellite.sunPos(jd);
-  const r = Math.hypot(...s.rsun), u = s.rsun.map(x => x / r);
+  const date = new Date(ms), u = sunVector(ms);
   const gmst = satellite.gstime(date);
   const e = satellite.eciToEcf({ x: u[0], y: u[1], z: u[2] }, gmst), ecf = [e.x, e.y, e.z];
   let az = NaN, el = NaN;
@@ -591,6 +597,23 @@ function culmination(sat, obs, a, b) {
   for (let i = 0; i < 30 && b - a > 500; i++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (el(m1) < el(m2)) a = m1; else b = m2; }
   return (a + b) / 2;
 }
+/* one pass between two horizon crossings: samples, culmination and the summary numbers every view uses */
+function passRecord(sat, obs, model, aos, los, step, sunAt, openStart = false, openEnd = false) {
+  const n = clamp(Math.ceil((los - aos) / step), 8, 1440);
+  const list = [];
+  for (let i = 0; i <= n; i++) { const t = aos + (los - aos) * i / n, s = linkSample(sat, t, obs, model, geometry(sat, t, obs), sunAt(t)); if (s) list.push(s); }
+  if (list.length < 2) return null;
+  let best = 0; list.forEach((s, i) => { if (s.el > list[best].el) best = i; });
+  const tca = culmination(sat, obs, list[Math.max(0, best - 1)].t, list[Math.min(list.length - 1, best + 1)].t);
+  const top = linkSample(sat, tca, obs, model, geometry(sat, tca, obs), sunAt(tca));
+  const snrs = list.map(s => s.snr).filter(x => x !== null), rng = list.map(s => s.range), dop = list.map(s => s.dopp);
+  return { key: sat.id + '@' + Math.round(aos), id: sat.id, name: sat.name, aos, los, tca, dur: (los - aos) / 1000, maxEl: Math.max(top?.el ?? -9, list[best].el) / D,
+    azAos: list[0].az / D, azTca: (top || list[best]).az / D, azLos: list.at(-1).az / D, minRange: Math.min(...rng), peakSnr: snrs.length ? Math.max(...snrs) : null,
+    dopSpan: (Math.max(...dop) - Math.min(...dop)) / 1000, clear: list.filter(s => s.state === 'clear').length / list.length * 100,
+    decode: snrs.length ? list.reduce((a, s) => a + (s.snr !== null && s.state !== 'terrain' ? decodeProxy(s.snr) : 0), 0) / list.length * (los - aos) / 1000 : null,
+    sunlit: list.filter(s => s.sunlit).length / list.length * 100, age: (aos - sat.epoch) / 86400000,
+    openStart, openEnd, samples: list };
+}
 async function computePasses() {
   const token = ++computeToken, obs = observer(), sats = activeSats();
   App.computing = true;
@@ -618,27 +641,15 @@ async function computePasses() {
     if (up) spans.push([start, t1]);
     for (const [aos, los] of spans) {
       if (los - aos < 1000) continue;
-      const n = clamp(Math.ceil((los - aos) / step), 8, 1440);
-      const list = [];
-      for (let i = 0; i <= n; i++) { const t = aos + (los - aos) * i / n, s = linkSample(sat, t, obs, model, geometry(sat, t, obs), sunAt(t)); if (s) list.push(s); }
-      if (list.length < 2) continue;
-      let best = 0; list.forEach((s, i) => { if (s.el > list[best].el) best = i; });
-      const tca = culmination(sat, obs, list[Math.max(0, best - 1)].t, list[Math.min(list.length - 1, best + 1)].t);
-      const top = linkSample(sat, tca, obs, model, geometry(sat, tca, obs), sunAt(tca));
-      const snrs = list.map(s => s.snr).filter(x => x !== null), rng = list.map(s => s.range), dop = list.map(s => s.dopp);
-      const p = { key: sat.id + '@' + Math.round(aos), id: sat.id, name: sat.name, aos, los, tca, dur: (los - aos) / 1000, maxEl: Math.max(top?.el ?? -9, list[best].el) / D,
-        azAos: list[0].az / D, azTca: (top || list[best]).az / D, azLos: list.at(-1).az / D, minRange: Math.min(...rng), peakSnr: snrs.length ? Math.max(...snrs) : null,
-        dopSpan: (Math.max(...dop) - Math.min(...dop)) / 1000, clear: list.filter(s => s.state === 'clear').length / list.length * 100,
-        decode: snrs.length ? list.reduce((a, s) => a + (s.snr !== null && s.state !== 'terrain' ? decodeProxy(s.snr) : 0), 0) / list.length * (los - aos) / 1000 : null,
-        sunlit: list.filter(s => s.sunlit).length / list.length * 100, age: (aos - sat.epoch) / 86400000,
-        openStart: aos <= t0 + 1, openEnd: los >= t1 - 1, samples: list };
-      passes.push(p); for (const s of list) { s.pass = p.key; samples.push(s); }
+      const p = passRecord(sat, obs, model, aos, los, step, sunAt, aos <= t0 + 1, los >= t1 - 1); if (!p) continue;
+      passes.push(p); for (const s of p.samples) { s.pass = p.key; samples.push(s); }
     }
   }
   if (token !== computeToken) return;
   passes.sort((a, b) => a.aos - b.aos);
   App.passes = passes; App.samples = samples; App.window = { t0, t1, step: step / 1000 };
-  if (!passes.some(p => p.key === App.selPass)) App.selPass = null;
+  if (App.recorded && App.recorded.key !== App.selPass) App.recorded = null;
+  if (!selectedPass()) App.selPass = null;
   autoSelect(); refreshNow(); finish();
 }
 function autoSelect() {
@@ -657,14 +668,49 @@ function selectSat(id, passKey) {
 /* A satellite chosen elsewhere in the console (Atlas actions) is selected here once the passes are ready. */
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.data?.type !== 'soapy-select-sat') return;
-  const want = String(event.data.norad); let tries = 0;
+  const { id: handover, norad, trace } = event.data, want = String(norad);
+  event.source?.postMessage({ type: 'soapy-select-ack', id: handover }, location.origin);  // the console repeats until this
+  if (handover !== undefined && handover === lastHandover) return;
+  lastHandover = handover; let tries = 0;
   const apply = () => {
-    const hit = App.passes.find(p => String(p.id) === want);
-    if (hit) selectSat(hit.id); else if (++tries < 40) setTimeout(apply, 500);
+    if (handover !== undefined && handover !== lastHandover) return;  // replaced by a newer choice
+    const sat = App.sats.find(s => String(s.id) === want), hit = App.passes.find(p => String(p.id) === want);
+    if (observer() && !App.computing && App.computed) {
+      if (trace && showRecorded(frozenSat(want, trace.elements) || sat, trace)) return;
+      if (hit) return selectSat(hit.id);
+    }
+    if (++tries < 40) return void setTimeout(apply, 500);
+    toast(sat ? `${cleanName(sat.name)} has no pass above the mask in the computed window` : `NORAD ${want} is not in the loaded catalogue`, 'warning');
   };
   apply();
 });
-const selectedPass = () => App.passes.find(p => p.key === App.selPass) || null;
+let lastHandover;
+/* The satellite from the capture's own frozen elements, so the overlay uses the orbit the traceback fitted. */
+function frozenSat(id, e) {
+  const ok = l => typeof l === 'string' && l.length === 69 && tleChecksum(l) === +l[68];
+  if (!e || !ok(e.l1) || !ok(e.l2)) return null;
+  const rec = satellite.twoline2satrec(e.l1, e.l2);
+  return rec.error || !(rec.no > 0) ? null : { ...makeSat(cleanName(e.name) || 'NORAD ' + id, rec), id, frozen: true };
+}
+/* The recorded pass a measured trace belongs to. */
+function recordedPass(sat, t0, t1) {
+  const obs = observer(), up = t => (geometry(sat, t, obs)?.el ?? -1) > 0; let a = t0, b = t1;
+  for (let k = 0; k < 180 && up(a - 10000); k++) a -= 10000;
+  for (let k = 0; k < 180 && up(b + 10000); k++) b += 10000;
+  const p = passRecord(sat, obs, antennaModel(), a, b, 5000, t => sunState(t, obs));
+  return p && { ...p, key: 'recorded-' + p.key, recorded: true, sat };
+}
+function showRecorded(sat, trace) {
+  if (!sat) return false;
+  const f = Number(trace.carrier_hz), pts = (Array.isArray(trace.points) ? trace.points : []).slice(0, 20000).filter(p => fin(p?.[0]) && fin(p?.[1]));
+  if (!(f > 0) || pts.length < 2) return false;
+  const pass = recordedPass(sat, pts[0][0] * 1000, pts.at(-1)[0] * 1000); if (!pass) return false;
+  App.recorded = pass; App.selected = sat.id; App.selPass = pass.key;
+  Dop.measured = pts.map(p => ({ t: p[0] * 1000, hz: p[1] - f })); $('dpFc').value = (f / 1e6).toFixed(6);
+  Bus.emit('select'); toast(`Recorded pass of ${cleanName(sat.name)} with ${pts.length} measured points`, 'good');
+  return true;
+}
+const selectedPass = () => App.passes.find(p => p.key === App.selPass) || (App.recorded?.key === App.selPass ? App.recorded : null);
 const selectedSat = () => App.sats.find(s => s.id === App.selected) || null;
 function refreshNow() {
   const obs = observer(); if (!obs) { App.now = []; return; }
@@ -1457,12 +1503,21 @@ const Dop = {
   measured: [],
   carrier(p) { const v = parseFloat($('dpFc').value); return fin(v) && v > 0 ? v : satFreq(p.id); },
   series(p, fMHz) {
-    const rows = p.samples.filter(s => fin(s.rate)).map(s => ({ t: s.t, el: s.el / D, hz: -fMHz * 1e6 * s.rate / 299792.458 }));
+    const hz = rate => -fMHz * 1e6 * rate / 299792.458;
+    const rows = (this.fine(p) || p.samples.filter(s => fin(s.rate)).map(s => ({ t: s.t, el: s.el / D, kms: s.rate }))).map(r => ({ t: r.t, el: r.el, hz: hz(r.kms) }));
     rows.forEach((r, i) => {
       const a = rows[Math.max(0, i - 1)], b = rows[Math.min(rows.length - 1, i + 1)], dt = (b.t - a.t) / 1000;
       r.rate = dt > 0 ? (b.hz - a.hz) / dt : NaN;
     });
     return rows;
+  },
+  /* range rate about once a second: the pass samples are too coarse to show the steep part of a high pass */
+  fine(p) {
+    if (this._fine?.p === p) return this._fine.rows;
+    const sat = p.sat || App.sats.find(s => s.id === p.id), obs = sat && observer(); if (!obs) return null;
+    const n = clamp(Math.ceil((p.los - p.aos) / 1000), 60, 1500), rows = [];
+    for (let i = 0; i <= n; i++) { const t = p.aos + (p.los - p.aos) * i / n, g = geometry(sat, t, obs); if (g) rows.push({ t, el: g.el / D, kms: rangeRate(g, obs) }); }
+    this._fine = { p, rows }; return rows;
   },
   at(rows, ms) {
     if (!rows.length || ms < rows[0].t || ms > rows.at(-1).t) return NaN;
@@ -1525,7 +1580,7 @@ view({ id: 'doppler', name: 'Doppler studio', icon: '∿',
     kpis('dpKpi', [['Carrier', fx(f, 4) + ' MHz', cleanName(p.name)], ['Doppler span', fx(rows[0].hz / 1000, 2) + ' → ' + fx(rows.at(-1).hz / 1000, 2) + ' kHz', 'peak ' + fx(Math.abs(peak.hz) / 1000, 2) + ' kHz'],
       ['Steepest rate', fx(Math.abs(maxRate.rate), 1) + ' Hz/s', 'at ' + hms(maxRate.t) + ' UTC'], ['Zero crossing', tca ? hms(tca) + ' UTC' : 'none in pass', 'closest approach'],
       ['Fixed tune inside ±' + fx(bw / 2000, 2) + ' kHz', fx(fixedSpan / 1000, 0) + ' s', 'of ' + fx(span / 1000, 0) + ' s'], ['Retunes needed', String(plan.length), 'every ≥ ' + fx(+$('dpStep').value || 5, 0) + ' s, tol ' + fx(+$('dpTol').value || 500, 0) + ' Hz']]);
-    $('dpNote').textContent = `${cleanName(p.name)} · ${isoS(p.aos)} → ${hms(p.los)} UTC · max ${fx(p.maxEl, 0)}°`;
+    $('dpNote').textContent = `${cleanName(p.name)} · ${isoS(p.aos)} → ${hms(p.los)} UTC · max ${fx(p.maxEl, 0)}°${p.recorded ? p.sat.frozen ? ' · recorded pass, capture-time elements' : ' · recorded pass, elements loaded here' : ''}`;
     const shade = [{ type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: -bw / 2, y1: bw / 2, fillcolor: THEME.accent, opacity: .12, line: { width: 0 } }];
     const meas = Dop.measured.filter(m => m.t >= rows[0].t && m.t <= rows.at(-1).t);
     plot('dpCurve', [{ type: 'scatter', mode: 'lines', name: 'Predicted', x, y: rows.map(r => r.hz), line: { color: THEME.accent, width: 2 } },
@@ -1902,8 +1957,8 @@ function header() {
   const s = $('satSel'), key = App.sats.length + ':' + S.rf.filter + ':' + App.catalogInfo + ':' + App.transmitters.size;
   if (s._key !== key) { s._key = key; s.replaceChildren(new Option('— select satellite —', ''), ...activeSats().map(x => new Option(x.name, x.id))); }
   s.value = App.selected || '';
-  const ps = $('passSel'), list = App.passes.filter(p => p.id === App.selected);
-  ps.replaceChildren(...list.map(p => new Option(`${isoS(p.aos).slice(5, 16)} · ${fx(p.maxEl, 0)}°`, p.key))); if (!list.length) ps.append(new Option('no pass in window', '')); ps.value = App.selPass || '';
+  const ps = $('passSel'), list = [...(App.recorded?.id === App.selected ? [App.recorded] : []), ...App.passes.filter(p => p.id === App.selected)];
+  ps.replaceChildren(...list.map(p => new Option(`${p.recorded ? 'recorded ' : ''}${isoS(p.aos).slice(5, 16)} · ${fx(p.maxEl, 0)}°`, p.key))); if (!list.length) ps.append(new Option('no pass in window', '')); ps.value = App.selPass || '';
   const chip = (id, text, kind) => { const e = $(id); e.textContent = text; e.className = 'chip ' + kind; };
   const age = App.sats.length ? App.sats.map(x => (App.t - x.epoch) / 86400000).sort((a, b) => a - b)[App.sats.length >> 1] : null;
   chip('cTle', App.sats.length ? `◍ ${activeSats().length} sats · ${fx(age, 1)} d` : '✕ no elements', !App.sats.length ? 'bad' : Math.abs(age) > 14 ? 'warn' : 'ok');

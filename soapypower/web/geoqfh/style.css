@@ -43,7 +43,7 @@ th,td{padding:5px 9px;text-align:left;border-bottom:1px solid #1d3047;white-spac
 .badge{display:inline-block;border:1px solid var(--c);border-radius:999px;padding:0 8px;font-size:11px;color:var(--text);background:color-mix(in srgb,var(--c) 18%,transparent)}
 .empty{color:var(--muted);text-align:center;margin:18px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.kpis:empty{display:none}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}.k-label{color:var(--sub);font-size:11px;text-transform:uppercase;letter-spacing:.07em}.k-value{font-size:22px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.k-sub{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}.k-label{color:var(--sub);font-size:11px;text-transform:uppercase;letter-spacing:.07em}.k-value{font-size:19px;line-height:1.25;font-weight:650;overflow-wrap:anywhere}.k-sub{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 canvas#pov{width:100%;height:min(68vh,720px);min-height:360px;display:block;border-radius:8px;border:1px solid var(--line);touch-action:none;cursor:grab}
 .prose{max-width:880px}.prose h3{margin:16px 0 4px;font-size:14px;color:#6cd8ed}.prose p{margin:0;color:var(--sub)}
 #toasts{position:fixed;right:14px;bottom:14px;z-index:60;display:flex;flex-direction:column;gap:8px;max-width:min(420px,92vw)}

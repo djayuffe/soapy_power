@@ -126,7 +126,7 @@ if (typeof document !== 'undefined' && $('waterfall-panel')) {
   $('waterfall-reload')?.addEventListener('click', () => waterfallSync(true));
   $('waterfall-traceback')?.addEventListener('click', () => {
     const row = waterfallPick(waterfallBrowser.list, waterfallBrowser.slug);
-    if (waterfallBrowser.session && typeof tracebackFromWaterfall === 'function') tracebackFromWaterfall(waterfallBrowser.session, row ? row.name : '');
+    if (waterfallBrowser.session && typeof tracebackFromWaterfall === 'function') tracebackFromWaterfall(waterfallBrowser.session, row ? row.url : '');
   });
   $('waterfall-sessions')?.addEventListener('click', () => setConsoleView('sessions'));
   $('open-waterfall')?.addEventListener('click', () => waterfallOpen(null));

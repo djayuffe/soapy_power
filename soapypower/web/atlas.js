@@ -520,7 +520,8 @@ function atlasDrawSky() {
   if (d.mask.some(finite)) {
     g.strokeStyle = C.mask; g.setLineDash([4, 3]); g.beginPath(); let pen = false;
     d.mask.forEach((m, i) => { if (!finite(m)) { pen = false; return; } const [x, y] = P(i * 5 + 2.5, m); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; });
-    g.closePath(); g.stroke(); g.setLineDash([]);
+    if (finite(d.mask[0]) && finite(d.mask.at(-1))) g.lineTo(...P(2.5, d.mask[0]));  // join across north only; gaps stay gaps
+    g.stroke(); g.setLineDash([]);
   }
   let shown = 0;
   const passes = d.passes.filter(p => p.t1 >= v0 && p.t0 <= v1 && (p.heard || atlasUI.layers.allPasses || p.norad === sat));
@@ -620,6 +621,7 @@ function atlasSelectSatellite(norad, step = false) {
 function atlasStepPass(direction) {
   const d = atlasUI.data, sat = d?.sats.find(s => s.norad === atlasUI.satellite);
   if (!sat?.passes.length) return;
+  if (atlasUI.passIndex < 0 && direction < 0) atlasUI.passIndex = 0;  // stepping back from none lands on the last pass
   atlasUI.passIndex = ((atlasUI.passIndex + direction) % sat.passes.length + sat.passes.length) % sat.passes.length;
   const [a, b] = sat.passes[atlasUI.passIndex], pad = Math.max(240, (b - a) * .35);
   atlasSetView([a - pad, b + pad]);
@@ -681,7 +683,8 @@ function atlasBindTimeline() {
     atlasDirty(); atlasCursorHud();
   });
   canvas.addEventListener('pointerleave', () => { atlasUI.cursor = null; atlasUI.hover = null; $('atlas-cursor').hidden = true; $('atlas-tip').hidden = true; atlasDirty(); });
-  canvas.addEventListener('dblclick', () => { atlasUI.fview = {}; atlasSetView([atlasUI.data.t0, atlasUI.data.t1]); });
+  canvas.addEventListener('pointercancel', () => { atlasUI.drag = null; atlasDirty(); });
+  canvas.addEventListener('dblclick', () => { if (!atlasUI.data) return; atlasUI.fview = {}; atlasSetView([atlasUI.data.t0, atlasUI.data.t1]); });
   canvas.addEventListener('wheel', event => {
     if (!atlasUI.data) return;
     const p = atlasPointer(event), [a, b] = atlasUI.view;
@@ -719,7 +722,7 @@ function atlasBindTimeline() {
   };
   overview.addEventListener('pointerdown', event => { if (event.button !== 0) return; overview.setPointerCapture(event.pointerId); atlasUI.odrag = null; move(event); });
   overview.addEventListener('pointermove', event => { if (atlasUI.odrag != null) move(event); });
-  overview.addEventListener('pointerup', () => { atlasUI.odrag = null; });
+  for (const end of ['pointerup', 'pointercancel']) overview.addEventListener(end, () => { atlasUI.odrag = null; });
 }
 
 function atlasSavePrefs() {

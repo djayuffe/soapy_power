@@ -1152,6 +1152,10 @@ html[data-theme="dark"] .app-header{background:#0d1218;border-bottom:1px solid #
 .waterfall-panel .visual-empty { color:#b9c9d8; }
 @media(max-width:850px) { .waterfall-stage { height:70vh; min-height:400px; } }
 
-.traceback-chart{width:100%;max-width:900px;height:auto;border:1px solid var(--line,#8884);border-radius:6px}
-.traceback-table{border-collapse:collapse;font-size:.85rem;margin:.5rem 0}
+.traceback-charts{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.traceback-chart{flex:1 1 420px;min-width:0;height:380px;border-radius:6px;cursor:crosshair}
+.traceback-sky{flex:0 1 300px;min-width:240px;height:380px;border-radius:6px}
+.traceback-readout{font-size:.85rem;min-height:1.4em;font-variant-numeric:tabular-nums}
+.traceback-table{border-collapse:collapse;font-size:.85rem;margin:.5rem 0;font-variant-numeric:tabular-nums}
 .traceback-table th,.traceback-table td{border-bottom:1px solid var(--line,#8884);padding:.25rem .6rem;text-align:left}
+.traceback-key{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle}

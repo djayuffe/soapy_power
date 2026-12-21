@@ -156,6 +156,22 @@ Versions 1.7.0 to 1.13.0 are recorded section by section in the
 [execution](docs/audits/EXECUTION_AUDIT.md) and [runtime](docs/audits/RUNTIME_AUDIT.md) audits for 1.12.1 and
 1.12.2. Versions up to 1.6.1 are the [upstream releases](https://github.com/xmikos/soapy_power/releases).
 
+### Audit: fixes
+- Traceback evidence plot never drew: it read the candidates from the wrong level of `traceback.json`. It now shows offsets, residuals and the sky track with hover and keyboard readout.
+- GeoQFH Sun position was up to 1° off (satellite.js `sunPos`), which affected the terminator, sunlit flags, Sun separation and solar noise. Replaced and checked against Astronomy Engine (0.01°).
+- Atlas to GeoQFH hand-over failed once GeoQFH was open; it is now acknowledged and repeated until received.
+- Atlas Traceback stopped comparing after the first job, and could compare a satellite against another satellite's trace. It now uses the trace the satellite's own detections fall on, or says there is none.
+- Changing session kept the previous session's trace; importing a file kept the previous trace's origin; bands sharing a file name in different parts were confused.
+- A picked trace's origin is now verified by the server against the capture instead of being repeated from the browser.
+- Waterfall pages: left arrow widened the window instead of panning (new pages). Interrupted drags no longer stick in the waterfall, atlas and spacecraft viewer.
+- A zero-RMS best fit reported "no eligible orbit".
+
+### Audit: visualisation
+- Doppler studio can show a recorded pass from the capture's own elements with the measured trace on top, and samples curves about once a second.
+- World map: night and twilight shading, Sun position, tracks that run to the map edge at the dateline.
+- Observatory: selected evidence no longer clips to white, axis labels keep clear of panels, range-plot times sit under the plot (new reports).
+- Spacecraft viewer renders at display resolution without stretching; atlas mask gaps stay gaps.
+
 ### Traceback: measured traces, ranking, sources
 - Traceback can use Doppler tracks measured in the session's own waterfalls (`GET /api/satellites/observed-traces`); each trace records its origin and the SHA-256 of the page it came from.
 - Comparisons now return a descriptive ranking (rank, RMS ratio to best, separation tier). It is a fit-quality measure, not an identity probability.

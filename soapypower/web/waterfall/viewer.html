@@ -164,10 +164,10 @@ function setup(){
   for(const id of['wf','spec'])$(id).addEventListener('wheel',e=>{e.preventDefault();const r=$(id).getBoundingClientRect();zoomAt(colAt(e.clientX-r.left,r.width),Math.pow(1.0015,e.deltaY))},{passive:false});
   wf.addEventListener('pointerdown',e=>{drag={x:e.clientX,a:x0,b:x1};wf.setPointerCapture(e.pointerId)});
   wf.addEventListener('pointermove',e=>{if(drag){const r=wf.getBoundingClientRect(),dc=(e.clientX-drag.x)*(drag.b-drag.a)/(r.width-G);x0=Math.max(0,Math.min(C-(drag.b-drag.a),drag.a-dc));x1=x0+(drag.b-drag.a);draw()}else readout(e)});
-  wf.addEventListener('pointerup',()=>drag=null);wf.addEventListener('dblclick',()=>{x0=0;x1=C;draw()});
+  wf.addEventListener('pointerup',()=>drag=null);wf.addEventListener('pointercancel',()=>drag=null);wf.addEventListener('dblclick',()=>{x0=0;x1=C;draw()});
   wf.addEventListener('pointerleave',()=>{if(!drag){hover=null;draw()}});
   window.addEventListener('keydown',e=>{if(e.key==='+'||e.key==='=')zoomAt((x0+x1)/2,0.5);else if(e.key==='-')zoomAt((x0+x1)/2,2);
-    else if(e.key==='ArrowLeft'){const s=(x1-x0)*0.2;x0=Math.max(0,x0-s);x1=x0+Math.min(C,(x1-x0));draw()}else if(e.key==='ArrowRight'){const sp=x1-x0;x0=Math.min(C-sp,x0+sp*0.2);x1=x0+sp;draw()}});
+    else if(e.key==='ArrowLeft'){const sp=x1-x0;x0=Math.max(0,x0-sp*0.2);x1=x0+sp;draw()}else if(e.key==='ArrowRight'){const sp=x1-x0;x0=Math.min(C-sp,x0+sp*0.2);x1=x0+sp;draw()}});
   window.addEventListener('resize',draw);
   re();
 }
