@@ -38,7 +38,8 @@ function waterfallRenderTabs(list, current) {
     button.setAttribute('aria-pressed', String(row.slug === current));
     button.dataset.waterfallBand = row.slug;
     button.title = `${row.title} · ${waterfallBand(row)} · ${row.rows} sweeps · ${row.candidates} candidates · ${row.tracks} tracks`;
-    const label = row.part ? `${row.title} · ${row.part}` : row.title;
+    const base = row.title.replace(/\s*\(.*$/, '').replace(/\s*\+.*$/, '');
+    const label = row.part ? `${row.part} · ${base}` : row.title;
     button.textContent = label.length > 58 ? label.slice(0, 57) + '…' : label;
     button.addEventListener('click', () => waterfallSelect(row.slug));
     return button;
