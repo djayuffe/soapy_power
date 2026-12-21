@@ -601,10 +601,12 @@
           <div class="actions"><button id="traceback-gcat">Refresh official GCAT for object</button><button id="traceback-cancel" disabled>Cancel traceback job</button><button id="traceback-retry" disabled>Retry in new job</button></div>
           <details><summary>Compare capture-time Doppler against launch siblings</summary>
             <p>Requires the capture's frozen observer and element snapshot. Import a retained trace from a 3D report's “Export trace for traceback”, or JSON [UTC Unix seconds, Hz] pairs. No clock shift or free drift is fitted. RMS ranking does not confirm identity.</p>
+            <div id="traceback-observed" class="actions"><label>Measured in this session<select id="traceback-observed-select" disabled><option value="">No traces listed</option></select></label><button type="button" id="traceback-observed-load" class="small">Find traces</button><button type="button" id="traceback-observed-use" class="small" disabled>Use trace</button></div>
+            <p id="traceback-observed-note" class="subtle" role="status"></p>
             <label>Import observed trace<input id="traceback-trace-file" type="file" accept=".json"></label><label>Observed samples<textarea id="traceback-trace" rows="6" spellcheck="false" placeholder="[[1797192000,401500100], …]"></textarea></label>
             <label>Maximum element age (days)<input id="traceback-max-age" type="number" min="0.01" max="30" step="0.1" value="7"></label><button id="traceback-compare">Compare frozen capture</button>
           </details>
-          <p id="traceback-job-status" role="status"></p><div id="traceback-job-result"></div>
+          <p id="traceback-job-status" role="status"></p><div id="traceback-job-result"></div><div id="traceback-ranking"></div>
           <p id="traceback-status" role="status"></p><div id="traceback-result"></div>
         </section>
         <p id="satellite-state" role="status">Loading local satellite reference…</p>

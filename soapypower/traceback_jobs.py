@@ -57,7 +57,7 @@ def cancel(sessions, ident):
 def validate(payload, sessions):
     from soapypower.satellites import sources
     from soapypower.satellite_traceback import Archive
-    if not isinstance(payload,dict) or set(payload)-{'action','object','session','trace','max_age_days','source_sha256'}:
+    if not isinstance(payload,dict) or set(payload)-{'action','object','session','trace','max_age_days','source_sha256','trace_origin'}:
         raise ValueError('Unknown traceback job fields')
     action=payload.get('action')
     if action not in ('compare','refresh-gcat'):
@@ -82,6 +82,9 @@ def validate(payload, sessions):
         age=payload.get('max_age_days',7)
         if isinstance(age,bool) or not isinstance(age,(float,int)) or not 0<age<=30:
             raise ValueError('Element-age limit must be greater than zero and at most 30 days')
+        origin=payload.get('trace_origin')
+        if origin is not None and (not isinstance(origin,str) or len(origin)>240 or not origin.isprintable()):
+            raise ValueError('Invalid trace origin')
         source=payload.get('source_sha256')
         if source is not None and (not isinstance(source,str) or not re.fullmatch('[0-9a-f]{64}',source)):
             raise ValueError('Invalid claimed capture SHA-256')
@@ -122,6 +125,7 @@ def submit(repo,sessions,python,payload):
 
 def worker(sessions,ident):
     from soapypower.satellite_traceback import Archive, compare, export, import_gcat, read
+    from soapypower.traceback_sources import register
     from soapypower.satellites import backend, sources
     root=Path(sessions).resolve();path=folder(root,ident)
     state=json.loads((path/'job.json').read_text(encoding='utf-8'))
@@ -164,7 +168,9 @@ def worker(sessions,ident):
                 dossier['reference_scope']='Frozen capture reference; no live catalog substitution'
                 sd=backend(Path(__file__).resolve().parents[1])
                 dossier['doppler_comparison']=compare(archive,payload['object'],payload['trace'],read(qth),sd,payload.get('max_age_days',7),cancelled=cancelled)
-                dossier['capture_reference']=dict(session=payload['session'],scope='frozen capture reference; no live catalog substitution',
+                comparison=dossier['doppler_comparison']
+                dossier['source_register']=register(archive.sources,payload.get('trace_origin'),dict(sha256=comparison['trace_sha256'],samples=len(comparison['observed_trace']['points'])))
+                dossier['capture_reference']=dict(session=payload['session'],trace_origin=payload.get('trace_origin'),scope='frozen capture reference; no live catalog substitution',
                     claimed_capture_sha256=payload.get('source_sha256'),source_association='Imported trace is user supplied; capture SHA claim is not independently verified')
                 inputs=[request_path,reference]
             from tools.report_bundle import bundle
@@ -175,7 +181,8 @@ def worker(sessions,ident):
                 export(dossier,out)
                 check()
             publish(path/'job.json',dict(state,state='finished',finished_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
-                report=f'/files/{ident}/analysis/index.html',json=f'/files/{ident}/analysis/traceback.json'))
+                report=f'/files/{ident}/analysis/index.html',json=f'/files/{ident}/analysis/traceback.json',
+                ranking=(dossier.get('doppler_comparison') or {}).get('ranking')))
         except Exception as error:
             publish(path/'job.json',dict(state,state='cancelled' if isinstance(error,InterruptedError) else 'failed',error=str(error)))
         finally:

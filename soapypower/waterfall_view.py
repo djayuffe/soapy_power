@@ -154,6 +154,17 @@ def list_waterfalls(folder):
     return rows
 
 
+def page_path(folder, url):
+    """Filesystem path of a listed page from its console URL, confined to the session folder."""
+    from urllib.parse import unquote
+
+    rel = unquote(url).split('/', 3)[3]
+    path = (Path(folder) / rel).resolve()
+    if not path.is_relative_to(Path(folder).resolve()):
+        raise ValueError('page outside session')
+    return path
+
+
 def main(argv=None):
     import sys
 

@@ -2594,6 +2594,11 @@ class Handler(BaseHTTPRequestHandler):
                 from soapypower.traceback_jobs import status
 
                 self.send(200, status(control.sessions, parse_qs(url.query).get('id', [''])[0]))
+            elif url.path == '/api/satellites/observed-traces':
+                from soapypower.observed_traces import list_traces
+
+                name = parse_qs(url.query).get('session', [''])[0]
+                self.send(200, dict(session=name, **list_traces(control.session(name))))
             elif url.path == '/api/satellites/traceback':
                 from soapypower.satellite_traceback import Archive
                 from soapypower.satellites import sources

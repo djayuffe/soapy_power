@@ -155,3 +155,10 @@ Versions 1.7.0 to 1.13.0 are recorded section by section in the
 [SDR architecture audit](docs/audits/SDR_ARCHITECTURE_AUDIT.md), with the
 [execution](docs/audits/EXECUTION_AUDIT.md) and [runtime](docs/audits/RUNTIME_AUDIT.md) audits for 1.12.1 and
 1.12.2. Versions up to 1.6.1 are the [upstream releases](https://github.com/xmikos/soapy_power/releases).
+
+### Traceback: measured traces, ranking, sources
+- Traceback can use Doppler tracks measured in the session's own waterfalls (`GET /api/satellites/observed-traces`); each trace records its origin and the SHA-256 of the page it came from.
+- Comparisons now return a descriptive ranking (rank, RMS ratio to best, separation tier). It is a fit-quality measure, not an identity probability.
+- Dossiers and exported reports carry a source register (provider, role, link, snapshot, SHA-256) and method references.
+- The Atlas "Traceback" action pre-fills the object and session and lists the traces.
+- New waterfall pages store the exact time origin (`t_ref_unix`).

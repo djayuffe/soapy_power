@@ -66,6 +66,7 @@ function atlasFxGo(action) {
   if (action === 'pov') return atlasFxOpenGeoqfh('pov', norad);
   const anchors = {radio: 'satellite-radio-panel', traceback: 'traceback-title', iq: 'iq-panel'};
   setConsoleView('satellites');
+  if (action === 'traceback' && typeof tracebackOpen === 'function') tracebackOpen(norad);
   requestAnimationFrame(() => document.getElementById(anchors[action])?.scrollIntoView({block: 'start'}));
 }
 

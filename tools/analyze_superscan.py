@@ -886,7 +886,7 @@ def viewer(A, Bd, out, tag):
     for lab, tt, ff, heard in sid.predicted_curves(A, Bd['band']):
         rows = [int(np.argmin(np.abs(T0b - x))) for x in tt]
         tr_meta.append(dict(kind='predicted', f=[round(float(x) / 1e6, 6) for x in ff], r=rows, label='pred ' + lab))
-    meta = dict(title=Bd['band']['name'], tag=tag, start=A['start'], rows=int(q.shape[0]), cols=int(q.shape[1]), f0=float(f[0] / 1e6), step=float(S.get('step_hz',A['info']['step_hz']) / 1e6),
+    meta = dict(title=Bd['band']['name'], tag=tag, start=A['start'], t_ref_unix=round(float(A['t_ref']), 3), rows=int(q.shape[0]), cols=int(q.shape[1]), f0=float(f[0] / 1e6), step=float(S.get('step_hz',A['info']['step_hz']) / 1e6),
                 keep=int(q.shape[1]), nh=len(hops), hopcol=hopcol, centers=[float(A['centers'][h] / 1e6) for h in hops], qlo=hw.Q_LO, qstep=hw.Q_STEP, qlin=hw.Q_LIN,
                 qtop=float(top), T=Tm, Tend=[[round(float(x-A['t_ref']),3) if np.isfinite(x) else None for x in row] for row in S['T1']], tend=round(float(A['timing']['span_s']), 3), sigma=round(Bd['sig'], 4), unit=A['info']['unit'], span=round(A['timing']['span_s'], 1),
                 records=A['info']['records'], cands=[dict(f=round(c['f_mhz'], 5), db=round(c['excess_db'], 2), pct=round(c['sweeps_pct']), off=0) for c in Bd['lines']],

@@ -306,7 +306,7 @@ def _lut(name):
 def viewer(A, W, out, tag):
     q, top_step = quantize(W['R'])
     s, f = A['summary'], A['f']
-    meta = dict(title=f'Waterfall {f[0]:.1f}–{f[-1]:.1f} MHz', tag=tag, start=W['start'], rows=int(q.shape[0]), cols=int(q.shape[1]),
+    meta = dict(title=f'Waterfall {f[0]:.1f}–{f[-1]:.1f} MHz', tag=tag, start=W['start'], t_ref_unix=round(float(W['t0']), 3), rows=int(q.shape[0]), cols=int(q.shape[1]),
                 f0=float(f[0]), step=float(A['step'] / 1e6), keep=int(W['keep']), nh=int(A['nh']),
                 centers=[float(c) for c in A['centers'] / 1e6], qlo=Q_LO, qstep=Q_STEP, qlin=Q_LIN, qtop=float(top_step),
                 T=[[round(float(x), 3) if np.isfinite(x) else None for x in row] for row in W['ts']], Tend=[[round(float(x),3) if np.isfinite(x) else None for x in row] for row in W['te']], tend=round(float(W['te'][-1].max()), 3),

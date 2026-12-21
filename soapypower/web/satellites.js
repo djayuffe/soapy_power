@@ -338,6 +338,17 @@ async function traceSatellite(object) {
       const details=satEl('details'),summary=satEl('summary',label),pre=satEl('pre',JSON.stringify(dossier[key],null,2));
       pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';details.append(summary,pre);host.append(details);
     }
+    const reg=dossier.source_register;
+    if(reg){
+      const box=satEl('details'),head=satEl('summary','Sources · where every input came from'),list=satEl('ul');
+      for(const e of reg.inputs||[]){
+        const li=satEl('li');li.append(satEl('strong',e.file+' · '));
+        if(e.url&&String(e.url).startsWith('https://')){const a=satEl('a',e.provider);a.href=e.url;a.target='_blank';a.rel='noopener noreferrer';li.append(a);}else li.append(document.createTextNode(e.provider));
+        li.append(document.createTextNode(` — ${e.role}${e.snapshot_utc?' · snapshot '+e.snapshot_utc:''}${e.origin?' · '+e.origin:''}${e.sha256?' · sha256 '+String(e.sha256).slice(0,12):''}`));list.append(li);
+      }
+      const methods=satEl('ul');for(const m of reg.method||[]){const li=satEl('li');li.textContent=`${m.topic}: ${m.text} (${m.reference})`;methods.append(li);}
+      box.append(head,list,satEl('p','Method'),methods);host.append(box);
+    }
     const siblings=satEl('div');for(const sibling of dossier.launch_cohort){const button=satEl('button',`${sibling.cospar} · ${sibling.norad}`);button.type='button';button.onclick=()=>traceSatellite(sibling.norad);siblings.append(button);}host.append(siblings);
     for(const [label,href] of Object.entries(dossier.tracking_resources)){const link=satEl('a',label+' ↗ ');link.href=href;link.target='_blank';link.rel='noopener noreferrer';host.append(link);}
   } catch(error) {if(error.name!=='AbortError'&&tracebackRequest===controller)$('traceback-status').textContent=error.message;}

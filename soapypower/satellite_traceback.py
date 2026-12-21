@@ -14,6 +14,8 @@ from pathlib import Path
 LIMIT = 64 * 1024 * 1024
 C = 299792458.0
 
+from soapypower.traceback_sources import register  # noqa: E402
+
 
 def read(path, default=None):
     path = Path(path)
@@ -135,7 +137,7 @@ class Archive:
                     elements=rows, launch_cohort=cohort, transmitters=frequencies, claims=claims,
                     gcat_records=[dict(r, traceback_association=('direct source SATCAT field' if str(r.get('Satcat', '')).strip().lstrip('0') == str(n) else 'COSPAR piece association only; source SATCAT unresolved or different; provisional')) for r in self.gcat if str(r.get('Satcat', '')).strip().lstrip('0') == str(n) or r.get('Piece') in {t['cospar'] for t in rows if t['cospar']}],
                     gcat_launch_cohort=[r for r in self.gcat if str(r.get('Piece', '')).strip()[:8] in {piece[:8] for piece in self.pieces(n)}],
-                    sources=self.sources, tracking_resources={
+                    sources=self.sources, source_register=register(self.sources), tracking_resources={
                         'SatNOGS': f'https://db.satnogs.org/api/satellites/?norad_cat_id={n}',
                         'CelesTrak elements': f'https://celestrak.org/NORAD/elements/gp.php?CATNR={n}&FORMAT=TLE',
                         'GCAT': 'https://planet4589.org/space/gcat/'},
@@ -179,6 +181,33 @@ def validate_trace(trace):
         previous=point[0]
     if not 30<=trace[-1][0]-trace[0][0]<=7200:
         raise ValueError('Trace must span 30–7200 seconds')
+
+
+def rank(candidates, queried):
+    """Descriptive ranking of the sorted candidates: ranks, RMS ratios to the best fit and how separable the top two are."""
+    eligible = [c for c in candidates if c.get('eligible')]
+    best = eligible[0]['rms_hz'] if eligible else None
+    for i, c in enumerate(eligible, 1):
+        c['rank'] = i
+        c['rms_ratio_to_best'] = (c['rms_hz'] / best) if best else None
+        c['delta_rms_hz'] = c['rms_hz'] - best
+    reasons = {}
+    for c in candidates:
+        if not c.get('eligible'):
+            reasons[c.get('reason', 'ineligible')] = reasons.get(c.get('reason', 'ineligible'), 0) + 1
+    out = dict(eligible=len(eligible), rejected=len(candidates) - len(eligible), rejection_reasons=reasons,
+               best_norad=eligible[0]['norad'] if eligible else None, queried_norad=queried,
+               queried_rank=next((c['rank'] for c in eligible if c['norad'] == queried), None))
+    if len(eligible) > 1 and best and best > 0:
+        ratio = eligible[1]['rms_hz'] / best
+        out.update(runner_up_norad=eligible[1]['norad'], runner_up_ratio=ratio,
+                   separation='clearly lower RMS' if ratio >= 2 else 'modestly lower RMS' if ratio >= 1.25 else 'not separable from the runner-up')
+    elif len(eligible) == 1:
+        out['separation'] = 'only one eligible orbit'
+    else:
+        out['separation'] = 'no eligible orbit'
+    out['note'] = 'Ranking describes fit quality only; similar co-launch orbits can be indistinguishable.'
+    return out
 
 
 def compare(archive, query, trace, qth, sd, max_age_days=7, cancelled=None):
@@ -225,7 +254,8 @@ def compare(archive, query, trace, qth, sd, max_age_days=7, cancelled=None):
                                points=dict(t=t.tolist(), measured_hz=f.tolist(), predicted_hz=model.tolist(), residual_hz=residual.tolist(),
                                            elevation_deg=el.tolist(), azimuth_deg=az.tolist(), range_km=(rng/1000).tolist())))
     candidates.sort(key=lambda q: (not q['eligible'], q.get('rms_hz', math.inf)))
-    return dict(candidates=candidates, observed_trace=dict(point_columns=['unix_s','observed_hz'],points=points.tolist()), trace_sha256=hashlib.sha256(points.astype('<f8').tobytes()).hexdigest(), observer=dict(reference='Private capture-time WGS84 qth.json; coordinates withheld',min_elevation_deg=qth.get('min_elevation_deg',0)),
+    ranking = rank(candidates, archive.resolve(query))
+    return dict(candidates=candidates, ranking=ranking, observed_trace=dict(point_columns=['unix_s','observed_hz'],points=points.tolist()), trace_sha256=hashlib.sha256(points.astype('<f8').tobytes()).hexdigest(), observer=dict(reference='Private capture-time WGS84 qth.json; coordinates withheld',min_elevation_deg=qth.get('min_elevation_deg',0)),
                 max_age_days=max_age_days, largest_sampling_gap_s=float(np.max(np.diff(t))),
                 interpretation='Descriptive RMS ranking, not identity probabilities. One fitted carrier, no free drift or time shift. Gaps are not interpolated. Similar co-launch orbits may be indistinguishable; oscillator errors, spur controls and independent passes require separate evidence.')
 
@@ -285,8 +315,22 @@ def export(dossier, output):
         chart+='<p><a href="observed-trace.csv">Observed trace CSV</a> · <a href="doppler-comparison.csv">Per-orbit comparison CSV</a></p>'
     from soapypower.satellite_model import svg as model_svg
     model='<div style="float:right;margin:0 0 12px 16px">'+model_svg(int(dossier['norad']),str(dossier.get('name') or ''),width=160,height=120)+'</div>' if str(dossier.get('norad','')).isdigit() else ''
+    tables = ''
+    if comparison and comparison.get('ranking'):
+        rk = comparison['ranking']
+        rows = ''.join(f"<tr><td>{c['rank']}</td><td>{c['norad']}</td><td>{c['rms_hz']:.2f}</td><td>{c['rms_ratio_to_best']:.2f}</td><td>{c['fitted_carrier_hz'] / 1e6:.6f}</td><td>{c['element_check']['tle_age_days_at_scan_midpoint']:.2f}</td></tr>" for c in comparison['candidates'] if c.get('eligible'))
+        tables += ('<h2>Ranking</h2><p>' + html.escape(str(rk.get('separation'))) + ' · eligible ' + str(rk['eligible']) + ', rejected ' + str(rk['rejected'])
+                   + (' · queried object rank ' + str(rk['queried_rank']) if rk.get('queried_rank') else '') + '</p>'
+                   '<table><tr><th>Rank</th><th>NORAD</th><th>RMS Hz</th><th>x best</th><th>Carrier MHz</th><th>Element age d</th></tr>' + rows + '</table>')
+    reg = dossier.get('source_register')
+    if reg:
+        def link(u):
+            return f'<a href="{html.escape(u)}" rel="noopener noreferrer">{html.escape(u)}</a>' if str(u).startswith('https://') else ''
+        tables += ('<h2>Sources</h2><table><tr><th>Input</th><th>Provider</th><th>Role</th><th>Link</th><th>Snapshot</th><th>SHA-256</th></tr>'
+                   + ''.join(f"<tr><td>{html.escape(str(e['file']))}</td><td>{html.escape(str(e['provider']))}</td><td>{html.escape(str(e['role']))}</td><td>{link(e.get('url') or '')}</td><td>{html.escape(str(e.get('snapshot_utc') or e.get('origin') or ''))}</td><td><code>{html.escape(str(e.get('sha256') or '')[:16])}</code></td></tr>" for e in reg['inputs'])
+                   + '</table><h3>Method references</h3><ul>' + ''.join(f"<li><b>{html.escape(m['topic'])}</b>: {html.escape(m['text'])} <i>{html.escape(m['reference'])}</i></li>" for m in reg['method']) + '</ul>')
     sections = ''.join(f'<details><summary>{html.escape(k.replace("_", " "))}</summary><pre>{html.escape(json.dumps(v, ensure_ascii=False, indent=2))}</pre></details>' for k, v in printable.items())
-    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Satellite traceback</title><style>body{font:16px system-ui;background:#101b26;color:#e6eef4;max-width:1200px;margin:40px auto;padding:20px}summary{font-weight:600;padding:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}details{border-bottom:1px solid #476077}</style><h1>Satellite evidence · '+str(dossier['norad'])+'</h1>'+model+chart+sections, encoding='utf-8')
+    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Satellite traceback</title><style>body{font:16px system-ui;background:#101b26;color:#e6eef4;max-width:1200px;margin:40px auto;padding:20px}summary{font-weight:600;padding:12px}table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #476077;padding:4px 8px;font-size:13px;text-align:left}a{color:#8fd3ff}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}details{border-bottom:1px solid #476077}</style><h1>Satellite evidence · '+str(dossier['norad'])+'</h1>'+model+chart+tables+sections, encoding='utf-8')
 
 
 def import_gcat(reference, query, input_path=None, cancelled=None):
