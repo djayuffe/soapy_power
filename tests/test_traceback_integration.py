@@ -107,3 +107,12 @@ def test_tools_store_the_exact_time_origin():
     root = Path(__file__).resolve().parents[1] / 'tools'
     for name in ('analyze_superscan.py', 'hopscan_waterfall.py'):
         assert 't_ref_unix' in (root / name).read_text(encoding='utf-8')
+
+
+def test_evidence_and_waterfall_entry_wiring():
+    js = (WEB / 'traceback.js').read_text(encoding='utf-8')
+    html = (WEB / 'index.html').read_text(encoding='utf-8')
+    for needle in ('tracebackEvidence(job)', 'predicted_hz', 'Download residuals CSV', 'tracebackFromWaterfall'):
+        assert needle in js
+    assert 'id="traceback-evidence"' in html and 'id="waterfall-traceback"' in html
+    assert 'tracebackFromWaterfall' in (WEB / 'waterfall.js').read_text(encoding='utf-8')

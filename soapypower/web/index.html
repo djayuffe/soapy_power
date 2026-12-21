@@ -489,7 +489,7 @@
         </div>
       </section>
       <section id="waterfall-panel" class="panel waterfall-panel" data-console-view="waterfall" hidden aria-labelledby="waterfall-title">
-        <div class="panel-heading"><div><h2 id="waterfall-title">Interactive waterfall</h2><span id="waterfall-subtitle" class="subtle">Select a session to browse its waterfalls.</span></div><div class="actions"><a class="ghost small" id="waterfall-open" target="_blank" rel="noopener" hidden>Open in new tab ↗</a><button class="small" id="waterfall-reload">Reload</button><button class="small" id="waterfall-sessions">Choose session</button></div></div>
+        <div class="panel-heading"><div><h2 id="waterfall-title">Interactive waterfall</h2><span id="waterfall-subtitle" class="subtle">Select a session to browse its waterfalls.</span></div><div class="actions"><a class="ghost small" id="waterfall-open" target="_blank" rel="noopener" hidden>Open in new tab ↗</a><button class="small" id="waterfall-traceback" title="Match this session's measured Doppler tracks to candidate orbits">Traceback</button><button class="small" id="waterfall-reload">Reload</button><button class="small" id="waterfall-sessions">Choose session</button></div></div>
         <div id="waterfall-bands" class="observatory-modes" role="group" aria-label="Recorded bands"></div>
         <div id="waterfall-stage" class="waterfall-stage"><div class="visual-empty">Choose a session to open its waterfalls.</div></div>
         <div class="visual-status"><span id="waterfall-status" role="status">No session selected</span><span id="waterfall-detail"></span></div>
@@ -606,7 +606,7 @@
             <label>Import observed trace<input id="traceback-trace-file" type="file" accept=".json"></label><label>Observed samples<textarea id="traceback-trace" rows="6" spellcheck="false" placeholder="[[1797192000,401500100], …]"></textarea></label>
             <label>Maximum element age (days)<input id="traceback-max-age" type="number" min="0.01" max="30" step="0.1" value="7"></label><button id="traceback-compare">Compare frozen capture</button>
           </details>
-          <p id="traceback-job-status" role="status"></p><div id="traceback-job-result"></div><div id="traceback-ranking"></div>
+          <p id="traceback-job-status" role="status"></p><div id="traceback-job-result"></div><div id="traceback-ranking"></div><div id="traceback-evidence"></div>
           <p id="traceback-status" role="status"></p><div id="traceback-result"></div>
         </section>
         <p id="satellite-state" role="status">Loading local satellite reference…</p>

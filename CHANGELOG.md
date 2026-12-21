@@ -162,3 +162,4 @@ Versions 1.7.0 to 1.13.0 are recorded section by section in the
 - Dossiers and exported reports carry a source register (provider, role, link, snapshot, SHA-256) and method references.
 - The Atlas "Traceback" action pre-fills the object and session and lists the traces.
 - New waterfall pages store the exact time origin (`t_ref_unix`).
+- Finished comparisons plot the observed trace against the three lowest-RMS candidates, with a table, residual CSV download and a Doppler studio link; the Waterfall view has a Traceback button for the band on screen.
