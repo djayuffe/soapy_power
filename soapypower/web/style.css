@@ -1146,3 +1146,8 @@ html[data-theme="dark"] .app-header{background:#0d1218;border-bottom:1px solid #
 .atlas-panel:not(.atlas-fx-off) .atlas-chip input:checked + span { box-shadow:0 0 10px -2px var(--chip, #76cadb); }
 .atlas-fx-off #atlas-sky-fx { display:none; }
 @media (prefers-reduced-motion: reduce) { .atlas-panel .atlas-tile, .atlas-panel .atlas-tile::before, .atlas-panel .atlas-stage::after { animation:none !important; } }
+
+.waterfall-stage { height:82vh; min-height:520px; background:#070b14; border:1px solid var(--line); border-radius:8px; overflow:hidden; position:relative; }
+.waterfall-frame { display:block; width:100%; height:100%; border:0; background:#070b14; }
+.waterfall-panel .visual-empty { color:#b9c9d8; }
+@media(max-width:850px) { .waterfall-stage { height:70vh; min-height:400px; } }

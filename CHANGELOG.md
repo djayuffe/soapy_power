@@ -8,6 +8,7 @@
 
 ### Added
 
+- Universal waterfall: the interactive waterfall viewer is now one shared module (`soapypower/waterfall_view.py` and `web/waterfall/viewer.html`) used by every analyser, instead of a template copied into each tool. A new Waterfall view in the console (main menu, Selected session and the hub) lists every band a session has published, such as "VHF 137-138 MHz (weather sats, Orbcomm, CubeSat)", as one tab per band with zoom, pan, candidates and tracks, through `/api/waterfalls`. Existing pages work without regeneration. `python -m soapypower.waterfall_view SESSION_DIR` prints the same listing.
 - Atlas: Focus, Wide and Fullscreen layouts; an action row that carries the selected satellite into the Doppler studio, Sky POV, radio, traceback and IQ panels; and optional effects (animated sky with a sweep, star field and comet tail on the selected satellite, count-up tiles, glow). Effects can be turned off and are off for reduced-motion systems.
 - Doppler studio: a main-menu button that opens a GeoQFH page with the predicted Doppler curve, Doppler rate, Doppler against elevation and a tuning plan for the selected pass, with CSV export of both and an optional measured-carrier overlay showing the residual and its RMS. The carrier, receiver bandwidth, allowed tuning error and plan step are adjustable.
 - `soapy_power_iq` console script for the raw IQ recorder, and `docs/TOOLS.md` listing every script in `tools/` by role, with a test that fails when a script is added without an entry.

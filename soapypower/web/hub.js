@@ -20,6 +20,7 @@ const HUB = [
   ['Analyse', [
     ['Evidence observatory', 'Seven recorded-radio 3D views', {view: 'observatory'}],
     ['Doppler evidence', 'Recorded carrier tracks against saved orbit geometry', {view: 'observatory', mode: 'doppler'}],
+    ['Waterfall', 'Interactive waterfall per recorded band: zoom, pan, candidates, tracks', {view: 'waterfall'}],
     ['Session atlas', 'Frequency, time and sky position on one clock', {view: 'atlas'}],
     ['Visualizations', 'Figures, interactive reports and exports', {view: 'visuals'}]
   ]],

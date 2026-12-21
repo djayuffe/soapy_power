@@ -151,7 +151,7 @@ Each `analysis/part-NN/` is one capture partition analysed by `analyze_superscan
 
 - `superscan_analysis.pdf`, with one page per band plus Doppler, identification, passes and timing pages
 - PNGs of each page
-- an interactive `superscan_waterfall_*.html` per band
+- an interactive `superscan_waterfall_*.html` per band, written by `soapypower/waterfall_view.py` and listed per session in the console's Waterfall view
 - `superscan_{tracks,lines,events,passes}.csv`
 - `superscan_summary.json`
 

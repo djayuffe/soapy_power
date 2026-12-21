@@ -873,8 +873,6 @@ def timing_page(A, pdf, out, tag):
 def viewer(A, Bd, out, tag):
     S = Bd['S']; f = S['f']
     R = S['B']; q, top = hw.quantize(R)
-    import base64, gzip
-    blob = base64.b64encode(gzip.compress(q.tobytes(), 9)).decode('ascii')
     hops = list(S['hops']); hopcol = [hops.index(h) if h>=0 else -1 for h in S['hop']]
     Tm = [[round(float(x - A['t_ref']), 3) if np.isfinite(x) else None for x in row] for row in S['T0']]
     tr_meta = []
@@ -894,8 +892,7 @@ def viewer(A, Bd, out, tag):
                 records=A['info']['records'], cands=[dict(f=round(c['f_mhz'], 5), db=round(c['excess_db'], 2), pct=round(c['sweeps_pct']), off=0) for c in Bd['lines']],
                 events=[dict(f=round(e['f_mhz'], 5), db=round(e['peak_db'], 1), t0=round(e['t_start_s']), t1=round(e['t_end_s'])) for e in Bd['events']],
                 tracks=tr_meta, luts={k: hw._lut(k) for k in ('inferno', 'viridis', 'magma', 'gray')}, centre_khz=A['cfg'].get('dc_exclude_hz', 1e5) / 1e3)
-    html = hw.VIEWER.replace('__META__', json.dumps(meta, separators=(',', ':'))).replace('__DATA__', blob).replace('__TITLE__', meta['title'])
-    name = f'{tag}_waterfall_{slug(Bd["band"]["name"])}.html'; (out / name).write_text(html, encoding='utf-8'); return name
+    name = f'{tag}_waterfall_{slug(Bd["band"]["name"])}.html'; hw.wv.write_viewer(out / name, meta, q.tobytes()); return name
 
 
 @nan_gaps_expected

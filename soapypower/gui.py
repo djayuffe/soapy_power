@@ -1169,6 +1169,13 @@ class Control:
             pass
         return None
 
+    def waterfalls(self, name):
+        """Interactive waterfall pages (one per band) published inside a session, for the console's Waterfall view."""
+        from soapypower.waterfall_view import list_waterfalls
+
+        folder = self.session(name)
+        return dict(session=name, waterfalls=list_waterfalls(folder), reportable=bool(self.report_link(folder)))
+
     def atlas(self, name):
         """The run-level atlas of a session (tools/session_synthesis.py) as one JSON reply for the console.
 
@@ -2496,6 +2503,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/overview.js',
                 '/visuals.js',
                 '/observatory.js',
+                '/waterfall.js',
                 '/diagnostics.js',
                 '/style.css',
             ):
@@ -2664,6 +2672,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
             elif url.path == '/api/atlas':
                 self.send(200, control.atlas(parse_qs(url.query).get('id', [''])[0]))
+            elif url.path == '/api/waterfalls':
+                self.send(200, control.waterfalls(parse_qs(url.query).get('id', [''])[0]))
             elif url.path.startswith('/artifacts/'):
                 from soapypower.gui_jobs import artifact
 

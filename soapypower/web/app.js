@@ -347,6 +347,7 @@ function renderEmpty() {
   $('report-link').hidden = true;
   $('observatory-link').hidden = true;
   $('open-atlas').hidden = true;
+  $('open-waterfall').hidden = true;
   $('open-expert-job').hidden = true;
   $('control-status').hidden = true;
   $('progress-bar').style.width = '0%';
@@ -377,6 +378,7 @@ function renderDetail() {
   report.hidden = !session.report_url?.startsWith('/files/');
   if (!report.hidden) report.href = session.report_url;
   $('open-atlas').hidden = !session.atlas;
+  $('open-waterfall').hidden = !session.report_url;
   const percent = finite(session.requested_s) && session.requested_s > 0 && finite(session.credited_s)
     ? Math.min(100, 100 * session.credited_s / session.requested_s) : null;
   $('progress-bar').style.width = `${percent ?? 0}%`;
