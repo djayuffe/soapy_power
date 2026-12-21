@@ -86,6 +86,16 @@ def test_listing_is_sorted_contained_and_ignores_other_files(tmp_path):
     assert wv.list_waterfalls(tmp_path / 'missing') == []
 
 
+def test_pages_in_part_folders_are_listed_with_their_part(tmp_path):
+    folder = tmp_path / 'sess-2'
+    for part in ('part-01', 'part-02'):
+        (folder / 'analysis' / part).mkdir(parents=True)
+        wv.write_viewer(folder / 'analysis' / part / 'superscan_waterfall_vhf_137_138_mhz.html', meta(), bytes(24))
+    rows = wv.list_waterfalls(folder)
+    assert [r['part'] for r in rows] == ['part-01', 'part-02'] and len({r['slug'] for r in rows}) == 2
+    assert rows[1]['url'] == '/files/sess-2/analysis/part-02/superscan_waterfall_vhf_137_138_mhz.html'
+
+
 def test_real_published_session_lists_the_vhf_band():
     folder = ROOT / 'docs' / 'results' / NAME
     if not folder.is_dir():

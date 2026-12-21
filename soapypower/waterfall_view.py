@@ -18,6 +18,7 @@ from urllib.parse import quote
 TEMPLATE = Path(__file__).with_name('web') / 'waterfall' / 'viewer.html'
 REQUIRED = ('title', 'rows', 'cols', 'f0', 'step', 'keep', 'nh', 'T', 'qlo', 'qstep', 'qlin', 'qtop', 'luts')
 PAGE_GLOB = '*waterfall*.html'
+MAX_DEPTH = 3          # analysis/part-01/superscan_waterfall_*.html
 FOLDERS = ('analysis', 'report')
 META_OPEN = '<script id="meta" type="application/json">'
 _cache = {}
@@ -86,7 +87,8 @@ def slug(name):
     return re.sub(r'[^a-z0-9]+', '_', str(name).lower()).strip('_') or 'band'
 
 
-def summarise(path, session):
+def summarise(path, session, base):
+    rel = path.relative_to(base)
     meta = read_meta(path)
     if not meta or 'rows' not in meta:
         return None
@@ -94,7 +96,8 @@ def summarise(path, session):
     tracks = meta.get('tracks') or []
     return dict(
         name=path.name,
-        slug=slug(re.sub(r'^.*?_waterfall_?', '', path.stem) or meta.get('title', path.stem)),
+        slug=(slug(rel.parent.as_posix()) + '_' if rel.parent.parts else '') + slug(re.sub(r'^.*?_waterfall_?', '', path.stem) or meta.get('title', path.stem)),
+        part=rel.parent.as_posix() if rel.parent.parts else '',
         title=str(meta.get('title') or path.stem),
         start=meta.get('start'),
         f0_mhz=round(f0, 6),
@@ -109,7 +112,7 @@ def summarise(path, session):
         tracks=sum(1 for t in tracks if t.get('kind') != 'predicted'),
         predicted=sum(1 for t in tracks if t.get('kind') == 'predicted'),
         bytes=path.stat().st_size,
-        url='/files/' + quote(session) + '/' + path.parent.name + '/' + quote(path.name),
+        url='/files/' + quote(session) + '/' + quote(base.name + '/' + rel.as_posix()),
     )
 
 
@@ -128,7 +131,7 @@ def list_waterfalls(folder):
         try:
             if not base.is_dir() or not base.resolve().is_relative_to(root):
                 continue
-            pages = sorted(base.glob(PAGE_GLOB))
+            pages = sorted(p for p in base.rglob(PAGE_GLOB) if len(p.relative_to(base).parts) <= MAX_DEPTH)
         except OSError:
             continue
         for path in pages:
@@ -141,13 +144,13 @@ def list_waterfalls(folder):
                 if key not in _cache:
                     if len(_cache) > 256:
                         _cache.clear()
-                    _cache[key] = summarise(path, folder.name)
+                    _cache[key] = summarise(path, folder.name, base)
                 row = _cache[key]
             except (OSError, RuntimeError):
                 continue
             if row:
                 rows.append(dict(row))
-    rows.sort(key=lambda r: (r['f0_mhz'], r['name']))
+    rows.sort(key=lambda r: (r['f0_mhz'], r['part'], r['name']))
     return rows
 
 
