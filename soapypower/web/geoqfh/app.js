@@ -654,6 +654,16 @@ function selectSat(id, passKey) {
   App.selPass = passKey || (P.find(p => p.los >= App.t) || P[0])?.key || null;
   Bus.emit('select');
 }
+/* A satellite chosen elsewhere in the console (Atlas actions) is selected here once the passes are ready. */
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.data?.type !== 'soapy-select-sat') return;
+  const want = String(event.data.norad); let tries = 0;
+  const apply = () => {
+    const hit = App.passes.find(p => String(p.id) === want);
+    if (hit) selectSat(hit.id); else if (++tries < 40) setTimeout(apply, 500);
+  };
+  apply();
+});
 const selectedPass = () => App.passes.find(p => p.key === App.selPass) || null;
 const selectedSat = () => App.sats.find(s => s.id === App.selected) || null;
 function refreshNow() {

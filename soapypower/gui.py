@@ -2485,6 +2485,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/worldmap.js',
                 '/horizon.js',
                 '/atlas.js',
+                '/atlas-fx.js',
                 '/sessions.js',
                 '/console.js',
                 '/theme.js',

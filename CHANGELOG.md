@@ -8,6 +8,7 @@
 
 ### Added
 
+- Atlas: Focus, Wide and Fullscreen layouts; an action row that carries the selected satellite into the Doppler studio, Sky POV, radio, traceback and IQ panels; and optional effects (animated sky with a sweep, star field and comet tail on the selected satellite, count-up tiles, glow). Effects can be turned off and are off for reduced-motion systems.
 - Doppler studio: a main-menu button that opens a GeoQFH page with the predicted Doppler curve, Doppler rate, Doppler against elevation and a tuning plan for the selected pass, with CSV export of both and an optional measured-carrier overlay showing the residual and its RMS. The carrier, receiver bandwidth, allowed tuning error and plan step are adjustable.
 - `soapy_power_iq` console script for the raw IQ recorder, and `docs/TOOLS.md` listing every script in `tools/` by role, with a test that fails when a script is added without an entry.
 - "All features" hub on the overview. It groups every console view, the scan, probe, workbench and diagnostics dialogs, the IQ, radio and traceback panels, and all 13 GeoQFH pages, with live queue, session and command counts. A test fails if a view or GeoQFH page has no entry.

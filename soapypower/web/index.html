@@ -26,6 +26,7 @@
     <script defer src="/worldmap.js"></script>
     <script defer src="/horizon.js"></script>
     <script defer src="/atlas.js"></script>
+    <script defer src="/atlas-fx.js"></script>
     <script defer src="/sessions.js"></script>
     <script defer src="/console.js"></script>
     <script defer src="/overview.js"></script>
@@ -509,6 +510,10 @@
             <span class="badge" id="atlas-badge">NO SESSION</span>
             <a class="ghost small" id="atlas-pdf" target="_blank" rel="noopener" hidden>Synthesis PDF</a>
             <a class="ghost small" id="atlas-standalone" target="_blank" rel="noopener" hidden title="The same atlas as one file, for sharing with the report">Standalone</a>
+            <button class="ghost small" id="atlas-focus" aria-pressed="false" title="Hide the summary, readout and figures so the timeline fills the view">Focus</button>
+            <button class="ghost small" id="atlas-wide" aria-pressed="false" title="Give the timeline the full width; sky and readout move below">Wide</button>
+            <button class="ghost small" id="atlas-fullscreen" title="Show the atlas full screen">Fullscreen</button>
+            <button class="ghost small" id="atlas-fx" aria-pressed="true" title="Animated sky, count-up tiles and glow. Off when the system asks for reduced motion.">Effects</button>
             <button class="ghost small" id="atlas-reset" disabled>Reset view</button>
           </div>
         </div>
@@ -532,8 +537,12 @@
               <p class="subtle atlas-keys">Drag: zoom (a tall box also zooms frequency) · ⌘/Ctrl + wheel: zoom · Shift + wheel: pan · double-click: whole run · ← → + − 0 · N / P: passes · Esc · click a mark to pin it</p>
             </div>
             <aside class="atlas-side">
-              <canvas id="atlas-sky" role="img" aria-label="Sky plot of the passes in the visible window, North up, zenith at center; rings mark each satellite at the cursor time."></canvas>
+              <div class="atlas-skywrap"><canvas id="atlas-sky" role="img" aria-label="Sky plot of the passes in the visible window, North up, zenith at center; rings mark each satellite at the cursor time."></canvas><canvas id="atlas-sky-fx" aria-hidden="true"></canvas></div>
               <p class="subtle" id="atlas-sky-note">—</p>
+              <div class="atlas-actions" id="atlas-actions" role="group" aria-labelledby="atlas-actions-label">
+                <span id="atlas-actions-label" class="subtle">Select a satellite to continue elsewhere</span>
+                <div><button class="ghost small" data-act="doppler" disabled title="Predicted Doppler, rate and tuning plan">Doppler studio</button><button class="ghost small" data-act="pov" disabled title="Sky view from the antenna">Sky POV</button><button class="ghost small" data-act="radio" disabled>Radio</button><button class="ghost small" data-act="traceback" disabled>Traceback</button><button class="ghost small" data-act="iq" disabled>Record IQ</button></div>
+              </div>
               <div class="atlas-readout-head"><strong id="atlas-readout-title">Readout</strong><span><button class="ghost small" id="atlas-pass-prev" disabled aria-label="Previous pass">◀ Pass</button><button class="ghost small" id="atlas-pass-next" disabled aria-label="Next pass">Pass ▶</button></span></div>
               <dl class="atlas-readout" id="atlas-readout" aria-live="polite"></dl>
               <div class="table-scroll atlas-sats"><table><thead><tr><th>SATELLITE</th><th>NORAD</th><th>DET.</th><th>PASSES</th></tr></thead><tbody id="atlas-sats"></tbody></table></div>
