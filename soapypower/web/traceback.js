@@ -213,6 +213,8 @@ async function tracebackFromWaterfall(session,pageURL){
 
 // Entry point for the all-sessions view: one named trace of one session.
 async function tracebackFromMeta(session,id,norad){
+  // select it in the console too: the automatic trace search follows the selected session and would replace this one
+  if(session!==model.selected){model.awaiting=null;selectSession(session);renderSessions();refresh();}
   setConsoleView('satellites');tracebackReveal();
   tracebackUI.autoSession=session;$('traceback-session').value=session;$('traceback-reference').value='capture';
   if(norad!=null)$('traceback-object').value=String(norad);

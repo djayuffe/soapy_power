@@ -222,5 +222,7 @@ $('find').addEventListener('input', e => { state.find = e.target.value; table();
 new ResizeObserver(() => { W = space.clientWidth; H = space.clientHeight; wake(); size(); }).observe(space.parentElement);
 new ResizeObserver(size).observe(document.querySelector('main'));
 new IntersectionObserver(e => { visible = e[0].isIntersecting; if (visible) wake(); }).observe(space);
-document.addEventListener('visibilitychange', wake);
+document.addEventListener('visibilitychange', () => { wake(); size(); });
+// a page loaded in a background tab gets no resize notices, so its first (narrow) height would stick
+for (const ms of [250, 1000, 3000]) setTimeout(size, ms);
 W = space.clientWidth; H = space.clientHeight; words(); controls(); chance(); select(state.norad, false); size();
