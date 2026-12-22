@@ -12,8 +12,9 @@ A session takes part when it has a report and a frozen reference (`reference/qth
    frequency, was above the horizon, and has usable elements in that session's own reference. One carrier is fitted. It
    must lie within 20 ppm of the listed downlink.
 2. The orbit must explain the frequency change. A fit hardly better than a flat line is left out.
-3. The same trace is fitted at 99 random wrong times within a day, and at 999 if none of those fits as well. The
-   probability of chance is `(wrong times that fit as well + 1) / (wrong times + 1)`.
+3. The same trace is fitted at up to 999 random wrong times within a day, stopping early once 10 of them fit as well.
+   The probability of chance is `(hits + 1) / (wrong times + 1)`, or `hits / wrong times` after an early stop
+   (Besag and Clifford, Biometrika 78, 1991).
 4. The Benjamini-Hochberg procedure keeps the expected share of false matches at 5%.
 5. If another satellite fits within 1.5 times the error, the trace is marked "Several satellites fit" and is not pooled.
 

@@ -18,10 +18,10 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
 C = 299792458.0
 MAX_PPM = 20.0            # listed downlink to fitted carrier: both oscillators together
-CONTROLS = (99, 999)      # wrong times tried first, and for traces that beat all of them
+CONTROLS, ENOUGH = 999, 10  # wrong times per trace; stop early once this many fit as well (Besag and Clifford 1991)
 MAX_FIT_POINTS = 60
 FDR = 0.05
 UNIQUE_RATIO = 1.5        # another satellite within this factor of the best error leaves the match shared
@@ -170,15 +170,12 @@ def study(trace, database, qth, sd, seed):
         # a slow orbit always "fits" a nearly flat line, at wrong times too, so the controls alone would not catch it
         return dict(row, p=1.0, controls=0, best=None, reason='no listed orbit explains the frequency change')
     rng, done, hits, chance = np.random.default_rng(seed), 0, 0, []
-    for total in CONTROLS:
-        while done < total:
-            shift = float(rng.uniform(1500, 86400) * rng.choice((-1, 1)))
-            value = float(fit(orbits, t + shift, f)[0].min())
-            hits += bool(value <= rms[best])
-            chance.append(value)
-            done += 1
-        if hits:
-            break
+    while done < CONTROLS and hits < ENOUGH:
+        shift = float(rng.uniform(1500, 86400) * rng.choice((-1, 1)))
+        value = float(fit(orbits, t + shift, f)[0].min())
+        hits += bool(value <= rms[best])
+        chance.append(value)
+        done += 1
     s = pool_[best]
     el, az, _, _ = sd.topo(s['l1'], s['l2'], t, qth)
     step = max(1, len(t) // 24)
@@ -187,7 +184,7 @@ def study(trace, database, qth, sd, seed):
     g = 1 - sd.topo(s['l1'], s['l2'], t, qth)[3] / C
     others = [dict(norad=pool_[i]['norad'], name=pool_[i]['name'], rms_hz=float(rms[i])) for i in order[1:6] if np.isfinite(rms[i])]
     finite = sorted(v for v in chance if math.isfinite(v))
-    return dict(row, p=(hits + 1) / (done + 1), controls=done, controls_as_good=hits, chance_median_hz=finite[len(finite) // 2] if len(finite) * 2 > len(chance) else None,
+    return dict(row, p=hits / done if hits >= ENOUGH else (hits + 1) / (done + 1), controls=done, controls_as_good=hits, chance_median_hz=finite[len(finite) // 2] if len(finite) * 2 > len(chance) else None,
                 best=dict(norad=s['norad'], name=s['name'], rms_hz=float(rms[best]), carrier_hz=float(carrier[best]), listed_hz=float(listed[best]),
                           offset_ppm=float((carrier[best] - listed[best]) / listed[best] * 1e6), offset_sigma_ppm=float(max(rms[best], row['scatter_hz'] or 0) / math.sqrt(len(t)) / listed[best] * 1e6),
                           timing=shift, element_age_days=check.get('tle_age_days_at_scan_midpoint'),
@@ -314,7 +311,7 @@ def combine(studies):
     return dict(schema='soapy-meta-analysis-v1', generated_utc=dt.datetime.now(dt.timezone.utc).isoformat(), sessions=per_session, traces=rows, satellites=satellites, lines=lines, clock=clock, stability=stability, coverage=dict(heard=len(satellites), once=once, twice=twice, unseen_at_least=unseen),
                 timing=pool([a for a, _ in timed], [b for _, b in timed]) if timed else None,
                 totals=dict(sessions=len(studies), traces=len(rows), tested=sum(bool(r['best']) for r in rows), satellites=len(satellites), passes=sum(len(s['passes']) for s in satellites),
-                            controls=sum(r['controls'] for r in rows), disputed=sum(r['agrees'] is False and r['grade'] == 'matched' for r in rows),
+                            controls=sum(r['controls'] for r in rows), named=sum(bool(r['report_name']) and r['grade'] == 'matched' for r in rows), disputed=sum(r['agrees'] is False and r['grade'] == 'matched' for r in rows),
                             unsupported=sum(bool(r['report_name']) and r['grade'] in ('chance', 'untested') for r in rows), new=sum(not r['report_name'] and r['grade'] == 'matched' for r in rows), **{k: grades.get(k, 0) for k in ('matched', 'shared', 'chance', 'untested')}),
                 method=dict(max_ppm=MAX_PPM, controls=CONTROLS, false_discovery_rate=FDR, unique_ratio=UNIQUE_RATIO, pass_gap_s=PASS_GAP_S),
                 limitations=['A match means that this orbit and listed frequency explain the trace far better than wrong times do. It is not a decoded identity.',

@@ -208,7 +208,7 @@ function table() {
 function words() {
   const t = DATA.totals, c = DATA.clock, g = DATA.stability, m = DATA.timing, v = DATA.coverage;
   $('lead').textContent = `${plural(t.satellites, 'satellite')} matched over ${plural(t.passes, 'pass', 'passes')} in ${used.length} of ${plural(t.sessions, 'session')}`;
-  $('lead-more').textContent = `${plural(t.matched, 'trace')} of ${t.traces.toLocaleString('en')} fit an orbit far better than ${t.controls.toLocaleString('en')} control fits at wrong times did. At this threshold, about ${Math.max(1, Math.round(t.matched * DATA.method.false_discovery_rate))} of them may still be false.`;
+  $('lead-more').textContent = `${plural(t.matched, 'trace')} of ${t.traces.toLocaleString('en')} fit an orbit far better than ${t.controls.toLocaleString('en')} control fits at wrong times did. At this threshold, about ${Math.max(1, Math.round(t.matched * DATA.method.false_discovery_rate))} of them may still be false.` + (t.named ? ` The session reports had already named ${t.named} of them, and this blind test ${t.disputed ? `disagrees on ${t.disputed}` : 'agrees on every one'}.` : '') + (t.unsupported ? ` ${plural(t.unsupported, 'other name')} in the reports ${t.unsupported === 1 ? 'is' : 'are'} not backed up here.` : '');
   const facts = [['Matched traces', t.matched], ['Returned in another pass', DATA.satellites.filter(s => s.passes.length > 1).length], ['Same downlink repeats within', g ? num(g.sd_ppm, 2) + ' ppm' : '—'], ['Average offset', c ? sign(c.mean) + ' ppm' : '—'], ['Average pass timing', m ? sign(m.mean, 1) + ' s' : '—'], ['Not yet heard, at least', v && v.twice ? Math.round(v.unseen_at_least) : '—']];
   $('facts').replaceChildren(...facts.map(([k, x]) => el('div', {}, el('dt', {text: k}), el('dd', {text: x}))));
   $('offset-text').textContent = (c?.low != null ? `Averaged over satellites the carriers sit ${sign(c.mean)} ppm from their listed frequencies (95% interval ${sign(c.low)} to ${sign(c.high)}, shaded). ` : '') + (c?.low != null ? c.low <= 0 && c.high >= 0 ? 'That is compatible with no receiver error. ' : 'That suggests a receiver error, unless the transmitters share one. ' : '')
@@ -220,6 +220,7 @@ function words() {
 function size() { if (embedded) parent.postMessage({type: 'soapy-meta-height', height: Math.ceil(document.querySelector('main').getBoundingClientRect().height)}, '*'); }
 $('find').addEventListener('input', e => { state.find = e.target.value; table(); });
 new ResizeObserver(() => { W = space.clientWidth; H = space.clientHeight; wake(); size(); }).observe(space.parentElement);
+new ResizeObserver(size).observe(document.querySelector('main'));
 new IntersectionObserver(e => { visible = e[0].isIntersecting; if (visible) wake(); }).observe(space);
 document.addEventListener('visibilitychange', wake);
 W = space.clientWidth; H = space.clientHeight; words(); controls(); chance(); select(state.norad, false); size();
