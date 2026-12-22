@@ -36,6 +36,7 @@ See the [release notes](docs/RELEASE_1.16.0.md).
 - Doppler tracks are no longer drawn on an incomplete last sweep, which hid most measured traces.
 - The console finds a Python that has the science packages, so predictions and traceback work after a standard macOS setup.
 - Report publication works more than once on Windows. Windows cannot rename over a directory link, so every update of a report, a satellite cache or the meta-analysis failed there.
+- Moving a scan to the trash or restoring it no longer fails when another program holds one of its files for a moment (seen on Windows), and a finished restore is not reported as failed because of leftover cleanup.
 - The oversized-request test now sends the token and really reaches the size limit.
 
 ## 1.15.1 - 2026-12-19

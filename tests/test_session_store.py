@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+from unittest import mock
 import plistlib
 import threading
 import time
@@ -76,7 +77,8 @@ def test_metadata_archive_trash_restore_preserve_capture(workspace):
     assert deleted['state'] == 'completed' and not folder.exists()
     assert c.catalog() == []
     assert c.store.snapshot()['trash'][0]['session'] == NAME
-    assert operation(c, 'restore', deleted['id'])['restored_session'] == NAME
+    restored = operation(c, 'restore', deleted['id'])
+    assert restored['state'] == 'completed' and restored['restored_session'] == NAME, restored
     assert (folder / 'features-on.jsonl').read_bytes() == before
     assert c.store.snapshot()['trash'] == []
 
@@ -696,3 +698,24 @@ def test_cleanup_failure_is_reported_and_releases_maintenance(workspace):
     assert 'cleanup failed' in state['error'] and 'staging removal failed' in state['error']
     assert not c.store.active()
     assert operation(c, 'archive')['state'] == 'completed'
+
+
+def test_a_file_held_for_a_moment_does_not_fail_trash_or_restore(workspace):
+    c, folder = workspace
+    holds = 3 if os.name == 'nt' else 0  # only Windows refuses to rename a file that is open elsewhere
+    real, busy = os.replace, dict(left=holds)
+
+    def held(source, target):
+        if Path(source).name in (NAME, 'session') and busy['left']:
+            busy['left'] -= 1
+            raise PermissionError(13, 'in use by another process')
+        return real(source, target)
+
+    with mock.patch('soapypower.filelock.os.replace', side_effect=held):
+        deleted = operation(c, 'delete')
+        assert deleted['state'] == 'completed', deleted
+        busy['left'] = holds
+        with mock.patch('soapypower.session_store.shutil.rmtree'):  # the emptied entry cannot be removed yet
+            restored = operation(c, 'restore', deleted['id'])
+    assert restored['state'] == 'completed' and restored['restored_session'] == NAME, restored
+    assert folder.is_dir() and c.store.snapshot()['trash'] == []

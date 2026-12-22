@@ -13,6 +13,7 @@ import time
 import uuid
 import zipfile
 
+from soapypower.filelock import replace
 from soapypower.gui_service import atomic_json, file_lock, read_state
 
 SESSION = re.compile(r'^(superscan|hopscan|fullrange|baseline|bladerf|suite|okt|expert)-[A-Za-z0-9_-]{1,112}$')
@@ -371,7 +372,7 @@ class Store:
                 ),
             )
             try:
-                os.replace(folder, entry / 'session')
+                replace(folder, entry / 'session')
             except BaseException:
                 shutil.rmtree(entry)
                 raise
@@ -385,8 +386,9 @@ class Store:
                 raise ValueError('A session with that name already exists; no files were overwritten')
             if not (entry / 'session').is_dir():
                 raise ValueError('Trash entry not found')
-            os.replace(entry / 'session', target)
-            shutil.rmtree(entry)
+            replace(entry / 'session', target)
+            # the session is back; an entry without one is not listed and the startup sweep removes what is left
+            shutil.rmtree(entry, ignore_errors=True)
             return dict(restored_session=target.name)
         elif action == 'pack':
             return self.pack(folder, dest, update)
@@ -536,7 +538,7 @@ class Store:
             if partial.stat().st_size > MAX_UPLOAD:
                 raise ValueError('Compressed session exceeds the 16 GiB transport limit')
             self.check_cancel()
-            os.replace(partial, final)
+            replace(partial, final)
         finally:
             partial.unlink(missing_ok=True)
         return dict(
@@ -683,7 +685,7 @@ class Store:
                 if target.exists():
                     raise ValueError('Session name appeared during import; no overwrite')
                 self.check_cancel()
-                os.rename(output, target)
+                replace(output, target)
                 return dict(restored_session=name, files_done=len(files), files_total=len(files))
         finally:
             shutil.rmtree(staging, ignore_errors=True)

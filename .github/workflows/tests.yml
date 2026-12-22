@@ -20,7 +20,7 @@ jobs:
           - {os: windows-latest, python: '3.12'}
           # Apple Silicon with the Python the macOS runner uses (Homebrew 3.13). Hosted arm64 capacity is
           # short: a job that is "not acquired" within 15 min fails and has to be re-run.
-          - {os: macos-latest, python: '3.13'}
+          - {os: macos-15, python: '3.13'}
           # Intel macOS (image supported until Aug 2027).
           - {os: macos-15-intel, python: '3.12'}
     runs-on: ${{ matrix.os }}
