@@ -116,6 +116,17 @@ def summarise(path, session, base):
     )
 
 
+def _pages(directory, root, depth=1):
+    """Pages by their published path: part-NN is a link to its current generation, so links are followed (inside root
+    only) and hidden folders, which hold every generation including superseded ones, are not searched."""
+    out = sorted(directory.glob(PAGE_GLOB))
+    if depth < MAX_DEPTH:
+        for child in sorted(directory.iterdir()):
+            if not child.name.startswith('.') and child.is_dir() and child.resolve().is_relative_to(root):
+                out += _pages(child, root, depth + 1)
+    return out
+
+
 def list_waterfalls(folder):
     """Every interactive waterfall page published inside the session folder, lowest frequency first.
 
@@ -131,7 +142,7 @@ def list_waterfalls(folder):
         try:
             if not base.is_dir() or not base.resolve().is_relative_to(root):
                 continue
-            pages = sorted(p for p in base.rglob(PAGE_GLOB) if len(p.relative_to(base).parts) <= MAX_DEPTH)
+            pages = _pages(base, base.resolve())
         except OSError:
             continue
         for path in pages:
@@ -140,7 +151,7 @@ def list_waterfalls(folder):
                 if not path.is_file() or not real.is_relative_to(base.resolve()):
                     continue
                 stat = real.stat()
-                key = (str(real), stat.st_mtime_ns, stat.st_size)
+                key = (str(path), stat.st_mtime_ns, stat.st_size)
                 if key not in _cache:
                     if len(_cache) > 256:
                         _cache.clear()

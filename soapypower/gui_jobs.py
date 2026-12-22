@@ -257,8 +257,9 @@ def validate_cli(payload, sessions):
 
 
 def preflight(payload, repo, sessions):
-    candidate = Path(sessions) / '.venv/bin/python'
-    python = str(candidate) if candidate.is_file() else sys.executable
+    from soapypower.interpreter import science_python
+
+    python = science_python(sessions)
     result = subprocess.run(
         [python, '-m', 'soapypower.gui_jobs', '--validate', '--repo', str(repo), '--sessions', str(sessions)],
         input=json.dumps(payload, allow_nan=False),

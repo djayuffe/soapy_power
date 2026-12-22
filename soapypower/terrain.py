@@ -786,8 +786,9 @@ class TerrainService:
         self.repo, self.sessions = Path(repo), Path(sessions)
 
     def python(self):
-        candidate = self.sessions / '.venv/bin/python'
-        return str(candidate) if candidate.is_file() else sys.executable
+        from soapypower.interpreter import science_python
+
+        return science_python(self.sessions)
 
     def start(self, mode, settings, min_elevation_deg=None):
         import subprocess

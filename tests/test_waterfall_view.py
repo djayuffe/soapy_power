@@ -156,3 +156,20 @@ const rows=[{slug:'a'},{slug:'b'}];
 assert.equal(pick(rows,'b').slug,'b');assert.equal(pick(rows,'zzz').slug,'a');assert.equal(pick([],'a'),null);
 assert.equal(vm.runInContext("waterfallBand({f0_mhz:137,f1_mhz:138})",context),'137.000–138.000 MHz');
 ''', 'waterfall.js')
+
+
+def test_parts_are_listed_by_their_published_link_not_by_generation(tmp_path):
+    """Real sessions publish part-NN as a link to a hidden generation folder; superseded generations stay on disk."""
+    analysis = tmp_path / NAME / 'analysis'
+    for gen in ('generation-old', 'generation-new'):
+        folder = analysis / '.part-01-generations' / gen
+        folder.mkdir(parents=True)
+        wv.write_viewer(folder / 's_waterfall_vhf.html', meta(title=gen), bytes(24))
+    try:
+        (analysis / 'part-01').symlink_to('.part-01-generations/generation-new')
+        (analysis / 'escape').symlink_to(tmp_path)
+    except OSError:
+        pytest.skip('symlinks unavailable')
+    rows = wv.list_waterfalls(tmp_path / NAME)
+    assert [(r['part'], r['title'], r['url']) for r in rows] == [('part-01', 'generation-new', f'/files/{NAME}/analysis/part-01/s_waterfall_vhf.html')]
+    assert wv.page_path(tmp_path / NAME, rows[0]['url']).is_file()

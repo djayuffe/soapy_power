@@ -618,8 +618,9 @@ class SatelliteService:
         self.requested = None
 
     def python(self):
-        candidate = self.sessions / '.venv/bin/python'
-        return str(candidate) if candidate.is_file() else sys.executable
+        from soapypower.interpreter import science_python
+
+        return science_python(self.sessions)
 
     def command(self, mode):
         return [

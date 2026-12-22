@@ -157,6 +157,8 @@ Versions 1.7.0 to 1.13.0 are recorded section by section in the
 1.12.2. Versions up to 1.6.1 are the [upstream releases](https://github.com/xmikos/soapy_power/releases).
 
 ### Audit: fixes
+- Satellite predictions, traceback, terrain and preflight failed with "No module named 'numpy'" when the receiver setup had created `.venv-<python>` instead of `.venv`. Every worker now probes for a Python that has the modules.
+- Waterfall parts are listed by their published link; hidden and superseded report generations no longer show up.
 - Traceback evidence plot never drew: it read the candidates from the wrong level of `traceback.json`. It now shows offsets, residuals and the sky track with hover and keyboard readout.
 - GeoQFH Sun position was up to 1° off (satellite.js `sunPos`), which affected the terminator, sunlit flags, Sun separation and solar noise. Replaced and checked against Astronomy Engine (0.01°).
 - Atlas to GeoQFH hand-over failed once GeoQFH was open; it is now acknowledged and repeated until received.

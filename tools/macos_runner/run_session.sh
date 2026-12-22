@@ -135,7 +135,7 @@ if [ -n "$GUI_ACTION" ]; then
     finish "RESULT=gui_bad_port"; exit 2
   fi
   GPY=""
-  for candidate in "$OUTDIR/.venv/bin/python" /opt/homebrew/bin/python3 python3; do
+  for candidate in "$OUTDIR/.venv/bin/python" "$OUTDIR"/.venv-*/bin/python /opt/homebrew/bin/python3 python3; do
     if "$candidate" -c 'import sys;sys.exit(sys.version_info < (3,9))' >/dev/null 2>&1; then GPY="$candidate";break;fi
   done
   [ -n "$GPY" ] || { finish "RESULT=gui_needs_python_3_9";exit 1; }
@@ -201,7 +201,7 @@ satdb_refresh() {  # satdb_refresh [max_age_hours]: refresh $OUTDIR/satdb when m
 if [ "$(req_field satdb_refresh)" = 1 ]; then
   unset PYTHONPATH SOAPY_SDR_PLUGIN_PATH
   PY=""
-  for candidate in "$OUTDIR/.venv/bin/python" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
+  for candidate in "$OUTDIR/.venv/bin/python" "$OUTDIR"/.venv-*/bin/python /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
     if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then PY="$candidate"; break; fi
   done
   [ -n "$PY" ] || { finish "RESULT=satdb_refresh_needs_python_3_9"; exit 1; }
@@ -220,7 +220,7 @@ expert_run() {
 }
 if [ -n "$EXPERT" ]; then
   PY=""
-  for candidate in "$OUTDIR/.venv/bin/python" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
+  for candidate in "$OUTDIR/.venv/bin/python" "$OUTDIR"/.venv-*/bin/python /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 python3; do
     if "$candidate" -c 'import numpy, scipy, matplotlib' >/dev/null 2>&1; then PY="$candidate"; break; fi
   done
   [ -n "$PY" ] || { finish "RESULT=expert_missing_dependencies"; exit 1; }
