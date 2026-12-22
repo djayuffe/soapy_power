@@ -89,7 +89,8 @@ def bundle(destination, inputs=(), *, observatory=False):
     """Yield a private staging directory, publish only after successful completion.
 
     Legacy real directories are archived intact during the first migration. That
-    first migration has a brief name-availability gap; subsequent publication is atomic.
+    first migration has a brief name-availability gap; subsequent publication is atomic,
+    except on Windows, where every publication has that gap.
     Readers needing a consistent multi-file view should resolve the symlink once.
     """
     dest = Path(destination).absolute()
@@ -159,12 +160,21 @@ def bundle(destination, inputs=(), *, observatory=False):
             if dest.exists() and not dest.is_symlink():
                 archived = generations / ('legacy-' + uuid.uuid4().hex)
                 os.replace(dest, archived)
+            replaced = None
             try:
+                if os.name == 'nt' and dest.is_symlink():
+                    # Windows cannot rename over a directory link: move the old link aside, and back if this fails
+                    replaced = dest.parent / ('.' + dest.name + '-old-' + uuid.uuid4().hex)
+                    os.replace(dest, replaced)
                 os.replace(link, dest)
             except BaseException:
                 if archived is not None:
                     os.replace(archived, dest)
+                elif replaced is not None and replaced.is_symlink() and not dest.is_symlink():
+                    os.replace(replaced, dest)
                 raise
+            if replaced is not None:
+                replaced.unlink()
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
             raise

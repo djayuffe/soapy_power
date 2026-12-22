@@ -38,10 +38,10 @@ def test_foreign_host_and_origin_are_refused(server):  # noqa: F811
 
 
 def test_oversized_body_is_refused(server):  # noqa: F811
-    _, url = server
+    control, url = server
     try:
-        status, _, _ = raw(url, 'POST', '/api/plan', {'Content-Type': 'application/json', 'Origin': url}, b'{"x":"' + b'A' * (20 * 1024 * 1024) + b'"}')
-    except (BrokenPipeError, ConnectionResetError):
+        status, _, _ = raw(url, 'POST', '/api/plan', {'Content-Type': 'application/json', 'Origin': url, 'X-CSRF-Token': control.token}, b'{"x":"' + b'A' * (20 * 1024 * 1024) + b'"}')
+    except ConnectionError:
         return  # the server closed the connection without reading the body: refused
     assert status in (400, 413)
 

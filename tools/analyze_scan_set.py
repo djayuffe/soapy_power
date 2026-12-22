@@ -747,7 +747,9 @@ def generate(output, sessions, *, render_pdf=True):
 
         if report['parts']:
             report['space_weather'] = external_sources.conditions(
-                Path(sessions[0]).resolve().parent, min(p['first_unix'] for p in report['parts']), max(p['last_unix'] for p in report['parts'])
+                Path(sessions[0]).resolve().parent,
+                min(p['first_unix'] for p in report['parts']),
+                max(p['last_unix'] for p in report['parts']),
             )
 
         try:  # the run as a whole: never costs the per-partition report
@@ -800,7 +802,8 @@ def generate(output, sessions, *, render_pdf=True):
             for r in rejected
         )
         (stage / 'index.html').write_text(
-            scan_index.page(report, stage, synthesis_section(report.get('synthesis') or {}, stage), sections, evidence), encoding='utf-8'
+            scan_index.page(report, stage, synthesis_section(report.get('synthesis') or {}, stage), sections, evidence),
+            encoding='utf-8',
         )
     return report
 

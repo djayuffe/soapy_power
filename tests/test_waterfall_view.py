@@ -166,8 +166,8 @@ def test_parts_are_listed_by_their_published_link_not_by_generation(tmp_path):
         folder.mkdir(parents=True)
         wv.write_viewer(folder / 's_waterfall_vhf.html', meta(title=gen), bytes(24))
     try:
-        (analysis / 'part-01').symlink_to('.part-01-generations/generation-new')
-        (analysis / 'escape').symlink_to(tmp_path)
+        (analysis / 'part-01').symlink_to(Path('.part-01-generations', 'generation-new'), target_is_directory=True)
+        (analysis / 'escape').symlink_to(tmp_path, target_is_directory=True)
     except OSError:
         pytest.skip('symlinks unavailable')
     rows = wv.list_waterfalls(tmp_path / NAME)

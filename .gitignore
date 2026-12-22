@@ -8,3 +8,7 @@ MANIFEST
 
 # hardware experiment sessions (tools/macos_runner)
 sessions/
+
+.DS_Store
+# captures written to the checkout by hand
+/scan_*.jsonl
