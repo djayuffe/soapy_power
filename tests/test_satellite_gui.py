@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import sys
 import os
 from pathlib import Path
 import time
@@ -433,6 +434,7 @@ def test_prediction_requests_coalesce_while_cpu_child_is_running(local, monkeypa
             return json.dumps(dict(status='ready', passes=[], curves=[], catalog=[])), ''
         def poll(self):
             return 0
+    monkeypatch.setattr(sat.SatelliteService, 'python', lambda self: sys.executable)  # choosing one also starts processes
     monkeypatch.setattr(sat.subprocess, 'Popen', Child)
     service = sat.SatelliteService(ROOT, local)
     request = dict(session=None, lo_hz=100e6, hi_hz=200e6, seconds=120, frame_time=None)

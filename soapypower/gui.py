@@ -2830,10 +2830,11 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     if answer.returncode:
                         raise ValueError(answer.stderr[-1000:] or 'Packet decoding failed')
-                    self.send(200, json.loads(answer.stdout))
-                    return
+                    decoded = json.loads(answer.stdout)
                 finally:
-                    c.radio_decode_lock.release()
+                    c.radio_decode_lock.release()  # before the reply, so the next request is not refused as busy
+                self.send(200, decoded)
+                return
             c.action_lock.acquire()
             locked = True
             if request_id in c.responses:

@@ -679,7 +679,7 @@ window.addEventListener('message', event => {
       if (trace && showRecorded(frozenSat(want, trace.elements) || sat, trace)) return;
       if (hit) return selectSat(hit.id);
     }
-    if (++tries < 40) return void setTimeout(apply, 500);
+    if (App.computing || !App.computed || ++tries < 40) return void setTimeout(apply, 500);  // a large catalogue takes a while
     toast(sat ? `${cleanName(sat.name)} has no pass above the mask in the computed window` : `NORAD ${want} is not in the loaded catalogue`, 'warning');
   };
   apply();
