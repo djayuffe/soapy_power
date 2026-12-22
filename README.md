@@ -6,8 +6,15 @@ Supported SoapySDR devices include RTL-SDR, bladeRF, Ettus/USRP, Airspy, SDRplay
 
 Changes per release are in the [changelog](CHANGELOG.md); every guide and audit is listed in the [documentation index](docs/README.md).
 
-Latest release: **[v1.15.1](https://github.com/djayuffe/soapy_power/releases/tag/v1.15.1)**.
-Read the [release notes](docs/RELEASE_1.15.1.md) for the maintenance/CI fixes and included satellite radio, QFH and compressed-report features.
+Latest release: **[v1.16.0](https://github.com/djayuffe/soapy_power/releases/tag/v1.16.0)** ([release notes](docs/RELEASE_1.16.0.md)).
+
+![All sessions: matched satellite passes in 3D](docs/images/all-sessions.webp)
+
+| Session atlas | Interactive waterfall |
+|---|---|
+| ![Session atlas](docs/images/atlas.webp) | ![Interactive waterfall](docs/images/waterfall.webp) |
+
+The pictures show synthetic data. There are more in [screenshots](docs/SCREENSHOTS.md).
 
 ## Install
 
