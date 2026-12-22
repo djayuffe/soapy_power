@@ -14,6 +14,7 @@ The console's Workbench exposes the packaged command-line tools (`soapy_power`, 
 ## Superscan and hop-scan analysis (offline)
 
 - `analyze_superscan`, `analyze_hopscan`, `analyze_scan_set` — full analysis of a capture or set of captures.
+- `scan_index`: front page of the scan report (used by `analyze_scan_set`): satellites matched, every signal, then parts and files.
 - `deep_search`, `doppler_post`, `doppler_viz`, `superscan_id`, `sat_locate`, `hopscan_waterfall`, `waterfall_geometry`, `session_synthesis` — stages and helpers used by the three analysers above.
 - `satdb` — satellite database, pass and Doppler prediction; also used by the console's satellite views.
 

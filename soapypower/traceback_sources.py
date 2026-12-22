@@ -17,6 +17,8 @@ METHOD = [
          reference='F. R. Hoots and R. L. Roehrich, Spacetrack Report No. 3 (1980); D. A. Vallado et al., "Revisiting Spacetrack Report #3", AIAA 2006-6753.'),
     dict(topic='Doppler model', text='Observed frequency = carrier x (1 - range_rate / c); one carrier is fitted, with no clock shift or free drift.',
          reference='Standard first-order Doppler relation; c = 299792458 m/s.'),
+    dict(topic='Diagnostics', text='Point scatter from neighbouring samples; best timing offset with the carrier refitted; share of block-resampled traces won. None of them changes the ranking.',
+         reference='soapypower/trace_analysis.py'),
     dict(topic='Ranking', text='RMS of observed minus predicted Hz per eligible object, compared with the RMS of a constant carrier. Descriptive, not an identity probability.',
          reference='See the limitations listed in the dossier.'),
 ]

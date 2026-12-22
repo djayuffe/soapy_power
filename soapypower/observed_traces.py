@@ -1,15 +1,17 @@
 """Observed carrier traces a session has already measured, ready for satellite traceback.
 
-The tracks come from the session's published interactive waterfalls (soapypower.waterfall_view): each Doppler or
-drifting track is a list of (frequency, sweep row) points. Absolute UTC time of a point is the page's time origin plus the
-measured start time of that row in the hop the frequency belongs to. Nothing here opens a receiver."""
+Each report part keeps what its tracker measured in observatory-source.json: UTC at the middle of the dwell, frequency and
+level per point. Reports without that file fall back to the tracks drawn in their waterfall pages. Nothing here opens a
+receiver."""
 import datetime as dt
 import hashlib
+import json
 import math
 from pathlib import Path
 
 from soapypower import waterfall_view as wv
 
+SOURCE, MAX_SOURCE = 'observatory-source.json', 64 * 1024 * 1024
 MIN_POINTS, MIN_SPAN_S, MAX_SPAN_S, MAX_POINTS = 8, 30.0, 7200.0, 20000
 
 
@@ -26,18 +28,26 @@ def origin_unix(meta):
 
 
 def _points(meta, track, origin):
+    """[[unix_s, Hz], …] of a waterfall track: its own times when stored, else the middle of the cell's dwell."""
     f0, step, cols = float(meta['f0']), float(meta['step']), int(meta['cols'])
-    hopcol, T = meta.get('hopcol') or [], meta['T']
+    hopcol, T, end = meta.get('hopcol') or [], meta['T'], meta.get('Tend') or []
+    exact = track.get('t') if len(track.get('t') or []) == len(track.get('f') or []) else None
     out, last = [], -math.inf
-    for f_mhz, row in zip(track.get('f', []), track.get('r', [])):
+    for i, (f_mhz, row) in enumerate(zip(track.get('f', []), track.get('r', []))):
         if not (isinstance(f_mhz, (int, float)) and isinstance(row, int) and 0 <= row < len(T)) or not math.isfinite(f_mhz):
             continue
-        col = min(max(int(round((f_mhz - f0) / step)), 0), cols - 1)
-        hop = hopcol[col] if col < len(hopcol) and hopcol[col] is not None and hopcol[col] >= 0 else 0
-        try:
-            rel = T[row][hop]
-        except (IndexError, TypeError):
-            continue
+        if exact:
+            rel = exact[i]
+        else:
+            col = min(max(int(round((f_mhz - f0) / step)), 0), cols - 1)
+            hop = hopcol[col] if col < len(hopcol) and hopcol[col] is not None and hopcol[col] >= 0 else 0
+            try:
+                rel = T[row][hop]
+                stop = end[row][hop] if row < len(end) and hop < len(end[row]) else None
+                if rel is not None and stop is not None:
+                    rel = (rel + stop) / 2
+            except (IndexError, TypeError):
+                continue
         if rel is None or not math.isfinite(rel):
             continue
         t = origin + float(rel)
@@ -47,36 +57,92 @@ def _points(meta, track, origin):
     return out[:MAX_POINTS]
 
 
+def _usable(points):
+    span = points[-1][0] - points[0][0] if len(points) > 1 else 0.0
+    return len(points) >= MIN_POINTS and MIN_SPAN_S <= span <= MAX_SPAN_S
+
+
+def _row(ident, label, kind, page, points, precision, digest, basis, fallback):
+    return dict(id=ident, label=label, kind=kind, band=page['title'] if page else fallback, part=page.get('part', '') if page else ident.split('/')[1] if ident.count('/') > 1 else '',
+                page=page['url'] if page else None, samples=len(points), span_s=round(points[-1][0] - points[0][0], 1),
+                f_median_mhz=round(sorted(p[1] for p in points)[len(points) // 2] / 1e6, 6), t_start_unix=points[0][0],
+                time_precision_s=precision, source_sha256=digest, basis=basis, points=points)
+
+
+def _recorded(folder, part, pages):
+    """Tracks from the report's own evidence file: exact mid-dwell UTC and unrounded frequency. None without that file."""
+    base = folder / 'analysis' / part
+    path = base / SOURCE
+    try:
+        if not path.is_file() or not path.resolve().is_relative_to(folder.resolve()) or path.stat().st_size > MAX_SOURCE:
+            return None
+        raw = path.read_bytes()
+        data = json.loads(raw)
+        tracks, values = data['meta']['tracks'], data['values']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    digest, rows, skipped = hashlib.sha256(raw).hexdigest(), [], 0
+    for track in tracks:
+        points, last = [], -math.inf
+        for t, f, *_ in values[track['o']:track['o'] + track['n']]:
+            if t > last and math.isfinite(t) and math.isfinite(f):
+                points.append([float(t), float(f)])
+                last = t
+        points = points[:MAX_POINTS]
+        if not _usable(points):
+            skipped += 1
+            continue
+        middle = float(track['ref']) / 1e6
+        page = next((p for p, m in pages if p['f0_mhz'] <= middle <= p['f1_mhz']), None)
+        # the page's label names the satellite the report associated with this track
+        label = next((str(x['label']) for p, m in pages if p is page for x in m.get('tracks') or [] if x.get('kind') == track['kind'] and len(x.get('f') or []) == track['n']
+                      and abs(x['f'][0] - values[track['o']][1] / 1e6) < 2e-6), None)
+        rel = f'analysis/{part}/{SOURCE}' if part else f'analysis/{SOURCE}'
+        rows.append(_row(f"{rel}#{track['id']}", label or f"{middle:.4f} {track['kind']} {(points[-1][1] - points[0][1]) / 1e3:+.2f} kHz", track['kind'], page, points, 0.001, digest,
+                         'report evidence', f'{middle:.3f} MHz'))
+    return rows, skipped
+
+
 def list_traces(folder):
-    """Usable observed traces of a session plus the number of tracks that were too short or incomplete."""
+    """Usable observed traces of a session plus the number of tracks that were too short or incomplete.
+
+    The report's evidence file is preferred: it holds what the tracker measured. Waterfall pages are the fallback; they
+    round the frequency, older ones know the scan start only to a second and may place tracks on the wrong sweep."""
     folder = Path(folder)
-    traces, skipped = [], 0
+    traces, skipped, parts = [], 0, {}
     for page in wv.list_waterfalls(folder):
-        path = wv.page_path(folder, page['url'])
-        meta = wv.read_meta(path)
-        if not meta or 'T' not in meta:
+        meta = wv.read_meta(wv.page_path(folder, page['url']))
+        if meta:
+            parts.setdefault(page.get('part', ''), []).append((page, meta))
+    try:
+        parts.update({p.parent.name: [] for p in (folder / 'analysis').glob('part-*/' + SOURCE) if p.parent.name not in parts})
+        if (folder / 'analysis' / SOURCE).is_file():
+            parts.setdefault('', [])
+    except OSError:
+        pass
+    for part, pages in sorted(parts.items()):
+        recorded = _recorded(folder, part, pages)
+        if recorded is not None:
+            traces += recorded[0]
+            skipped += recorded[1]
             continue
-        origin, precision = origin_unix(meta)
-        if origin is None:
-            continue
-        digest = None
-        for index, track in enumerate(meta.get('tracks') or []):
-            if track.get('kind') == 'predicted':
+        for page, meta in pages:
+            origin, precision = origin_unix(meta)
+            if origin is None or 'T' not in meta:
                 continue
-            pts = _points(meta, track, origin)
-            span = pts[-1][0] - pts[0][0] if len(pts) > 1 else 0.0
-            if len(pts) < MIN_POINTS or not MIN_SPAN_S <= span <= MAX_SPAN_S:
-                skipped += 1
-                continue
-            if digest is None:
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            traces.append(dict(
-                id=f"{page['url'].split('/', 3)[3]}#{index}", label=str(track.get('label') or f'track {index}'), kind=track.get('kind'),
-                band=page['title'], part=page.get('part', ''), page=page['url'], samples=len(pts), span_s=round(span, 1),
-                f_median_mhz=round(sorted(p[1] for p in pts)[len(pts) // 2] / 1e6, 6), t_start_unix=pts[0][0],
-                time_precision_s=precision, source_sha256=digest, points=pts))
+            digest = None
+            for index, track in enumerate(meta.get('tracks') or []):
+                if track.get('kind') == 'predicted':
+                    continue
+                points = _points(meta, track, origin)
+                if not _usable(points):
+                    skipped += 1
+                    continue
+                digest = digest or hashlib.sha256(wv.page_path(folder, page['url']).read_bytes()).hexdigest()
+                traces.append(_row(f"{page['url'].split('/', 3)[3]}#{index}", str(track.get('label') or f'track {index}'), track.get('kind'), page, points, precision, digest,
+                                   'waterfall page', ''))
     traces.sort(key=lambda t: (-t['samples'], t['id']))
-    return dict(traces=traces, skipped=skipped, note='Time origin comes from the waterfall page; whole-second precision applies to pages written before t_ref_unix was stored.')
+    return dict(traces=traces, skipped=skipped, note='Times are the middle of each dwell. Traces read from a waterfall page made before exact times were stored are good to about a second.')
 
 
 def match(folder, origin, points):

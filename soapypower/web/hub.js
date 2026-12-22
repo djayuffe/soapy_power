@@ -71,6 +71,7 @@ function hubBuild() {
       if (badge) button.dataset.hubBadge = badge;
       const name = document.createElement('strong'); name.textContent = title;
       const note = document.createElement('span'); note.textContent = text;
+      button.title = text;
       button.append(name, note);
       button.addEventListener('click', () => hubGo(target));
       grid.append(button);

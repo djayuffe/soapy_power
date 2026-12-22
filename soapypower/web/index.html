@@ -97,10 +97,6 @@
         <span id="job-alert-text"></span>
         <button class="ghost small" id="job-alert-close" type="button">Dismiss</button>
       </div>
-      <section class="panel feature-hub" id="feature-hub" data-console-view="overview" aria-labelledby="hub-title">
-        <div class="panel-heading"><div><h2 id="hub-title">All features</h2><span class="subtle">Every view, tool and dialog in one place</span></div></div>
-        <div id="feature-hub-groups"></div>
-      </section>
       <section class="metrics" data-console-view="overview" aria-label="Acquisition totals">
         <article>
           <span class="metric-label">
@@ -146,6 +142,10 @@
             Recognized transport failures
           </div>
         </article>
+      </section>
+      <section class="panel feature-hub" id="feature-hub" data-console-view="overview" aria-labelledby="hub-title">
+        <div class="panel-heading"><div><h2 id="hub-title">All features</h2><span class="subtle">Every view, tool and dialog in one place</span></div></div>
+        <div id="feature-hub-groups"></div>
       </section>
       <section class="workspace-grid">
         <article class="panel activity-panel" data-console-view="overview sessions">
@@ -563,6 +563,7 @@
       </section>
       <section class="panel satellite-panel" id="satellite-panel" data-console-view="satellites" hidden aria-labelledby="satellite-title">
         <div class="panel-heading"><div><h2 id="satellite-title">Satellite operations</h2><span id="satellite-source" class="subtle">SatNOGS transmitter catalog and orbital predictions</span></div><button id="satellite-refresh">Update SatNOGS data</button></div>
+        <nav class="section-nav" aria-label="Sections of this page"><a href="#sky-title">Sky and world</a><a href="#satellite-search">Passes</a><a href="#radio-title">Radio</a><a href="#iq-title">IQ recordings</a><a href="#traceback-title">Traceback</a></nav>
         <div class="satellite-toolbar">
           <label>RF minimum (MHz)<input type="number" id="satellite-low" value="100" min="1" max="10000"></label>
           <label>RF maximum (MHz)<input type="number" id="satellite-high" value="6000" min="1" max="10000"></label>

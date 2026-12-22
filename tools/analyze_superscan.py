@@ -68,10 +68,10 @@ BG, PANEL, FG = ah.BG, ah.PANEL, ah.FG
 C_DOP, C_DRIFT, C_STABLE, C_EVENT, C_PRED = '#00d1ff', '#ff4d6d', '#8fa0bd', '#7CFC9A', '#ffd166'
 
 
-def fit_heading(fig, x, y, text, **kwargs):
+def fit_heading(fig, x, y, text, right=.975, **kwargs):
     """Fit variable-length band/candidate headings inside the page margins."""
     artist = fig.text(x,y,text,**kwargs)
-    available = fig.bbox.width*(.975-x)
+    available = fig.bbox.width*(right-x)
     for _ in range(6):
         width = artist.get_window_extent(fig.canvas.get_renderer()).width
         if width <= available: break
@@ -634,6 +634,35 @@ def doppler_figure(A, out, tag):
     return fig
 
 
+def activity_map(fig, A, rect):
+    """What was found when: one lane per band, frequency inside the lane, on the run's own clock."""
+    from matplotlib.lines import Line2D
+    ax = fig.add_axes(rect); ax.set_facecolor(PANEL)
+    span = max(float(A['timing']['span_s']), 1.0); unit, name = (60.0, 'minutes') if span > 300 else (1.0, 'seconds')
+    n = len(A['bands']); used = set()
+    for k, Bd in enumerate(A['bands']):
+        lo, hi = Bd['band']['lo_hz'], Bd['band']['hi_hz']; base = n - 1 - k
+        lane = lambda f, lo=lo, hi=hi, base=base: base + .08 + .84 * np.clip((np.asarray(f, float) - lo) / (hi - lo), 0, 1)
+        ax.axhspan(base + .04, base + .96, color='#ffffff', alpha=.035, lw=0)
+        for c in Bd['lines']:
+            ax.plot([0, span / unit], [lane(c['f_mhz'] * 1e6)] * 2, color='#5f6f8a', lw=.8); used.add('line')
+        for e in Bd['events']:
+            ax.plot([e['t_start_s'] / unit, max(e['t_end_s'], e['t_start_s'] + span * .004) / unit], [lane(e['f_mhz'] * 1e6)] * 2, color='#7CFC9A', lw=3, solid_capstyle='round'); used.add('event')
+        for w in Bd['wideband']:
+            ax.plot([w['t_s'] / unit] * 2, lane([w['f_lo_mhz'] * 1e6, w['f_hi_mhz'] * 1e6]), color=C_PRED, lw=1.2, alpha=.8); used.add('wideband')
+        for t in sorted((t for t in Bd['tracks'] if t['kind'] != 'stable'), key=lambda t: t['kind'] == 'doppler'):
+            dop = t['kind'] == 'doppler'; used.add('doppler' if dop else 'drift')
+            ax.plot(np.asarray(t['points'][0]) / unit, lane(t['points'][1]), color=C_DOP if dop else '#ff6b81', lw=2.6, solid_capstyle='round')
+        ax.text(span / unit * .004, base + .93, f"{lo / 1e6:g}–{hi / 1e6:g} MHz", fontsize=9.5, va='top', color='#c9d4e6')
+    ax.set_xlim(0, span / unit); ax.set_ylim(0, max(n, 1)); ax.set_yticks([]); ax.set_xlabel(f'{name} since scan start'); ax.grid(axis='x', color='#ffffff', alpha=.07)
+    for side in ('top', 'right', 'left'): ax.spines[side].set_visible(False)
+    keys = [('doppler', 'Doppler-like', C_DOP), ('drift', 'drifting', '#ff6b81'), ('event', 'intermittent', '#7CFC9A'), ('wideband', 'wideband', C_PRED), ('line', 'persistent line', '#5f6f8a')]
+    shown = [Line2D([], [], color=c, lw=3, label=l) for k, l, c in keys if k in used]
+    ax.set_title('What was found, and when' if shown else 'Nothing above the detection thresholds', loc='left', fontsize=12.5, fontweight='bold', color=FG, pad=24 if shown else 8)
+    if shown: ax.legend(handles=shown, loc='lower left', bbox_to_anchor=(0, 1), ncol=5, frameon=False, fontsize=9.5, handlelength=1.2, columnspacing=1.2, borderaxespad=.1)
+    return ax
+
+
 def summary_page(A, pdf, out, tag):
     s = A['summary']
     hops_txt = ', '.join(f'{c / 1e6:.2f}' for c in A['centers']) if len(A['centers']) <= 8 else f"{A['centers'][0] / 1e6:.2f}–{A['centers'][-1] / 1e6:.2f}"
@@ -646,11 +675,12 @@ def summary_page(A, pdf, out, tag):
         x = 0.04 + i * 0.158
         fig.patches.append(plt.Rectangle((x, 0.74), 0.148, 0.12, transform=fig.transFigure, fc=PANEL, ec='#2b3a55'))
         fig.text(x + 0.074, 0.815, v, ha='center', fontsize=20, fontweight='bold', color=ah.C1); fig.text(x + 0.074, 0.765, l, ha='center', fontsize=9.5, color='#8fa0bd')
-    y = 0.69; dy = min(0.13, 0.52 / (len(A['bands']) + 1)); wrapw = 190 if len(A['bands']) > 3 else 175
+    activity_map(fig, A, [0.62, 0.1, 0.35, 0.52]); edge = 0.59
+    y = 0.69; dy = min(0.13, 0.52 / (len(A['bands']) + 1)); wrapw = 112 if len(A['bands']) > 3 else 100
     for Bd in A['bands']:
         dop = [t for t in Bd['tracks'] if t['kind'] == 'doppler']; dr = [t for t in Bd['tracks'] if t['kind'] in ('drift', 'common-mode drift')]
-        head = f"{Bd['band']['name']}: σ {Bd['sig']:.3f} dB · {len(Bd['lines'])} lines · {len(dop)} Doppler-like · {len(dr)} drifting · {len(Bd['events'])} intermittent · {len(Bd['wideband'])} wideband"
-        body = []
+        counts = [(len(dop), 'Doppler-like'), (len(dr), 'drifting'), (len(Bd['events']), 'intermittent'), (len(Bd['wideband']), 'wideband'), (len(Bd['lines']), 'persistent lines')]
+        body = [', '.join(f'{c} {w}' for c, w in counts if c) or 'nothing above the detection thresholds', f"noise σ {Bd['sig']:.3f} dB"]
         for t in dop[:3]:
             body.append(f"Doppler-like {t['f_median_hz'] / 1e6:.4f} MHz: {t['t_start_s']:.0f}–{t['t_end_s']:.0f} s, shift {t['shift_hz'] / 1e3:+.2f} kHz, peak rate {t['rate_peak_hz_s']:+.1f} Hz/s"
                         + (f", TCA {t['tca_s']:.0f} s" if t.get('tca_observed') else ''))
@@ -660,8 +690,8 @@ def summary_page(A, pdf, out, tag):
             body.append(f"{len(Bd['wideband'])} wideband transient(s) at " + ', '.join(f"{w['t_s']:.0f} s ({w['f_lo_mhz']:.2f}–{w['f_hi_mhz']:.2f} MHz, {w['bins_over_3sigma_pct']:.0f}% bins >3σ)" for w in Bd['wideband'][:4]))
         if Bd['lines']:
             body.append('strongest lines: ' + ', '.join(f"{c['f_mhz']:.4f} (+{c['excess_db']:.2f}, {c.get('origin', '?').split(' (')[0]})" for c in Bd['lines'][:4]))
-        fit_heading(fig, 0.04, y, head, fontsize=12.5, fontweight='bold', va='top')
-        fig.text(0.04, y - 0.028, '\n'.join(textwrap.wrap(' · '.join(body) or 'no content above the detection thresholds', wrapw)[:3]), fontsize=9.5 if len(A['bands']) > 3 else 10.5, va='top', color='#c9d4e6')
+        fit_heading(fig, 0.04, y, Bd['band']['name'], right=edge, fontsize=13, fontweight='bold', va='top')
+        fig.text(0.04, y - 0.028, '\n'.join(textwrap.wrap(' · '.join(body), wrapw)[:4 if dy > .11 else 3]), fontsize=9.5 if len(A['bands']) > 3 else 10.5, va='top', color='#c9d4e6')
         y -= dy
     I = A.get('id', {})
     if I.get('available'):
@@ -678,7 +708,7 @@ def summary_page(A, pdf, out, tag):
             cn = collections.Counter(f"{x['name']} {x['f_tx_hz'] / 1e6:.3f}" for x in cand)
             body += ['frequency-only: ' + ', '.join(f"{k}{f' ×{n}' if n > 1 else ''}" for k, n in cn.most_common(4))]
         body += ["not heard: " + ', '.join(f"{p['name']} (max {p['max_el']:.0f}°)" for p in nh[:6])] if nh else []
-        fit_heading(fig, 0.04, y, head, fontsize=12.5, fontweight='bold', va='top', color=C_PRED)
+        fit_heading(fig, 0.04, y, head, right=edge, fontsize=12.5, fontweight='bold', va='top', color=C_PRED)
         fig.text(0.04, y - 0.028, '\n'.join(textwrap.wrap(' · '.join(body) or 'no observed signal matched a predicted downlink', wrapw)[:5]), fontsize=9.5, va='top', color='#c9d4e6')
         y -= dy + 0.03
         nd = ('Absolute levels (uncalibrated). ' + origin_note(A) + ' Satellite cache fetched '
@@ -689,7 +719,7 @@ def summary_page(A, pdf, out, tag):
     if A['cfg'].get('dc_exclude_hz', 1e5) < 5e4:
         nd = f"WARNING: DC exclusion {A['cfg'].get('dc_exclude_hz', 0) / 1e3:.0f} kHz < 50 kHz: the receiver DC skirt produces false tracks; use a satplan.py plan. " + nd
     fig.text(0.04, max(y, 0.12), 'Not decided by this data', fontsize=12.5, fontweight='bold', color=ah.C2, va='top')
-    fig.text(0.04, max(y, 0.12) - 0.03, '\n'.join(textwrap.wrap(nd, 175)), fontsize=10.5, va='top', color='#c9d4e6')
+    fig.text(0.04, max(y, 0.12) - 0.03, '\n'.join(textwrap.wrap(nd, 112)), fontsize=9.5, va='top', color='#c9d4e6')
     fig.savefig(out / f'{tag}_p1_summary.png', dpi=110); pdf.savefig(fig); plt.close(fig)
 
 
@@ -746,6 +776,7 @@ def id_pages(A, pdf, out, tag):
     fig = ah.page(pdf, 'Satellites above the observer mask with in-band downlinks', f"{len(P)} / {len(all_passes)} passes shown; all in passes.csv · capture window only · thick = candidate match · gaps = below mask" + mask_note(I))
     if P:
         ax = fig.add_axes([0.07, 0.1, 0.6, 0.75])
+        placed = []
         for k, p in enumerate(P):
             t = np.array(p['curve_t_s']); el = np.array(p['curve_el']); valid = (t>=0)&(t<=A['timing']['span_s']); t,el=t[valid],el[valid]
             mk = np.array(p['curve_mask'])[valid] if len(p.get('curve_mask', [])) == len(valid) else np.zeros(len(t))
@@ -753,13 +784,19 @@ def id_pages(A, pdf, out, tag):
             elp = np.where(el>np.maximum(mk,0),el,np.nan)                    # gaps where terrain or the floor hides the satellite
             if k<4 and np.ptp(mk) > 0: ax.plot(t, mk, lw=.7, ls=':', color=C_PRED, alpha=.6)
             ax.plot(t, elp, lw=2.4 if p['heard'] else 0.9, color=C_DOP if p['heard'] else C_PRED, alpha=1 if p['heard'] else .7)
-            if k<4:
-                j = int(np.argmax(el)); ax.annotate(p['name'][:16],(t[j],el[j]),xytext=(3 if t[j]<A['timing']['span_s']*.2 else -4,3),textcoords='offset points',fontsize=8,color='#c9d4e6',ha='left' if t[j]<A['timing']['span_s']*.2 else 'right',va='bottom')
+            j = int(np.argmax(el)); spot = (t[j] / max(1, A['timing']['span_s']) * 8, el[j] / 90 * 22)
+            if len(placed) < 10 and np.isfinite(elp[j]) and all(abs(spot[0] - x) > 1 or abs(spot[1] - y) > 1 for x, y in placed):
+                placed.append(spot); ax.annotate(p['name'][:16],(t[j],el[j]),xytext=(3 if t[j]<A['timing']['span_s']*.2 else -4,3),textcoords='offset points',fontsize=8,color='#c9d4e6',ha='left' if t[j]<A['timing']['span_s']*.2 else 'right',va='bottom')
         ax.axvspan(0,A['timing']['span_s'],color='#ffffff08'); ax.set_xlim(0,max(1,A['timing']['span_s'])); ax.set_ylim(0, 90)
         ax.set_xlabel('seconds since scan start'); ax.set_ylabel('elevation (deg)')
         ax2 = fig.add_axes([0.7, 0.1, 0.28, 0.75]); ax2.axis('off')
-        lines = [(f"{'✓' if p['heard'] else ('?' if p.get('candidate') else '·')} {p['name'][:18]:18s} {p['max_el']:3.0f}° " + ', '.join(f"{x['f_mhz']:.3f} {x['mode'][:10]}" for x in p['transmitters'][:2]))[:62] for p in P]
-        ax2.text(0, 1, '\n'.join(lines), va='top', fontsize=7.8, family='monospace', color='#c9d4e6')
+        rows = [('✓' if p['heard'] else '?' if p.get('candidate') else '', p['name'][:22], f"{p['max_el']:.0f}°", ', '.join(f"{x['f_mhz']:.3f} {x['mode'][:10]}" for x in p['transmitters'][:2])[:34], p['heard']) for p in P]
+        for x, h, ha in ((0, '', 'left'), (.06, 'Satellite', 'left'), (.52, 'Max', 'right'), (.56, 'Downlink MHz', 'left')): ax2.text(x, 1.0, h, fontsize=9, color='#8fa0bd', ha=ha, va='top')
+        for k, (mark, sat_name, top_el, links, heard) in enumerate(rows):
+            yy = .962 - k * .0395; col = '#ffffff' if heard else '#c9d4e6'
+            if k % 2 == 0: ax2.axhspan(yy - .031, yy + .008, color='#ffffff', alpha=.035, lw=0)
+            for x, s, ha in ((0, mark, 'left'), (.06, sat_name, 'left'), (.52, top_el, 'right'), (.56, links, 'left')): ax2.text(x, yy, s, fontsize=8.6, color=C_DOP if x == 0 else col, ha=ha, va='top', fontweight='bold' if heard and x == .06 else 'normal')
+        ax2.set_xlim(0, 1); ax2.set_ylim(0, 1)
     else:
         fig.text(0.5, 0.5, 'No satellite with an in-band downlink was above the horizon during the scan' if I.get('available') else f"not available: {I.get('reason', '')}",
                  ha='center', fontsize=18, color='#8fa0bd')
@@ -870,6 +907,11 @@ def timing_page(A, pdf, out, tag):
     fig.savefig(out / f'{tag}_p9_timing.png', dpi=110); pdf.savefig(fig); plt.close(fig)
 
 
+def _row_at(times, x):
+    """Sweep nearest to time x. The last sweep is often incomplete (NaN), and argmin would return that row for every x."""
+    return int(np.nanargmin(np.abs(times - x)))
+
+
 def viewer(A, Bd, out, tag):
     S = Bd['S']; f = S['f']
     R = S['B']; q, top = hw.quantize(R)
@@ -879,12 +921,12 @@ def viewer(A, Bd, out, tag):
     for t in Bd['tracks']:
         if t['kind'] == 'stable':
             continue
-        tt, fx = t['points']; rows = [int(np.argmin(np.abs(S['T0'][:, hops.index(t['hop'])] - A['t_ref'] - x))) for x in tt]
+        tt, fx = t['points']; rows = [_row_at(S['T'][:, S['hop'] == t['hop']][:, 0] - A['t_ref'], x) for x in tt]
         lab = f"{t['f_median_hz'] / 1e6:.4f} {t['kind']} {t['shift_hz'] / 1e3:+.2f} kHz" + (f" = {t['id']['name']} (historical: {t['id']['confidence']})" if 'id' in t else '')
-        tr_meta.append(dict(kind=t['kind'], f=[round(float(x) / 1e6, 6) for x in fx], r=rows, label=lab))
-    T0b = S['T0'][:, 0] - A['t_ref']
+        tr_meta.append(dict(kind=t['kind'], f=[round(float(x) / 1e6, 7) for x in fx], r=rows, t=[round(float(x), 3) for x in tt], label=lab))
+    T0b = np.nanmin(S['T0'], axis=1) - A['t_ref']
     for lab, tt, ff, heard in sid.predicted_curves(A, Bd['band']):
-        rows = [int(np.argmin(np.abs(T0b - x))) for x in tt]
+        rows = [_row_at(T0b, x) for x in tt]
         tr_meta.append(dict(kind='predicted', f=[round(float(x) / 1e6, 6) for x in ff], r=rows, label='pred ' + lab))
     meta = dict(title=Bd['band']['name'], tag=tag, start=A['start'], t_ref_unix=round(float(A['t_ref']), 3), rows=int(q.shape[0]), cols=int(q.shape[1]), f0=float(f[0] / 1e6), step=float(S.get('step_hz',A['info']['step_hz']) / 1e6),
                 keep=int(q.shape[1]), nh=len(hops), hopcol=hopcol, centers=[float(A['centers'][h] / 1e6) for h in hops], qlo=hw.Q_LO, qstep=hw.Q_STEP, qlin=hw.Q_LIN,

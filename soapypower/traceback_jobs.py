@@ -180,12 +180,13 @@ def worker(sessions,ident):
             check()
             repo=Path(__file__).resolve().parents[1]
             algorithms=[repo/'tools/satdb.py',repo/'soapypower/horizon.py',repo/'soapypower/satellites.py']
-            with bundle(path/'analysis',inputs+[Path(__file__),Path(__file__).with_name('satellite_traceback.py')]+algorithms) as out:
+            with bundle(path/'analysis',inputs+[Path(__file__),Path(__file__).with_name('satellite_traceback.py'),Path(__file__).with_name('trace_analysis.py'),Path(__file__).with_name('traceback_report.py')]+algorithms) as out:
                 export(dossier,out)
                 check()
             publish(path/'job.json',dict(state,state='finished',finished_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
                 report=f'/files/{ident}/analysis/index.html',json=f'/files/{ident}/analysis/traceback.json',
                 trace_verified=bool((dossier.get('capture_reference') or {}).get('measured_trace')),
+                conclusion=(dossier.get('doppler_comparison') or {}).get('conclusion'),
                 ranking=(dossier.get('doppler_comparison') or {}).get('ranking')))
         except Exception as error:
             publish(path/'job.json',dict(state,state='cancelled' if isinstance(error,InterruptedError) else 'failed',error=str(error)))

@@ -97,14 +97,16 @@ $('traceback-reference').onchange=()=>{if($('traceback-reference').value==='capt
 function tracebackRanking(job){
   const host=$('traceback-ranking');if(!host)return;host.replaceChildren();
   const r=job.ranking;if(job.state!=='finished'||!r)return;
-  const ratio=finite(r.runner_up_ratio)?` at ${r.runner_up_ratio.toFixed(2)}× the RMS`:'';
-  const lines=[`Ranking · ${r.eligible} eligible, ${r.rejected} rejected · ${r.separation}`];
-  if(r.best_norad!=null)lines.push(`Lowest RMS: NORAD ${r.best_norad}${r.runner_up_norad!=null?` · runner-up NORAD ${r.runner_up_norad}${ratio}`:''}`);
-  if(r.queried_rank)lines.push(`Queried object NORAD ${r.queried_norad} ranks ${r.queried_rank} of ${r.eligible}`);
-  else if(r.queried_norad!=null)lines.push(`Queried object NORAD ${r.queried_norad} had no eligible orbit`);
-  for(const [reason,count] of Object.entries(r.rejection_reasons||{}))lines.push(`Rejected ${count}: ${reason}`);
-  lines.push(job.trace_verified?'Trace verified: identical to the one measured in the capture session.':'Trace source is user supplied.',r.note||'');
-  host.append(...lines.filter(Boolean).map(text=>satEl('p',text)));
+  const end=job.conclusion,box=satEl('section');box.className='finding';box.dataset.level=end?.level||'none';
+  if(end){
+    const list=satEl('ul');for(const reason of end.reasons||[])list.append(satEl('li',reason));
+    box.append(satEl('strong',end.headline),list);
+  }else box.append(satEl('strong',r.best_norad!=null?`Lowest error: NORAD ${r.best_norad} · ${r.separation}`:'No eligible orbit'));
+  const notes=[`${r.eligible} orbits tested, ${r.rejected} not testable`];
+  if(r.queried_rank&&r.queried_rank>1)notes.push(`the queried object, NORAD ${r.queried_norad}, ranks ${r.queried_rank}`);
+  else if(r.queried_norad!=null&&!r.queried_rank)notes.push(`the queried object, NORAD ${r.queried_norad}, was not testable`);
+  notes.push(job.trace_verified?'trace verified against the capture':'trace source is user supplied','fit quality, not identity');
+  const foot=satEl('p',notes.join(' · '));foot.className='subtle';box.append(foot);host.append(box);
 }
 
 // ---------------------------------------------------------------------------------------------- measured traces
@@ -213,7 +215,7 @@ function tracebackPlotData(comparison){
   const observed=comparison?.observed_trace?.points||[];
   if(!shown.length||observed.length<2)return null;
   const reference=shown[0].fitted_carrier_hz,t0=observed[0][0];
-  return {reference,t0,span:observed.at(-1)[0]-t0,observed:observed.map(([t,f])=>[t-t0,f-reference]),
+  return {reference,t0,sigma:comparison.measurement?.point_scatter_hz||null,span:observed.at(-1)[0]-t0,observed:observed.map(([t,f])=>[t-t0,f-reference]),
     shown:shown.map((c,i)=>({norad:c.norad,rms:c.rms_hz,color:TB_COLORS[i],t:c.points.t.map(t=>t-t0),
       offset:c.points.predicted_hz.map(f=>f-reference),residual:c.points.residual_hz,az:c.points.azimuth_deg,el:c.points.elevation_deg}))};
 }
@@ -232,7 +234,8 @@ function tracebackDrawPlot(canvas,data,hover=null){
   };
   const range=list=>({lo:list.reduce((a,b)=>Math.min(a,b),Infinity),hi:list.reduce((a,b)=>Math.max(a,b),-Infinity)});
   const Y1=panel(top,h1,[range(data.observed.map(p=>p[1])),...data.shown.map(c=>range(c.offset))],'Offset from the best-fit carrier, Hz');
-  const Y2=panel(top+h1+gap,h2,data.shown.map(c=>range(c.residual)),'Observed − predicted, Hz');
+  const Y2=panel(top+h1+gap,h2,data.shown.map(c=>range(c.residual)),data.sigma?'Observed − predicted, Hz · band: ±2σ of the trace itself':'Observed − predicted, Hz');
+  if(data.sigma){const a=Math.max(top+h1+gap,Y2(2*data.sigma)),b=Math.min(top+h1+gap+h2,Y2(-2*data.sigma));g.fillStyle='rgba(219,229,238,.12)';g.fillRect(L,a,w-L-R,Math.max(1,b-a));}
   const line=(c,values,Y,width)=>{g.strokeStyle=c.color;g.lineWidth=width;g.beginPath();c.t.forEach((t,i)=>i?g.lineTo(X(t),Y(values[i])):g.moveTo(X(t),Y(values[i])));g.stroke();g.lineWidth=1;};
   for(const c of [...data.shown].reverse()){line(c,c.offset,Y1,2);line(c,c.residual,Y2,2);}
   g.fillStyle=TB_INK.label;for(const [t,f] of data.observed){g.beginPath();g.arc(X(t),Y1(f),2.6,0,Math.PI*2);g.fill();}
@@ -259,16 +262,19 @@ function tracebackDrawSky(canvas,data,hover=null){
 function tracebackEvidenceTable(comparison){
   const table=document.createElement('table'),head=table.createTHead().insertRow(),body=table.createTBody();
   table.className='traceback-table';
-  for(const text of ['','NORAD','Rank','RMS Hz','× best','Fitted carrier MHz','Element age d']){const th=document.createElement('th');th.textContent=text;head.append(th);}
+  for(const text of ['','Orbit','RMS Hz','× best','vs scatter','First place','Best timing','Carrier MHz','vs listed','Elements, days']){const th=document.createElement('th');th.textContent=text;head.append(th);}
   const eligible=(comparison.candidates||[]).filter(c=>c.eligible);
   eligible.slice(0,20).forEach((c,i)=>{
     const row=body.insertRow(),key=document.createElement('i');key.className='traceback-key';
     if(TB_COLORS[i])key.style.background=TB_COLORS[i];
     row.insertCell().append(key);
-    const link=satEl('button',String(c.norad)+(c.norad===comparison.ranking?.queried_norad?' · queried':''));link.type='button';link.className='link-button';link.title='Read this object’s dossier';link.onclick=()=>traceSatellite(c.norad);
+    const link=satEl('button',`${c.norad}${c.name?' '+c.name:''}${c.norad===comparison.ranking?.queried_norad?' · queried':''}`);link.type='button';link.className='link-button';link.title='Read this object’s dossier';link.onclick=()=>traceSatellite(c.norad);
     row.insertCell().append(link);
     const age=c.element_check?.tle_age_days_at_scan_midpoint;
-    for(const text of [String(c.rank??i+1),c.rms_hz.toFixed(1),finite(c.rms_ratio_to_best)?c.rms_ratio_to_best.toFixed(2):'—',(c.fitted_carrier_hz/1e6).toFixed(6),finite(age)?age.toFixed(2):'—'])row.insertCell().textContent=text;
+    const shift=c.timing,listed=c.catalogue_carrier;
+    for(const text of [c.rms_hz.toFixed(1),finite(c.rms_ratio_to_best)?c.rms_ratio_to_best.toFixed(2):'—',finite(c.rms_over_scatter)?c.rms_over_scatter.toFixed(1)+'×':'—',
+      finite(c.first_place_share)?Math.round(c.first_place_share*100)+' %':'—',!shift?'—':shift.constrained?`${shift.offset_s>=0?'+':'−'}${Math.abs(shift.offset_s).toFixed(1)} ± ${shift.sigma_s.toFixed(1)} s`:'not separable',
+      (c.fitted_carrier_hz/1e6).toFixed(6),!listed?'none listed':Math.abs(listed.offset_ppm)<=100?`${listed.offset_ppm>=0?'+':'−'}${Math.abs(listed.offset_ppm).toFixed(1)} ppm`:'other channel',finite(age)?age.toFixed(2):'—'])row.insertCell().textContent=text;
   });
   return table;
 }
@@ -317,7 +323,7 @@ async function tracebackEvidence(job){
     const a=document.createElement('a'),url=URL.createObjectURL(new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));a.href=url;a.download='traceback-residuals.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
   actions.append(open,csv);
-  host.append(satEl('h3','Observed trace against the best candidates'),charts,readout,tracebackEvidenceTable(comparison),satEl('p',comparison.interpretation||''),actions);
+  host.append(satEl('h3','Observed trace against the best candidates'),charts,readout,(()=>{const wrap=satEl('div');wrap.className='table-scroll';wrap.append(tracebackEvidenceTable(comparison));return wrap;})(),actions);
   tracebackUI.evidence={data,draw};
   if(typeof ResizeObserver==='function')new ResizeObserver(draw).observe(canvas);
   draw();

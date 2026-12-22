@@ -5,7 +5,6 @@ Catalog statements are evidence claims, never decoded receiver identities.
 import argparse
 import datetime as dt
 import hashlib
-import html
 import json
 import math
 import re
@@ -222,7 +221,11 @@ def compare(archive, query, trace, qth, sd, max_age_days=7, cancelled=None):
     sd.validate_qth(qth)
     points=np.asarray(trace,dtype=float)
     t,f=points.T
+    from soapypower import trace_analysis as ta
     candidates = []
+    factors = {}
+    sigma = ta.point_scatter(t, f)
+    names = {s.get('norad_cat_id'): s.get('name') for s in archive.satellites}
     cohort = archive.cohort(archive.resolve(query))
     if len(cohort)*len(points)>250000:
         raise ValueError('Comparison exceeds 250000 sample-object budget; select a shorter trace')
@@ -249,46 +252,32 @@ def compare(archive, query, trace, qth, sd, max_age_days=7, cancelled=None):
         residual = f-model
         rms = float(np.sqrt(np.mean(residual**2)))
         constant_rms = float(np.std(f))
-        candidates.append(dict(norad=n, eligible=True, element_check=check, elements=row,
+        factors[n] = factor
+        candidates.append(dict(norad=n, name=names.get(n) or row.get('name'), eligible=True, element_check=check, elements=row,
                                fitted_carrier_hz=carrier, rms_hz=rms, constant_carrier_rms_hz=constant_rms,
                                improvement_over_constant_hz=constant_rms-rms,
+                               rms_over_scatter=rms/sigma if sigma else None, carrier_sigma_hz=max(rms, sigma or 0.0)/math.sqrt(len(f)),
+                               catalogue_carrier=ta.catalogue_carrier(archive.transmitters, n, carrier),
                                points=dict(t=t.tolist(), measured_hz=f.tolist(), predicted_hz=model.tolist(), residual_hz=residual.tolist(),
                                            elevation_deg=el.tolist(), azimuth_deg=az.tolist(), range_km=(rng/1000).tolist())))
     candidates.sort(key=lambda q: (not q['eligible'], q.get('rms_hz', math.inf)))
     ranking = rank(candidates, archive.resolve(query))
-    return dict(candidates=candidates, ranking=ranking, observed_trace=dict(point_columns=['unix_s','observed_hz'],points=points.tolist()), trace_sha256=hashlib.sha256(points.astype('<f8').tobytes()).hexdigest(), observer=dict(reference='Private capture-time WGS84 qth.json; coordinates withheld',min_elevation_deg=qth.get('min_elevation_deg',0)),
+    leaders = [c for c in candidates if c['eligible']][:8]
+    for c in leaders:
+        if cancelled is not None and cancelled():
+            raise InterruptedError('Traceback comparison cancelled')
+        c['timing'] = ta.timing(sd.topo, c['elements']['l1'], c['elements']['l2'], t, f, qth, sigma)
+    share = ta.first_place_share([factors[c['norad']] for c in leaders], f)
+    for c, value in zip(leaders, share or []):
+        c['first_place_share'] = value
+    measurement = dict(point_scatter_hz=sigma, samples=len(f), span_s=float(t[-1]-t[0]), start_unix=float(t[0]), end_unix=float(t[-1]),
+                       frequency_span_hz=float(np.ptp(f)), median_hz=float(np.median(f)))
+    result = dict(candidates=candidates, ranking=ranking, observed_trace=dict(point_columns=['unix_s','observed_hz'],points=points.tolist()), trace_sha256=hashlib.sha256(points.astype('<f8').tobytes()).hexdigest(), observer=dict(reference='Private capture-time WGS84 qth.json; coordinates withheld',min_elevation_deg=qth.get('min_elevation_deg',0)),
                 max_age_days=max_age_days, largest_sampling_gap_s=float(np.max(np.diff(t))),
-                interpretation='Descriptive RMS ranking, not identity probabilities. One fitted carrier, no free drift or time shift. Gaps are not interpolated. Similar co-launch orbits may be indistinguishable; oscillator errors, spur controls and independent passes require separate evidence.')
-
-
-def comparison_figure(result, output):
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    import numpy as np
-    eligible=[r for r in result['candidates'] if r['eligible']]
-    fig,axes=plt.subplots(2,1,figsize=(13,8),layout='constrained')
-    observed=result.get('observed_trace',{}).get('points',[])
-    if not eligible and observed:
-        values=np.asarray(observed);axes[0].plot(values[:,0]-values[0,0],values[:,1]-np.median(values[:,1]),'.',ms=2,color='black')
-        axes[1].set_xlabel('Elapsed seconds from first retained UTC sample')
-    if eligible:
-        first=eligible[0]['points'];origin=first['t'][0];reference=float(np.median(first['measured_hz']))
-        t=np.asarray(first['t'])-origin
-        axes[0].plot(t,np.asarray(first['measured_hz'])-reference,'.',ms=2,color='black',label='Observed retained RF')
-        for candidate in eligible[:4]:
-            p=candidate['points'];label=f"NORAD {candidate['norad']} · RMS {candidate['rms_hz']:.2f} Hz"
-            axes[0].plot(t,np.asarray(p['predicted_hz'])-reference,'.',ms=1,label=label)
-            axes[1].plot(t,p['residual_hz'],'.',ms=2,label=str(candidate['norad']))
-        axes[0].legend(fontsize=8);axes[1].legend(fontsize=8)
-        axes[0].set_title('Observed and predicted carrier offset; reference '+f'{reference/1e6:.6f} MHz')
-        axes[1].set_xlabel('Seconds from '+dt.datetime.fromtimestamp(origin,dt.timezone.utc).isoformat())
-    else:
-        axes[0].text(.05,.5,'No eligible orbit. Review epoch-age and horizon rejection reasons.',transform=axes[0].transAxes)
-    axes[0].set_ylabel('Offset Hz');axes[1].set_ylabel('Observed − predicted Hz')
-    for ax in axes:ax.grid(alpha=.2)
-    fig.suptitle('Capture-time launch-cohort comparison · descriptive fits, not identity probabilities')
-    fig.savefig(Path(output)/'doppler-comparison.png',dpi=220);fig.savefig(Path(output)/'doppler-comparison.pdf');plt.close(fig)
+                interpretation='Descriptive RMS ranking, not identity probabilities. One fitted carrier, no free drift or time shift. Gaps are not interpolated. Similar co-launch orbits may be indistinguishable; oscillator errors, spur controls and independent passes require separate evidence.',
+                measurement=measurement)
+    result['conclusion'] = ta.conclusion(result)
+    return result
 
 
 def export(dossier, output):
@@ -296,10 +285,9 @@ def export(dossier, output):
     output.mkdir(parents=True, exist_ok=True)
     data = json.dumps(dossier, ensure_ascii=False, indent=2, allow_nan=False)
     (output/'traceback.json').write_text(data, encoding='utf-8')
-    chart=''
+    from soapypower import traceback_report
     if dossier.get('doppler_comparison'):
-        comparison_figure(dossier['doppler_comparison'],output)
-        chart='<p><a href="doppler-comparison.pdf">Comparison PDF</a> · <a href="traceback.json">Full evidence JSON</a></p><img style="width:100%;height:auto" src="doppler-comparison.png" alt="Observed carrier offsets and conditional orbital-model residuals">'
+        traceback_report.figure(dossier['doppler_comparison'], output)
     printable=dict(dossier)
     comparison=dossier.get('doppler_comparison')
     if comparison:
@@ -313,25 +301,9 @@ def export(dossier, output):
                 if points:
                     for row in zip(*(points[k] for k in ('t','measured_hz','predicted_hz','residual_hz','azimuth_deg','elevation_deg','range_km'))):writer.writerow([candidate['norad'],*row])
         printable['doppler_comparison']=dict(comparison,candidates=[{k:v for k,v in c.items() if k!='points'} for c in comparison['candidates']],observed_trace=dict(point_columns=['unix_s','observed_hz'],sample_count=len(comparison.get('observed_trace',{}).get('points',[]))),sample_records='All observations remain in traceback.json and observed-trace.csv, including when every orbit is rejected; eligible per-orbit samples are in doppler-comparison.csv')
-        chart+='<p><a href="observed-trace.csv">Observed trace CSV</a> · <a href="doppler-comparison.csv">Per-orbit comparison CSV</a></p>'
     from soapypower.satellite_model import svg as model_svg
-    model='<div style="float:right;margin:0 0 12px 16px">'+model_svg(int(dossier['norad']),str(dossier.get('name') or ''),width=160,height=120)+'</div>' if str(dossier.get('norad','')).isdigit() else ''
-    tables = ''
-    if comparison and comparison.get('ranking'):
-        rk = comparison['ranking']
-        rows = ''.join(f"<tr><td>{c['rank']}</td><td>{c['norad']}</td><td>{c['rms_hz']:.2f}</td><td>{'—' if c['rms_ratio_to_best'] is None else format(c['rms_ratio_to_best'], '.2f')}</td><td>{c['fitted_carrier_hz'] / 1e6:.6f}</td><td>{c['element_check']['tle_age_days_at_scan_midpoint']:.2f}</td></tr>" for c in comparison['candidates'] if c.get('eligible'))
-        tables += ('<h2>Ranking</h2><p>' + html.escape(str(rk.get('separation'))) + ' · eligible ' + str(rk['eligible']) + ', rejected ' + str(rk['rejected'])
-                   + (' · queried object rank ' + str(rk['queried_rank']) if rk.get('queried_rank') else '') + '</p>'
-                   '<table><tr><th>Rank</th><th>NORAD</th><th>RMS Hz</th><th>x best</th><th>Carrier MHz</th><th>Element age d</th></tr>' + rows + '</table>')
-    reg = dossier.get('source_register')
-    if reg:
-        def link(u):
-            return f'<a href="{html.escape(u)}" rel="noopener noreferrer">{html.escape(u)}</a>' if str(u).startswith('https://') else ''
-        tables += ('<h2>Sources</h2><table><tr><th>Input</th><th>Provider</th><th>Role</th><th>Link</th><th>Snapshot</th><th>SHA-256</th></tr>'
-                   + ''.join(f"<tr><td>{html.escape(str(e['file']))}</td><td>{html.escape(str(e['provider']))}</td><td>{html.escape(str(e['role']))}</td><td>{link(e.get('url') or '')}</td><td>{html.escape(str(e.get('snapshot_utc') or e.get('origin') or ''))}</td><td><code>{html.escape(str(e.get('sha256') or '')[:16])}</code></td></tr>" for e in reg['inputs'])
-                   + '</table><h3>Method references</h3><ul>' + ''.join(f"<li><b>{html.escape(m['topic'])}</b>: {html.escape(m['text'])} <i>{html.escape(m['reference'])}</i></li>" for m in reg['method']) + '</ul>')
-    sections = ''.join(f'<details><summary>{html.escape(k.replace("_", " "))}</summary><pre>{html.escape(json.dumps(v, ensure_ascii=False, indent=2))}</pre></details>' for k, v in printable.items())
-    (output/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Satellite traceback</title><style>body{font:16px system-ui;background:#101b26;color:#e6eef4;max-width:1200px;margin:40px auto;padding:20px}summary{font-weight:600;padding:12px}table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #476077;padding:4px 8px;font-size:13px;text-align:left}a{color:#8fd3ff}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}details{border-bottom:1px solid #476077}</style><h1>Satellite evidence · '+str(dossier['norad'])+'</h1>'+model+chart+tables+sections, encoding='utf-8')
+    model='<div>'+model_svg(int(dossier['norad']),str(dossier.get('name') or ''),width=160,height=120)+'</div>' if str(dossier.get('norad','')).isdigit() else ''
+    (output/'index.html').write_text(traceback_report.page(dossier, model, printable), encoding='utf-8')
 
 
 def import_gcat(reference, query, input_path=None, cancelled=None):

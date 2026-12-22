@@ -474,7 +474,7 @@ def cover_pdf(report, output):
         story.append(Paragraph(html.escape(text), style[kind]))
         story.append(Spacer(1, 8))
 
-    para('Complete partitioned SDR scan analysis', 'Title')
+    para('Scan report', 'Title')
     para(
         f"{report['records']:,} accepted records; {report['spectral_bins']:,} recorded spectral bins processed by the native-resolution analyses. {report['credited_scan_s'] / 60:.3f} minutes of credited sequential scan time, {report['rf_dwell_s'] / 60:.3f} minutes summed stored record intervals."
     )
@@ -785,22 +785,15 @@ def generate(output, sessions, *, render_pdf=True):
                     f'{(L.get("catalogue") or {}).get("objects", 0):,} orbits, {esc(L.get("basis", ""))}. '
                     f'<a href="{folder}/superscan_locator.csv">Locator CSV</a></p>'
                 )
-            sections += f'<section><h2>Part {n + 1}: {p["sample_rate_hz"] / 1e6:g} MS/s / {esc(str(p["gain"]))}</h2><p>{p["records"]:,} records; {p["credited_scan_s"]:.2f} s credited scan time; {p["rf_dwell_s"]:.2f} s summed stored record intervals. SHA-256 <code>{p["sha256"]}</code></p><p><a href="{folder}/superscan_analysis.pdf">Full partition PDF</a> · <a href="{folder}/superscan_summary.json">Complete signal/pass inventory</a> · <a href="{folder}/superscan_tracks.csv">Tracks CSV</a> · <a href="{folder}/superscan_lines.csv">Lines CSV</a> · <a href="{folder}/superscan_events.csv">Events CSV</a> · <a href="{folder}/superscan_plan.csv">Plan and coverage CSV</a> · <a href="{folder}/superscan_doppler_trace.csv">Doppler trace CSV</a> · <a href="{folder}/superscan_doppler_candidates.csv">Candidate evidence CSV</a> · <a href="{folder}/superscan_doppler_controls.csv">Eligible time-shift controls CSV</a> · <a href="{folder}/superscan_pass_azel.csv">Pass az/el CSV</a> · <a href="{folder}/superscan_doppler_extremes.csv">Doppler extremes CSV</a> · <a href="{folder}/superscan_subnoise.csv">Below-noise-floor CSV</a></p><img loading="lazy" src="{folder}/superscan_p1_summary.png"><img loading="lazy" src="{folder}/superscan_p2_plan.png" alt="Plan and coverage">{post_imgs}<details><summary>Native-resolution interactive waterfalls</summary><ul>{links}</ul></details></section>'
+            sections += f'<section id="part-{n + 1}"><h2>Part {n + 1}: {p["sample_rate_hz"] / 1e6:g} MS/s / {esc(str(p["gain"]))}</h2><p>{p["records"]:,} records; {p["credited_scan_s"]:.2f} s credited scan time; {p["rf_dwell_s"]:.2f} s summed stored record intervals. SHA-256 <code>{p["sha256"]}</code></p><p><a href="{folder}/superscan_analysis.pdf">Full partition PDF</a> · <a href="{folder}/superscan_summary.json">Complete signal/pass inventory</a> · <a href="{folder}/superscan_tracks.csv">Tracks CSV</a> · <a href="{folder}/superscan_lines.csv">Lines CSV</a> · <a href="{folder}/superscan_events.csv">Events CSV</a> · <a href="{folder}/superscan_plan.csv">Plan and coverage CSV</a> · <a href="{folder}/superscan_doppler_trace.csv">Doppler trace CSV</a> · <a href="{folder}/superscan_doppler_candidates.csv">Candidate evidence CSV</a> · <a href="{folder}/superscan_doppler_controls.csv">Eligible time-shift controls CSV</a> · <a href="{folder}/superscan_pass_azel.csv">Pass az/el CSV</a> · <a href="{folder}/superscan_doppler_extremes.csv">Doppler extremes CSV</a> · <a href="{folder}/superscan_subnoise.csv">Below-noise-floor CSV</a></p><img loading="lazy" src="{folder}/superscan_p1_summary.png"><img loading="lazy" src="{folder}/superscan_p2_plan.png" alt="Plan and coverage">{post_imgs}<details><summary>Native-resolution interactive waterfalls</summary><ul>{links}</ul></details></section>'
+        import scan_index
+
+        evidence = ''.join(
+            f'<section><h2>Retained rejected IQ / phase</h2><p>{esc(r["evidence_class"])}: {esc(r["rejection_reason"])}. {esc(r["sample_scope"])}. Metrics: {esc(r["metrics_origin"])}. {esc(r["phase_scope"])}</p><img loading="lazy" src="{r["plot"]}"></section>'
+            for r in rejected
+        )
         (stage / 'index.html').write_text(
-            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Full partitioned SDR analysis</title><style>body{max-width:1280px;margin:auto;padding:32px;background:#0b1422;color:#e4eefc;font:16px/1.6 system-ui}h1{font-size:42px}h2{color:#70ddce}a{color:#7bd8ff}section{margin:25px 0;padding:22px;background:#14243a}img{width:100%;border-radius:6px}figure{margin:22px 0}figcaption{color:#8fa0bd;font-size:14px;margin-top:6px}.btn{display:inline-block;padding:9px 16px;margin:6px 0;border:1px solid #2e6f8e;border-radius:8px;background:#0f2a3d;font-weight:600;text-decoration:none}.btn:hover{background:#163a54}.hint{color:#8fa0bd;font-size:14px}code{overflow-wrap:anywhere;font-size:12px}p,li{color:#c0d0e4}summary{cursor:pointer}</style>'
-            + f'<h1>Complete partitioned SDR scan analysis</h1><p>{report["records"]:,} accepted records · {report["spectral_bins"]:,} recorded spectral bins processed · {report["credited_scan_s"] / 60:.3f} minutes credited sequential scan time · {report["rf_dwell_s"] / 60:.3f} minutes summed stored record intervals.</p><p>Gain/rate contexts and interruptions are preserved. Levels remain relative. All accepted records are processed; graphical pixel grids and thumbnails are display representations.</p><p><a href="full-analysis.pdf">Multipage full analysis</a> · <a href="summary.json">Complete analysis JSON</a> · <a href="telemetry.csv">Every-record telemetry CSV</a> · <a href="feature-telemetry/index.html">All telemetry and feature evidence</a> · <a href="bundle-manifest.json">Input/output hashes</a></p><img src="telemetry.png"><section><h2>Failure findings and fixes</h2><ul>'
-            + ''.join('<li>' + esc(x) + '</li>' for x in report['findings'])
-            + '</ul></section>'
-            + synthesis_section(report.get('synthesis') or {}, stage)
-            + sections
-            + ''.join(
-                f'<section><h2>Retained rejected IQ / phase</h2><p>{esc(r["evidence_class"])}: {esc(r["rejection_reason"])}. {esc(r["sample_scope"])}. Metrics: {esc(r["metrics_origin"])}. {esc(r["phase_scope"])}</p><img src="{r["plot"]}"></section>'
-                for r in rejected
-            )
-            + '<section><h2>Limits</h2><ul>'
-            + ''.join('<li>' + esc(x) + '</li>' for x in report['limits'])
-            + '</ul></section>',
-            encoding='utf-8',
+            scan_index.page(report, stage, synthesis_section(report.get('synthesis') or {}, stage), sections, evidence), encoding='utf-8'
         )
     return report
 

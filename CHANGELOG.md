@@ -156,6 +156,17 @@ Versions 1.7.0 to 1.13.0 are recorded section by section in the
 [execution](docs/audits/EXECUTION_AUDIT.md) and [runtime](docs/audits/RUNTIME_AUDIT.md) audits for 1.12.1 and
 1.12.2. Versions up to 1.6.1 are the [upstream releases](https://github.com/xmikos/soapy_power/releases).
 
+### Accuracy
+- Doppler tracks in waterfall pages were drawn on the last sweep when that sweep was incomplete (`argmin` over a missing time). New reports place them correctly.
+- Traceback reads the tracks a report measured (`observatory-source.json`): exact time at the middle of each dwell and unrounded frequency. Existing reports gain the traces the drawing error had hidden.
+- Each candidate orbit now shows its error against the trace's own scatter, the best timing offset with its uncertainty, how often it stays first when the trace is resampled, and the offset from its listed downlink. None of these changes the order. Checked against simulated passes.
+
+### Presentation
+- Scan report opens with the satellites matched and a table of every signal, then the run, the parts, receiver health and files.
+- Traceback report rebuilt: finding with reasons, figure, candidate table, sources and method; light, dark and print.
+- Summary page shows what was found when; the passes page has an aligned table and labels that do not overlap.
+- Console: receiver state before the feature list, compact feature list, satellite list under the atlas timeline, section links on the satellite page, larger small print.
+
 ### Audit: fixes
 - Satellite predictions, traceback, terrain and preflight failed with "No module named 'numpy'" when the receiver setup had created `.venv-<python>` instead of `.venv`. Every worker now probes for a Python that has the modules.
 - Waterfall parts are listed by their published link; hidden and superseded report generations no longer show up.
