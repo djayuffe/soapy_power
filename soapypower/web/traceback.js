@@ -211,6 +211,19 @@ async function tracebackFromWaterfall(session,pageURL){
   requestAnimationFrame(()=>$('traceback-title')?.scrollIntoView({block:'start'}));
 }
 
+// Entry point for the all-sessions view: one named trace of one session.
+async function tracebackFromMeta(session,id,norad){
+  setConsoleView('satellites');tracebackReveal();
+  tracebackUI.autoSession=session;$('traceback-session').value=session;$('traceback-reference').value='capture';
+  if(norad!=null)$('traceback-object').value=String(norad);
+  if(await tracebackFindTraces(session)){
+    const match=tracebackUI.traces.find(t=>t.id===id);
+    if(match){$('traceback-observed-select').value=match.id;tracebackUseTrace();if(norad!=null&&!tracebackUI.active)$('traceback-compare').click();}
+    else tracebackNote('That trace is no longer in the session. Its report was probably made again; update the all-sessions view.');
+  }
+  requestAnimationFrame(()=>$('traceback-title')?.scrollIntoView({block:'start'}));
+}
+
 // ---------------------------------------------------------------------------------------------- evidence
 function tracebackCanvas(canvas){
   const box=canvas.getBoundingClientRect(),dpr=Math.min(3,window.devicePixelRatio||1);

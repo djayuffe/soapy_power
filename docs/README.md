@@ -19,6 +19,7 @@ Current release: [1.15.1 - fixes, features, upgrade notes and validation](RELEAS
 | [Measurement workbench](GUI_WORKBENCH.md) | Expert acquisition, calibration, telemetry, phase/noise and spur diagnostics |
 | [SatNOGS in the receiver console](SATNOGS_GUI.md) | Pass planning, transmitter selection, live predictions, shared UTC clock and world map |
 | [Satellite radio tools](SATELLITE_RADIO.md) | Satellite icons/photos, measured Doppler velocity and saved-IQ FSK/BPSK packet decoding |
+| [Meta-analysis](META_ANALYSIS.md) | Every session together: chance-tested matches, pooled offsets, receiver stability |
 | [Satellite traceback](SATELLITE_TRACEBACK.md) | NORAD/COSPAR source evidence, GCAT imports, capture-time Doppler comparison |
 | [Doppler evidence](DOPPLER_EVIDENCE.md) | Evidence gates, trace tiers and report navigation in native and automatic reports |
 | [3D radio observatory](OBSERVATORY.md) | Retained tracks, PSD samples and sky geometry in 3D; exports |

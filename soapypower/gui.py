@@ -88,6 +88,7 @@ AUDITED = frozenset(
         'antenna/compile',
         'satellites/traceback-job',
         'satellites/traceback-cancel',
+        'meta/run',
         'probe',
         'sessions/save',
         'sessions/action',
@@ -2508,6 +2509,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/visuals.js',
                 '/observatory.js',
                 '/waterfall.js',
+                '/meta.js',
                 '/diagnostics.js',
                 '/style.css',
             ):
@@ -2684,6 +2686,10 @@ class Handler(BaseHTTPRequestHandler):
                 )
             elif url.path == '/api/atlas':
                 self.send(200, control.atlas(parse_qs(url.query).get('id', [''])[0]))
+            elif url.path == '/api/meta':
+                from soapypower.meta_analysis import status
+
+                self.send(200, status(control.sessions))
             elif url.path == '/api/waterfalls':
                 self.send(200, control.waterfalls(parse_qs(url.query).get('id', [''])[0]))
             elif url.path.startswith('/artifacts/'):
@@ -2864,6 +2870,12 @@ class Handler(BaseHTTPRequestHandler):
                 from soapypower.traceback_jobs import submit
 
                 result = submit(c.repo, c.sessions, c.satellites.python(), data)
+            elif self.path == '/api/meta/run':
+                from soapypower.meta_analysis import start
+
+                if data:
+                    raise ValueError('The meta-analysis takes no options')
+                result = start(c.repo, c.sessions, c.satellites.python())
             elif self.path == '/api/satellites/traceback-cancel':
                 from soapypower.traceback_jobs import cancel
 

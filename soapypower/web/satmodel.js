@@ -84,16 +84,46 @@
     polys.sort((p, q) => q.depth - p.depth);
     return {polys, extent};
   }
-  function draw(ctx, cls, width, height, yaw = 0.7, pitch = 0.45, data = state.data) {
+  /* One face: shaded metal with a soft highlight toward the light; solar panels get their cell grid. `size` is the drawn
+     half-extent in pixels, so small stamps stay plain. */
+  const DETAIL_PX = 26;
+  function face(ctx, p, at, colour, size) {
+    const q = p.pts.map(at);
+    ctx.beginPath(); q.forEach((v, n) => n ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])); ctx.closePath();
+    const fill = shade(colour, p.light);
+    if (size < DETAIL_PX || !ctx.createLinearGradient) { ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); return; }
+    const far = q.reduce((a, b) => b[0] - b[1] > a[0] - a[1] ? b : a), low = q.reduce((a, b) => b[0] - b[1] < a[0] - a[1] ? b : a);
+    const g = ctx.createLinearGradient(low[0], low[1], far[0], far[1] + 0.01);
+    g.addColorStop(0, shade(colour, p.light * 0.82)); g.addColorStop(0.62, fill); g.addColorStop(1, shade(colour, Math.min(1.1, p.light * 1.3)));
+    ctx.fillStyle = g; ctx.fill();
+    const a = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), b = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]);
+    if (p.material === 'panel' && Math.min(a, b) > 7) {
+      const line = (u0, v0, u1, v1) => { const m = (u, v) => [0, 1].map(i => (q[0][i] * (1 - u) + q[1][i] * u) * (1 - v) + (q[3][i] * (1 - u) + q[2][i] * u) * v); ctx.moveTo(...m(u0, v0)); ctx.lineTo(...m(u1, v1)); };
+      const save = [ctx.strokeStyle, ctx.lineWidth], na = Math.min(8, Math.max(2, Math.round(a / 9))), nb = Math.min(12, Math.max(2, Math.round(b / 9)));
+      ctx.beginPath(); for (let i = 1; i < na; i++) line(i / na, 0, i / na, 1); for (let i = 1; i < nb; i++) line(0, i / nb, 1, i / nb);
+      ctx.strokeStyle = 'rgba(190,215,245,.3)'; ctx.lineWidth = 0.6; ctx.stroke(); [ctx.strokeStyle, ctx.lineWidth] = save;
+      ctx.beginPath(); q.forEach((v, n) => n ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])); ctx.closePath();
+    }
+    ctx.stroke();
+  }
+  /* Space behind the large view: stars and the lit limb of the Earth below the spacecraft. */
+  function backdrop(ctx, width, height) {
+    if (!ctx.createRadialGradient) return;
+    ctx.fillStyle = '#070d16'; ctx.fillRect(0, 0, width, height); let seed = 11;
+    const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let i = 0; i < 70; i++) { ctx.fillStyle = `rgba(220,235,250,${(0.2 + next() * 0.6).toFixed(2)})`; const s = 0.6 + next(); ctx.fillRect(next() * width, next() * height, s, s); }
+    const r = width * 1.7, y = height * 0.86 + r, g = ctx.createRadialGradient(width * 0.55, y, r * 0.97, width * 0.55, y, r * 1.045);
+    g.addColorStop(0, '#14406a'); g.addColorStop(0.4, '#2f7fb8'); g.addColorStop(0.46, 'rgba(120,200,255,.55)'); g.addColorStop(1, 'rgba(60,140,220,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(width * 0.55, y, r * 1.045, 0, 7); ctx.fill();
+  }
+  function draw(ctx, cls, width, height, yaw = 0.7, pitch = 0.45, data = state.data, space = false) {
     ctx.clearRect(0, 0, width, height);
+    if (space) backdrop(ctx, width, height);
     if (!data) return '';
     const {polys, extent} = polygons(cls, yaw, pitch, data), s = Math.min(width, height) * 0.46 / extent;
     ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(10,18,29,.55)';
-    for (const p of polys) {
-      ctx.beginPath();
-      p.pts.forEach((v, n) => { const X = width / 2 + v[0] * s, Y = height / 2 - v[2] * s; if (n) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
-      ctx.closePath(); ctx.fillStyle = shade(data.materials[p.material] || '#b9c3ce', p.light); ctx.fill(); ctx.stroke();
-    }
+    const at = v => [width / 2 + v[0] * s, height / 2 - v[2] * s];
+    for (const p of polys) face(ctx, p, at, data.materials[p.material] || '#b9c3ce', extent * s);
     return data.classes[cls].label;
   }
   /* Draw the model centred at (x, y) so that its largest half-extent spans `size` pixels. */

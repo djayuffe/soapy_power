@@ -18,6 +18,7 @@ const HUB = [
     ['Traceback dossier', 'Match an observed trace to candidate orbits', {view: 'satellites', anchor: 'traceback-title'}]
   ]],
   ['Analyse', [
+    ['All sessions', 'Meta-analysis: every trace tested against chance and pooled per satellite, in 3D', {view: 'meta'}],
     ['Evidence observatory', 'Seven recorded-radio 3D views', {view: 'observatory'}],
     ['Doppler evidence', 'Recorded carrier tracks against saved orbit geometry', {view: 'observatory', mode: 'doppler'}],
     ['Waterfall', 'Interactive waterfall per recorded band: zoom, pan, candidates, tracks', {view: 'waterfall'}],

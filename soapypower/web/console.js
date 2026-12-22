@@ -5,6 +5,7 @@ const CONSOLE_VIEWS = {
   overview: ['Receiver overview', 'Reception, measurement quality and scan controls.'],
   visuals: ['Visualizations', 'Inspect original-resolution figures, interactive reports and data exports.'],
   observatory: ['Evidence observatory', 'All seven recorded-radio views: traces, spectra, Doppler, saved orbit geometry and local IQ diagnostics.'],
+  meta: ['All sessions', 'What every analysed session says together: matched satellites, chance controls and pooled offsets.'],
   waterfall: ['Waterfall', 'Interactive waterfall of every recorded band in the selected session: zoom, pan, candidates and tracks.'],
   sessions: ['Session library', 'Browse captures, manage archives and open report files.'],
   queue: ['Runner queue', 'Scheduled requests, running work and recent outcomes.'],
@@ -32,6 +33,7 @@ function setConsoleView(requested, writeHistory = true) {
   document.body.dataset.view = view;
   if(changed&&view!=='visuals'&&typeof visualSuspend==='function')visualSuspend();
   if(changed&&view!=='observatory'&&typeof observatorySuspend==='function')observatorySuspend();
+  if(changed&&view!=='meta'&&typeof metaSuspend==='function')metaSuspend();
   if(changed&&view!=='waterfall'&&typeof waterfallSuspend==='function')waterfallSuspend();
   for (const panel of document.querySelectorAll('[data-console-view]')) {
     panel.hidden = !panel.dataset.consoleView.split(' ').includes(view);
@@ -54,6 +56,7 @@ function setConsoleView(requested, writeHistory = true) {
   requestAnimationFrame(() => {
     if (view === 'visuals' && typeof visualBrowserSync === 'function') visualBrowserSync();
     if (view === 'observatory' && typeof observatorySync === 'function') observatorySync();
+    if (view === 'meta' && typeof metaSync === 'function') metaSync();
     if (view === 'waterfall' && typeof waterfallSync === 'function') waterfallSync();
     if (view === 'satellites' && typeof tracebackAuto === 'function') tracebackAuto();
     if (view === 'overview' && typeof scheduleDraw === 'function') scheduleDraw();

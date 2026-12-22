@@ -12,7 +12,7 @@
     const W = Math.round(w * dpr), H = Math.round(h * dpr), ctx = canvas.getContext('2d');
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
-    const label = SatModel.draw(ctx, cls, w, h, view.yaw, view.pitch);
+    const label = SatModel.draw(ctx, cls, w, h, view.yaw, view.pitch, undefined, true);
     document.getElementById('satmodel-caption').textContent = 'Generic ' + label + ' model for ' + (view.name || 'NORAD ' + view.norad) +
       ' (chosen from the catalog name; not the actual spacecraft). Drag to rotate.';
   }
