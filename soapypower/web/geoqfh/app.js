@@ -87,7 +87,11 @@ const toCSV = rows => rows.map(r => r.map(csvCell).join(',')).join('\n') + '\n';
 
 /* ===== catalogue: TLE / 3LE / OMM-JSON parsing, remote sources, transmitters ===== */
 const cleanName = s => String(s ?? '').replace(/[<>\u0000-\u001f]/g, ' ').replace(/^0 /, '').trim().slice(0, 40);
-const normId = id => String(id).trim().replace(/^0+(?=.)/, '');
+const normId = id => {
+  // TLE lines write numbers from 100000 up as Alpha-5 (A1750 = 101750; I and O are not used)
+  const s = String(id).trim(), a5 = /^([A-HJ-NP-Z])(\d{4})$/.exec(s);
+  return a5 ? String((10 + 'ABCDEFGHJKLMNPQRSTUVWXYZ'.indexOf(a5[1])) * 10000 + Number(a5[2])) : s.replace(/^0+(?=.)/, '');
+};
 function tleChecksum(line) { let s = 0; for (let i = 0; i < 68; i++) { const c = line.charCodeAt(i); if (c >= 48 && c <= 57) s += c - 48; else if (c === 45) s++; } return s % 10; }
 function makeSat(name, rec) {
   const epoch = (rec.jdsatepoch + (rec.jdsatepochF || 0) - 2440587.5) * 86400000;
@@ -156,7 +160,7 @@ async function fetchElements(force = false) {
     toast(`${App.sats.length} satellites from the soapy_power SatNOGS cache`, 'good');
   } catch (e) {
     if (cached?.text) { setCatalog(cached.text, cached.source + ' (stored ' + isoS(cached.at) + ')'); toast('Catalogue not updated: ' + e.message + '. The previous elements stay loaded.', 'warning'); }
-    else throw Error('Satellite catalogue unavailable (' + e.message + '). Update SatNOGS data in soapy_power, or paste TLE / OMM JSON in Setup.');
+    else throw Error('Satellite catalogue unavailable (' + e.message + '). Update all sources in soapy_power, or paste TLE / OMM JSON in Setup.');
   }
 }
 async function geocode() {
@@ -1850,7 +1854,7 @@ const SECTOR_NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 view({ id: 'setup', name: 'Setup', icon: '⚙',
   html: () => `<div class="grid two">${card('Observer', '<p class="note">soapy_power’s observer (sessions/qth.json) is used here. A new address or coordinates are saved there after confirmation.</p>' + fields('obs.address') + '<button id="sGeo" class="primary">Look up address</button>' + fields('obs.lat', 'obs.lon', 'obs.altMode', 'obs.alt', 'obs.agl', 'obs.datum') + '<p class="status" id="sObs"></p>', { full: false })}
   ${card('Prediction window', `<div class="fields"><label class="f"><span>Window start (UTC)</span><input id="sStart" type="datetime-local" step="1"></label></div><button id="sStartSet">Set start</button><button id="sStartNow">Start = now − 10 min</button>${fields('time.hours', 'time.step')}<p class="status" id="sWin"></p>`, { full: false })}</div>
-  ${card('Orbital elements', `${fields('tle.group')}<button id="sFetch" class="primary">Load from soapy_power cache</button><button id="sUpdate" title="The receiver host fetches SatNOGS DB and fresh element sets">Update SatNOGS data</button><label class="f"><span>Open file (TLE, 3LE or OMM JSON)</span><input id="sFile" type="file" accept=".txt,.tle,.3le,.2le,.json,.omm"></label><label class="f wide"><span>Or paste here</span><textarea id="tle" rows="7" spellcheck="false" placeholder="NAME&#10;1 …&#10;2 …&#10;— or an OMM JSON array"></textarea></label><button id="sApply">Use pasted elements</button><p class="status" id="sCat"></p><div class="scroll" id="sRej" style="max-height:120px"></div><div class="scroll" id="sSats" style="max-height:340px"></div>`, { full: false })}
+  ${card('Orbital elements', `${fields('tle.group')}<button id="sFetch" class="primary">Load from soapy_power cache</button><button id="sUpdate" title="The receiver host fetches SatNOGS DB and fresh element sets">Update all sources</button><label class="f"><span>Open file (TLE, 3LE or OMM JSON)</span><input id="sFile" type="file" accept=".txt,.tle,.3le,.2le,.json,.omm"></label><label class="f wide"><span>Or paste here</span><textarea id="tle" rows="7" spellcheck="false" placeholder="NAME&#10;1 …&#10;2 …&#10;— or an OMM JSON array"></textarea></label><button id="sApply">Use pasted elements</button><p class="status" id="sCat"></p><div class="scroll" id="sRej" style="max-height:120px"></div><div class="scroll" id="sSats" style="max-height:340px"></div>`, { full: false })}
   <div class="grid two">${card('Transmitters & band', fields('rf.band', 'rf.freq', 'rf.lo', 'rf.hi', 'rf.filter', 'rf.perSat') + '<label class="f"><span>Transmitter CSV: norad,low_mhz,high_mhz</span><input id="sTx" type="file" accept=".csv"></label><button id="sSatnogs">Load SatNOGS downlinks (soapy_power cache)</button><p class="status" id="sTxInfo"></p>', { full: false })}
   ${card('Horizon mask', fields('mask.source', 'mask.minEl', 'mask.domExclude', 'mask.refraction') + `<p class="note">Assumed 8-sector profile (degrees) — an assumption, not terrain verification.</p><div class="sectors">${SECTOR_NAMES.map((n, i) => `<label class="f"><span>${n}</span><input type="number" min="0" max="90" step="any" data-sector="${i}"></label>`).join('')}</div><button id="sNorth">North-favouring scenario</button><button id="sFlat">All zero</button><h3>soapy_power</h3><p class="note">Predictions, pass lists, sky views and reports in soapy_power use the published mask with the minimum elevation as floor. Publishing the computed terrain asks the receiver host to recompute it from the same rasters.</p><div class="toolbar"><button id="sPublish" class="primary">Publish current source</button><button id="sUnpublish" class="danger">Remove published mask</button></div><p class="status" id="sSoapy" role="status"></p>${plotDiv('sMask', 220)}`, { full: false })}</div>
   ${card('Settings', '<button id="sExport">Export settings</button><label class="f inline"><span>Import settings JSON</span><input id="sImport" type="file" accept=".json"></label><button id="sReset" class="danger">Reset to defaults</button><p class="note">Settings and the last element set are kept in this browser only.</p>', { full: false })}`,

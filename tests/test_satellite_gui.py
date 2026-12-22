@@ -279,9 +279,12 @@ def test_satellite_refresh_can_run_while_receiver_lease_is_held(local):
     sd = sat.backend(ROOT)
     with (local / '.receiver.lock').open('w', encoding='utf-8') as lease:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with mock.patch.object(sd, 'refresh', return_value={'fetched_utc': '2026-11-27T00:00:00Z'}):
+        with mock.patch.object(sd, 'refresh', return_value={'fetched_utc': '2026-11-27T00:00:00Z'}), mock.patch(
+            'soapypower.external_sources.refresh_all', side_effect=OSError('offline')
+        ):
             sat.refresh_worker(ROOT, local)
-    assert json.loads((local / 'satnogs-refresh.json').read_text(encoding='utf-8'))['state'] == 'finished'
+    state = json.loads((local / 'satnogs-refresh.json').read_text(encoding='utf-8'))
+    assert state['state'] == 'finished' and state['sources']['external']['state'] == 'failed'  # other sources never undo it
 
 
 def test_sky_tracks_refined_bounded_and_separate_from_frame_curves(local, monkeypatch):

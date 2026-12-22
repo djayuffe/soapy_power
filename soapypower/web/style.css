@@ -1185,3 +1185,9 @@ html[data-theme="dark"] .app-header{background:#0d1218;border-bottom:1px solid #
   .atlas-side>.atlas-sats{grid-column:1;grid-row:4/span 2;max-height:380px;align-self:start}
   .atlas-readout-head{grid-row:4}.atlas-side>.atlas-readout{grid-row:5}
 }
+
+.data-sources{margin:10px 0}.data-sources summary{cursor:pointer;color:var(--muted);font-size:13px}
+#data-sources-body{overflow-x:auto}#data-sources-body table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+#data-sources-body th,#data-sources-body td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+#data-sources-body small.source-error{display:block;color:var(--danger);max-width:60ch}
+label.check-line{display:flex;align-items:center;gap:8px;margin:10px 0}label.check-line input{width:auto;flex:none}

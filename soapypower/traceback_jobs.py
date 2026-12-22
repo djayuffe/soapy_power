@@ -57,7 +57,7 @@ def cancel(sessions, ident):
 def validate(payload, sessions):
     from soapypower.satellites import sources
     from soapypower.satellite_traceback import Archive
-    if not isinstance(payload,dict) or set(payload)-{'action','object','session','trace','max_age_days','source_sha256','trace_origin'}:
+    if not isinstance(payload,dict) or set(payload)-{'action','object','session','trace','max_age_days','source_sha256','trace_origin','receptions'}:
         raise ValueError('Unknown traceback job fields')
     action=payload.get('action')
     if action not in ('compare','refresh-gcat'):
@@ -85,6 +85,7 @@ def validate(payload, sessions):
         origin=payload.get('trace_origin')
         if origin is not None and (not isinstance(origin,str) or len(origin)>240 or not origin.isprintable()):
             raise ValueError('Invalid trace origin')
+        if not isinstance(payload.get('receptions',False),bool):raise ValueError('The receptions option is true or false')
         source=payload.get('source_sha256')
         if source is not None and (not isinstance(source,str) or not re.fullmatch('[0-9a-f]{64}',source)):
             raise ValueError('Invalid claimed capture SHA-256')
@@ -175,18 +176,29 @@ def worker(sessions,ident):
                 dossier['capture_reference']=dict(session=payload['session'],trace_origin=payload.get('trace_origin'),scope='frozen capture reference; no live catalog substitution',
                     claimed_capture_sha256=payload.get('source_sha256'),measured_trace=measured,
                     source_association='Verified: samples are identical to this trace in the capture session' if measured else 'Imported trace is user supplied; capture SHA claim is not independently verified')
+                from soapypower import external_sources
+                notes=[]
+                if payload.get('receptions'):
+                    ranked=comparison['ranking'];middle=(comparison['measurement']['start_unix']+comparison['measurement']['end_unix'])/2
+                    for n in dict.fromkeys(x for x in (ranked['best_norad'],ranked['queried_norad']) if x is not None):
+                        check()
+                        got=external_sources.refresh_receptions(root,n,middle)
+                        if got['state'] in ('failed','waiting'):notes.append(f"SatNOGS Network, NORAD {n}: {got.get('error') or 'waiting before the next request'}")
+                # embedded with its hashes, not listed as bundle inputs: a refresh may replace those files while this runs
+                external_sources.attach(dossier,root,payload['trace'],read(qth),sd,notes)
                 inputs=[request_path,reference]
             from tools.report_bundle import bundle
             check()
             repo=Path(__file__).resolve().parents[1]
             algorithms=[repo/'tools/satdb.py',repo/'soapypower/horizon.py',repo/'soapypower/satellites.py']
-            with bundle(path/'analysis',inputs+[Path(__file__),Path(__file__).with_name('satellite_traceback.py'),Path(__file__).with_name('trace_analysis.py'),Path(__file__).with_name('traceback_report.py')]+algorithms) as out:
+            with bundle(path/'analysis',inputs+[Path(__file__),Path(__file__).with_name('satellite_traceback.py'),Path(__file__).with_name('trace_analysis.py'),Path(__file__).with_name('traceback_report.py'),Path(__file__).with_name('external_sources.py')]+algorithms) as out:
                 export(dossier,out)
                 check()
             publish(path/'job.json',dict(state,state='finished',finished_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
                 report=f'/files/{ident}/analysis/index.html',json=f'/files/{ident}/analysis/traceback.json',
                 trace_verified=bool((dossier.get('capture_reference') or {}).get('measured_trace')),
                 conclusion=(dossier.get('doppler_comparison') or {}).get('conclusion'),
+                outside=dossier.get('outside_evidence'),
                 ranking=(dossier.get('doppler_comparison') or {}).get('ranking')))
         except Exception as error:
             publish(path/'job.json',dict(state,state='cancelled' if isinstance(error,InterruptedError) else 'failed',error=str(error)))

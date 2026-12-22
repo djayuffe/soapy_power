@@ -115,6 +115,9 @@ def page(report, stage, synthesis, parts_html, evidence_html):
         lead = 'No signal that moves like a satellite was found.'
     facts = [('Satellites matched', len(matched)), ('Possible', len(weak)), ('Doppler passes', count['doppler']), ('Other drifting', count['drift']), ('Intermittent', count['event']), ('Persistent lines', lines),
              ('Scan time', f"{report['credited_scan_s'] / 60:.0f} min"), ('Records', f"{report['records']:,}")]
+    sky = report.get('space_weather')
+    if sky:
+        facts.append(('Highest Kp', f"{sky['kp_max']:.1f}"))
     nav = [('signals', 'Signals'), ('run', 'Whole run')] + [(f'part-{n}', f'Part {n}') for n in range(1, len(parts) + 1)] + [('health', 'Receiver health'), ('files', 'Files')]
     if not synthesis:
         nav.pop(1)

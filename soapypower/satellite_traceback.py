@@ -138,7 +138,7 @@ class Archive:
                     gcat_launch_cohort=[r for r in self.gcat if str(r.get('Piece', '')).strip()[:8] in {piece[:8] for piece in self.pieces(n)}],
                     sources=self.sources, source_register=register(self.sources), tracking_resources={
                         'SatNOGS': f'https://db.satnogs.org/api/satellites/?norad_cat_id={n}',
-                        'CelesTrak elements': f'https://celestrak.org/NORAD/elements/gp.php?CATNR={n}&FORMAT=TLE',
+                        'CelesTrak elements': f'https://celestrak.org/NORAD/elements/gp.php?CATNR={n}&FORMAT=JSON-PRETTY',
                         'GCAT': 'https://planet4589.org/space/gcat/'},
                     limitations=['Launch cohort reflects cached coverage and may be incomplete.',
                                  'Catalog status and transmitter flags are source assertions, not measured reception.',

@@ -124,7 +124,7 @@ propagation, the grid lab, setup and method notes. In the integrated page:
   example about 300 satellites for 70 cm. The catalogue reloads when the band
   changes. Other scopes are all satellites with downlinks and every cached
   element set; larger sets make the 24-hour pass search proportionally slower.
-  **Update SatNOGS data** asks the host to refresh the cache.
+  **Update all sources** asks the host to refresh the cache.
 * **Terrain.** Rasters come from the host's cache. **Load real terrain** asks
   the host to download them when they are missing. **Download again**
   refreshes them.

@@ -562,8 +562,9 @@
         </div>
       </section>
       <section class="panel satellite-panel" id="satellite-panel" data-console-view="satellites" hidden aria-labelledby="satellite-title">
-        <div class="panel-heading"><div><h2 id="satellite-title">Satellite operations</h2><span id="satellite-source" class="subtle">SatNOGS transmitter catalog and orbital predictions</span></div><button id="satellite-refresh">Update SatNOGS data</button></div>
+        <div class="panel-heading"><div><h2 id="satellite-title">Satellite operations</h2><span id="satellite-source" class="subtle">SatNOGS transmitter catalog and orbital predictions</span></div><button id="satellite-refresh">Update all sources</button></div>
         <nav class="section-nav" aria-label="Sections of this page"><a href="#sky-title">Sky and world</a><a href="#satellite-search">Passes</a><a href="#radio-title">Radio</a><a href="#iq-title">IQ recordings</a><a href="#traceback-title">Traceback</a></nav>
+        <details id="data-sources" class="data-sources"><summary>Data sources</summary><div id="data-sources-body"></div></details>
         <div class="satellite-toolbar">
           <label>RF minimum (MHz)<input type="number" id="satellite-low" value="100" min="1" max="10000"></label>
           <label>RF maximum (MHz)<input type="number" id="satellite-high" value="6000" min="1" max="10000"></label>
@@ -605,7 +606,7 @@
             <div id="traceback-observed" class="actions"><label>Measured in this session<select id="traceback-observed-select" disabled><option value="">No traces listed</option></select></label><button type="button" id="traceback-observed-load" class="small">Find traces</button><button type="button" id="traceback-observed-use" class="small" disabled>Use trace</button></div>
             <p id="traceback-observed-note" class="subtle" role="status"></p>
             <label>Import observed trace<input id="traceback-trace-file" type="file" accept=".json"></label><label>Observed samples<textarea id="traceback-trace" rows="6" spellcheck="false" placeholder="[[1797192000,401500100], …]"></textarea></label>
-            <label>Maximum element age (days)<input id="traceback-max-age" type="number" min="0.01" max="30" step="0.1" value="7"></label><button id="traceback-compare">Compare frozen capture</button>
+            <label>Maximum element age (days)<input id="traceback-max-age" type="number" min="0.01" max="30" step="0.1" value="7"></label><label class="check-line"><input id="traceback-receptions" type="checkbox" checked> Ask SatNOGS Network what other stations heard</label><button id="traceback-compare">Compare frozen capture</button>
           </details>
           <p id="traceback-job-status" role="status"></p><div id="traceback-job-result"></div><div id="traceback-ranking"></div><div id="traceback-evidence"></div>
           <p id="traceback-status" role="status"></p><div id="traceback-result"></div>

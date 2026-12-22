@@ -743,6 +743,13 @@ def generate(output, sessions, *, render_pdf=True):
                 return [finite_json(v) for v in value]
             return value
 
+        from soapypower import external_sources
+
+        if report['parts']:
+            report['space_weather'] = external_sources.conditions(
+                Path(sessions[0]).resolve().parent, min(p['first_unix'] for p in report['parts']), max(p['last_unix'] for p in report['parts'])
+            )
+
         try:  # the run as a whole: never costs the per-partition report
             import session_synthesis
 

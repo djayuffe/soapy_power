@@ -236,7 +236,7 @@ def compute(repo, sessions, spec):
     now = spec['now']
     cache = (Path(sessions) / 'satdb').resolve()
     if not (cache / 'meta.json').is_file():
-        raise ValueError('No local satellite cache. Use Update SatNOGS data.')
+        raise ValueError('No local satellite cache. Use Update all sources.')
     meta = read(cache / 'meta.json')
     db = transmitters(sd, cache)
     selected = {}
@@ -600,10 +600,19 @@ def refresh_worker(repo, sessions):
         publish(state, dict(state='running', pid=os.getpid(), started_utc=dt.datetime.now(dt.timezone.utc).isoformat()))
         try:
             meta = backend(repo).refresh(root / 'satdb')
-            publish(state, dict(state='finished', fetched_utc=meta['fetched_utc']))
+            result = dict(state='finished', fetched_utc=meta['fetched_utc'])
         except Exception as error:
             publish(state, dict(state='failed', error=str(error), previous_cache_preserved=True))
             raise
+        # the prediction cache is done; the other sources report their own failures and never undo it
+        from soapypower import external_sources
+
+        publish(state, dict(state='running', pid=os.getpid(), fetched_utc=meta['fetched_utc'], step='other sources'))
+        try:
+            others = external_sources.refresh_all(root, backend(repo))
+        except Exception as error:
+            others = {'external': dict(state='failed', error=str(error))}
+        publish(state, dict(result, sources=others))
 
 
 class SatelliteService:

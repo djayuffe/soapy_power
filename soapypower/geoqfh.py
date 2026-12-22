@@ -103,7 +103,7 @@ def catalog(sessions, scope='downlinks', lo_mhz=None, hi_mhz=None):
     cache = (Path(sessions) / 'satdb').resolve()
     meta_path = cache / 'meta.json'
     if not meta_path.is_file() or not (cache / 'tle.json').is_file():
-        raise FileNotFoundError('No local satellite cache. Use Update SatNOGS data in soapy_power.')
+        raise FileNotFoundError('No local satellite cache. Use Update all sources in soapy_power.')
     stamp = tuple(
         (p.name, p.stat().st_mtime_ns, p.stat().st_size)
         for p in (cache / n for n in ('meta.json', 'tle.json', 'satellites.json', 'transmitters.json'))

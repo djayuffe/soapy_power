@@ -124,3 +124,28 @@ The embedded selected-object metadata and scene exports resolve those dossier
 references locally; historical reports do not silently use a later GCAT update.
 Observer coordinates remain in private frozen references and are withheld from
 published Doppler-comparison metadata.
+
+## Evidence from outside the capture
+
+With **Ask SatNOGS Network what other stations heard** ticked, a comparison also sends the NORAD number and the
+dates (three days either side of the trace) to `network.satnogs.org`. Nothing about your station or signal is sent.
+Untick it to keep the comparison offline. The dossier then adds a section with:
+
+- receptions by other stations: rated good, confirmed by decoded data or a marked waterfall, and attempts that heard nothing;
+- the fitted carrier against the frequency those stations tuned to;
+- the best orbit refitted with the elements those stations used closest to the capture;
+- SATCAT status of the launch cohort, and Kp and F10.7 around the capture, when those sources have been updated.
+
+These data are fetched after the capture. They never enter the frozen reference and never change the ranking. A
+reception elsewhere shows that a satellite was transmitting, not that your trace is that satellite.
+
+| Source | Updated by | Minimum interval | Stored in |
+|---|---|---|---|
+| SatNOGS DB | Update all sources | none | `sessions/satdb` |
+| CelesTrak GP elements | Update all sources | 2 hours | `sessions/catalog` |
+| CelesTrak SATCAT | Update all sources | 20 hours | `sessions/external/satcat.json` |
+| GFZ Kp and F10.7 | Update all sources | 3 hours | `sessions/external/space-weather.json` |
+| SatNOGS Network | Traceback comparison | 1 hour per object and time | `sessions/external/receptions/` |
+| GCAT | Refresh official GCAT for object | none | `sessions/gcat` |
+
+After a refusal (301, 403, 404 or 429) a source is left alone for two hours, after a server error for 15 minutes.

@@ -29,7 +29,7 @@ async function pollTracebackJob(){
     $('traceback-cancel').disabled=!active||job.cancel_requested;
     for(const button of ['traceback-retry','traceback-compare','traceback-gcat'])$(button).disabled=active;
     tracebackJobMessage(`${job.action} · ${job.object} · ${job.state}${job.cancel_requested?' · cancellation requested':''}${job.error?' · '+job.error:''}`);
-    tracebackJobResult(job);tracebackRanking(job);tracebackEvidence(job);
+    tracebackJobResult(job);tracebackRanking(job);tracebackOutside(job);tracebackEvidence(job);
     if(active)tracebackUI.timer=setTimeout(pollTracebackJob,1500);
   }catch(error){
     if(tracebackUI.id!==id)return;
@@ -64,7 +64,7 @@ $('traceback-compare').onclick=()=>{
     try{trace=JSON.parse($('traceback-trace').value);}catch{trace=null;}
     if(!Array.isArray(trace))throw Error('Import a JSON array of [UTC Unix seconds, Hz] samples');
     $('traceback-reference').value='capture';
-    const payload={action:'compare',object,session,trace,max_age_days:Number($('traceback-max-age').value)};
+    const payload={action:'compare',object,session,trace,max_age_days:Number($('traceback-max-age').value),receptions:$('traceback-receptions').checked};
     if(tracebackUI.sourceSha)payload.source_sha256=tracebackUI.sourceSha;
     if(tracebackUI.origin&&tracebackUI.tracesSession===session)payload.trace_origin=tracebackUI.origin;
     startTracebackJob(payload);
@@ -107,6 +107,23 @@ function tracebackRanking(job){
   else if(r.queried_norad!=null&&!r.queried_rank)notes.push(`the queried object, NORAD ${r.queried_norad}, was not testable`);
   notes.push(job.trace_verified?'trace verified against the capture':'trace source is user supplied','fit quality, not identity');
   const foot=satEl('p',notes.join(' · '));foot.className='subtle';box.append(foot);host.append(box);
+}
+
+function tracebackOutside(job){
+  const box=$('traceback-ranking')?.querySelector('.finding'),data=job.outside;if(!box||!data)return;
+  const lines=[];
+  for(const r of data.receptions||[]){
+    let text=r.heard+r.not_heard?`NORAD ${r.norad}: ${r.complete?'':'at least '}${r.heard} receptions rated good by ${r.stations} other stations within ${r.window_days} days, ${r.not_heard} heard nothing`:`NORAD ${r.norad}: no other station reported within ${r.window_days} days`;
+    if(finite(r.offset_ppm)&&Math.abs(r.offset_ppm)<=100)text+=`; carrier ${r.offset_ppm>=0?'+':''}${r.offset_ppm.toFixed(1)} ppm from their frequency`;
+    lines.push(text);
+  }
+  const check=data.element_check,sky=data.conditions;
+  if(check)lines.push(`With elements ${Math.abs(check.age_days).toFixed(2)} days from the capture: ${check.rms_hz.toFixed(1)} Hz RMS, against ${check.frozen_rms_hz.toFixed(1)} Hz with the frozen set`);
+  if(sky)lines.push(`Kp up to ${sky.kp_max.toFixed(1)} during the capture${sky.storm?'; geomagnetic storm in the three days up to it':''}`);
+  for(const note of data.fetch_notes||[])lines.push('Not fetched: '+note);
+  if(!lines.length)return;
+  const list=satEl('ul');for(const line of lines)list.append(satEl('li',line));
+  const title=satEl('p','Outside this capture');title.className='subtle';box.append(title,list);
 }
 
 // ---------------------------------------------------------------------------------------------- measured traces

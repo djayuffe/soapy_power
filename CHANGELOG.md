@@ -4,9 +4,15 @@
 
 ### Fixed
 
+- Objects with catalogue numbers from 100000 up (new objects since July 2026) were missing from the locator's CelesTrak catalogue because CelesTrak does not publish them as TLE text. The catalogue is now read as CSV. GeoQFH also reads their Alpha-5 numbers, so they match their transmitters.
+
 - `/api/satellites/photo` answers 404 when a satellite has no catalog photo and 502 only when the upstream fetch fails (it returned 502 for both). The satellite radio panel text now says "generic spacecraft model" instead of "illustrative icon".
 
 ### Added
+
+- More data sources, all updated from one button (**Update all sources** on the satellite page) and listed there with record count, age and any problem: the CelesTrak SATCAT (object type, status, owner, launch, decay), GFZ Potsdam space weather (Kp, F10.7) and the wide CelesTrak element catalogue, which until now could only be updated from the command line. Each source has its own minimum interval, waits after a refusal, and keeps its earlier data when a fetch fails.
+- Traceback asks SatNOGS Network what other ground stations heard within three days of the capture, compares the fitted carrier with the frequency they used, and refits the best orbit with the elements they used closest to the capture. The dossier also shows SATCAT status for the launch cohort and space weather around the capture. This is context fetched after the capture: it is kept out of the frozen reference and never changes the ranking.
+- The scan report shows the highest Kp during the scan when it is known.
 
 - Universal waterfall: the interactive waterfall viewer is now one shared module (`soapypower/waterfall_view.py` and `web/waterfall/viewer.html`) used by every analyser, instead of a template copied into each tool. A new Waterfall view in the console (main menu, Selected session and the hub) lists every band a session has published, such as "VHF 137-138 MHz (weather sats, Orbcomm, CubeSat)", as one tab per band with zoom, pan, candidates and tracks, through `/api/waterfalls`. Existing pages work without regeneration. `python -m soapypower.waterfall_view SESSION_DIR` prints the same listing.
 - Atlas: Focus, Wide and Fullscreen layouts; an action row that carries the selected satellite into the Doppler studio, Sky POV, radio, traceback and IQ panels; and optional effects (animated sky with a sweep, star field and comet tail on the selected satellite, count-up tiles, glow). Effects can be turned off and are off for reduced-motion systems.

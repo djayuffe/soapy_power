@@ -8,7 +8,7 @@ observations to SatNOGS Network, confirm satellite identity or change raw DSP da
 
 ## Data and observer
 
-**Update SatNOGS data** downloads satellite, transmitter and TLE records from the
+**Update all sources** downloads satellite, transmitter and TLE records from the
 [official public API](https://docs.satnogs.org/projects/satnogs-db/en/stable/api.html).
 API data are attributed to SatNOGS DB under CC BY-SA. CelesTrak remains the TLE
 fallback if SatNOGS has no usable elements. A valid SatNOGS TLE response avoids

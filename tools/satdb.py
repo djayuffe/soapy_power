@@ -11,7 +11,7 @@ Doppler: f_rx = f_tx * (1 - range_rate / c). Identification compares an observed
 predicted in-band curve, allowing a constant transmitter offset; the residual must follow the curve.
 Format: the transmitter's mode/baud gives an expected occupied bandwidth that is compared with the observed one
 (PSD only: modulation is inferred from spectral shape and timing, nothing is demodulated or decoded)."""
-import datetime, json, math, sys, urllib.request
+import csv, datetime, gzip, io, json, math, sys, urllib.error, urllib.request
 from pathlib import Path
 import numpy as np
 from report_bundle import bundle, verify
@@ -22,9 +22,9 @@ DEFAULT_MAX_TLE_AGE_DAYS = 14.0
 C = 299792458.0
 WGS_A, WGS_F = 6378137.0, 1 / 298.257223563
 OMEGA_E = 7.2921150e-5
-UA = {'User-Agent': 'soapy_power-satdb/1 (+https://github.com/djayuffe/soapy_power)'}
+UA = {'User-Agent': 'soapy_power-satdb/1 (+https://github.com/djayuffe/soapy_power)', 'Accept-Encoding': 'gzip'}
 SATNOGS = 'https://db.satnogs.org/api/{}/?format=json'
-CELESTRAK = 'https://celestrak.org/NORAD/elements/gp.php?GROUP={}&FORMAT=tle'
+CELESTRAK = 'https://celestrak.org/NORAD/elements/gp.php?GROUP={}&FORMAT=csv'   # TLE text cannot carry the six-digit numbers in use since July 2026
 CELESTRAK_GROUPS = ('amateur', 'cubesat', 'weather', 'noaa', 'orbcomm', 'satnogs', 'active')
 # The unknown-signal locator searches every active payload and every recent launch (new objects are the usual
 # source of an unlisted downlink); kept in its own bundle so the SatNOGS cache and its refresh stay unchanged.
@@ -34,7 +34,8 @@ CATALOG_GROUPS = ('active', 'last-30-days')
 # ------------------------------------------------------------------------------------------------ fetch
 def _get(url, timeout=90):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-        return r.read()
+        raw = r.read()
+        return gzip.decompress(raw) if r.headers.get('Content-Encoding') == 'gzip' else raw
 
 
 def catalog_number(text):
@@ -125,6 +126,34 @@ def parse_tle_text(text):
     return out
 
 
+def parse_elements(raw):
+    """Element rows from CelesTrak CSV (OMM keywords) or TLE text. CSV rows are written as TLE lines with Alpha-5
+    numbers, the form every consumer here reads; that covers numbers up to 339999."""
+    text = raw.decode('utf-8', 'replace')
+    if not text.lstrip('\ufeff').startswith('OBJECT_NAME,'):
+        return parse_tle_text(text)
+    from sgp4 import exporter, omm
+    from sgp4.api import Satrec
+    out = []
+    for row in csv.DictReader(io.StringIO(text.lstrip('\ufeff'))):
+        try:
+            if '.' not in row['EPOCH']: row['EPOCH'] += '.0'
+            sat = Satrec(); omm.initialize(sat, row)
+            l1, l2 = exporter.export_tle(sat)
+            n = int(row['NORAD_CAT_ID'])
+            if valid_tle(l1, l2) and catalog_number(l1[2:7]) == n:
+                out.append(dict(name=row['OBJECT_NAME'].strip() or str(n), norad=n, l1=l1, l2=l2))
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+            continue
+    if not out: raise ValueError('no usable elements in the response')
+    return out
+
+
+def _refused(error):
+    """CelesTrak asks automated clients to stop when it refuses or is overloaded."""
+    return isinstance(error, urllib.error.HTTPError) and error.code in (403, 429, 500, 503)
+
+
 def _fetch_generation(cache):
     cache = Path(cache); cache.mkdir(parents=True, exist_ok=True); meta = dict(fetched_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), sources={})
     failures = []
@@ -146,12 +175,13 @@ def _fetch_generation(cache):
         meta['sources']['tle_satnogs'] = f'failed: {e}'
     for g in (() if tles else CELESTRAK_GROUPS):
         try:
-            got = parse_tle_text(_get(CELESTRAK.format(g)).decode('ascii', 'replace'))
+            got = parse_elements(_get(CELESTRAK.format(g)))
             for t in got:
                 tles.setdefault(t['norad'], t)
             meta['sources'][f'tle_celestrak_{g}'] = len(got)
         except Exception as e:
             meta['sources'][f'tle_celestrak_{g}'] = f'failed: {e}'
+            if _refused(e): break
         if g == 'satnogs' and len(tles) > 500:
             break                                   # 'active' is large; only needed when the others failed
     if failures or not tles:
@@ -177,12 +207,13 @@ def refresh_catalog(cache):
         rows = {}
         for g in CATALOG_GROUPS:
             try:
-                got = parse_tle_text(_get(CELESTRAK.format(g)).decode('ascii', 'replace'))
+                got = parse_elements(_get(CELESTRAK.format(g)))
                 for t in got:
                     rows.setdefault(t['norad'], dict(t, group=g))
                 meta['sources'][f'celestrak_{g}'] = len(got)
             except Exception as e:
                 meta['sources'][f'celestrak_{g}'] = f'failed: {e}'
+                if _refused(e): break
         if not rows:
             raise RuntimeError('catalogue refresh failed; previous generation preserved')
         (stage / 'catalog.json').write_text(json.dumps(sorted(rows.values(), key=lambda t: t['norad'])), encoding='utf-8')

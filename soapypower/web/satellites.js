@@ -168,11 +168,31 @@ function satelliteHealth() {
   node.dataset.state=satelliteUI.transport;
 }
 
+function renderDataSources(data) {
+  const host=$('data-sources-body');if(!host||!Array.isArray(data.sources))return;
+  const now=Date.now(),age=text=>{const h=(now-Date.parse(text))/36e5;return !finite(h)?'not fetched yet':h<1?`${Math.max(0,Math.round(h*60))} min ago`:h<48?`${Math.round(h)} h ago`:`${Math.round(h/24)} days ago`;};
+  const rows=data.sources.map(s=>({...s,age:s.fetched_utc?age(s.fetched_utc):'not fetched yet'})),sky=data.space_weather;
+  const signature=JSON.stringify([rows,sky]);if(host.dataset.signature===signature)return;host.dataset.signature=signature;
+  const failed=rows.filter(s=>s.error).length,have=rows.filter(s=>s.fetched_utc).length;
+  host.parentElement.querySelector('summary').textContent=`Data sources · ${have} of ${rows.length} loaded${failed?` · ${failed} with a problem`:''}${sky?` · Kp ${sky.kp_max.toFixed(1)} last 24 h${finite(sky.f107)?` · F10.7 ${sky.f107.toFixed(0)}`:''}`:''}`;
+  const table=satEl('table'),head=satEl('tr');for(const label of ['Source','Adds','Records','Fetched'])head.append(satEl('th',label));
+  const thead=satEl('thead'),body=satEl('tbody');thead.append(head);
+  for(const s of rows){
+    const row=satEl('tr'),name=satEl('td'),link=satEl('a',s.provider),when=satEl('td',s.age);
+    link.href=s.url;link.target='_blank';link.rel='noopener noreferrer';name.append(link);
+    if(s.terms_url!==s.url){const terms=satEl('a','terms');terms.href=s.terms_url;terms.target='_blank';terms.rel='noopener noreferrer';name.append(' · ',terms);}
+    if(s.error){const note=satEl('small',`Last attempt failed${s.fetched_utc?', earlier data kept':''}: ${s.error}`);note.className='source-error';when.append(note);}
+    row.append(name,satEl('td',s.role),satEl('td',finite(s.count)?s.count.toLocaleString('en'):'—'),when);body.append(row);
+  }
+  table.append(thead,body);host.replaceChildren(table);
+}
+
 function renderSatellites() {
   const data=satelliteUI.data;if(!data)return;
   $('satellite-source').textContent=`SatNOGS DB · CC BY-SA · fetched ${stamp(data.fetched_utc)} · ${data.active_satellites??'—'} active satellites in range`;
   $('satellite-state').textContent=data.status==='loading'?'Calculating local orbital predictions…':data.error||`${data.eligible_tles??0} eligible TLEs · ${data.stale_or_invalid_tles??0} stale/invalid · 30 s pass search · bracketed crossings refined to 0.5 s${data.updating?' · updating predictions':''}`;
   if(data.refresh?.state) $('satellite-state').textContent+=` · data refresh: ${data.refresh.state}${data.refresh.error?' · '+data.refresh.error:''}`;
+  renderDataSources(data);
   if(data.prediction_truncated||data.catalog_truncated||data.passes_truncated||data.curves_truncated||data.world_truncated)$('satellite-state').textContent+=' · result budget reached; narrow RF range';
   const query=$('satellite-pass-search').value.trim().toLowerCase();
   const matching=(data.passes||[]).filter(p=>`${p.name} ${p.norad}`.toLowerCase().includes(query));
@@ -237,7 +257,7 @@ $('satellite-search').addEventListener('input',renderSatelliteCatalog);
 $('satellite-overlay').addEventListener('change',()=>{renderSatelliteFrame();scheduleDraw();});
 $('satellite-refresh').addEventListener('click',async event=>{
   event.target.disabled=true;
-  try{const state=await request('/api/satellites/refresh',{});$('satellite-state').textContent=`SatNOGS update ${state.state}; RX continues independently.`;}
+  try{const state=await request('/api/satellites/refresh',{});$('satellite-state').textContent=`Source update ${state.state}; recently fetched sources are skipped and RX continues.`;}
   catch(error){notify(error.message);}finally{event.target.disabled=false;pollSatellites();}
 });
 $('observer-form').addEventListener('input',()=>{satelliteUI.observerDirty=true;satelliteUI.observerEditRevision++;});
@@ -338,6 +358,8 @@ async function traceSatellite(object) {
       const details=satEl('details'),summary=satEl('summary',label),pre=satEl('pre',JSON.stringify(dossier[key],null,2));
       pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';details.append(summary,pre);host.append(details);
     }
+    for(const [n,s] of Object.entries(dossier.outside_evidence?.satcat||{}))if(String(n)===String(dossier.norad))
+      host.append(satEl('p',`SATCAT: ${s.type_text} · ${s.status_text} · owner ${s.owner||'not stated'} · launched ${s.launched||'unknown'}${s.decayed?' · decayed '+s.decayed:''}`));
     const reg=dossier.source_register;
     if(reg){
       const box=satEl('details'),head=satEl('summary','Sources · where every input came from'),list=satEl('ul');

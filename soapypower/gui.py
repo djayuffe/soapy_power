@@ -868,6 +868,10 @@ class Control:
             )
         )
         value['refresh'] = self.satellites.refresh_status()
+        from soapypower import external_sources
+
+        value['sources'] = external_sources.status(self.sessions)
+        value['space_weather'] = external_sources.conditions(self.sessions, time.time() - 86400, time.time())
         return value
 
     def horizon_action(self, data):
@@ -2607,6 +2611,9 @@ class Handler(BaseHTTPRequestHandler):
                 cache, qth, frozen = sources(control.sessions, query.get('session', [None])[0])
                 dossier = Archive(qth.parent).dossier(query.get('object', [''])[0])
                 dossier['reference_scope'] = 'frozen session reference' if frozen else 'current local cache'
+                from soapypower import external_sources
+
+                external_sources.attach(dossier, control.sessions)
                 self.send(200, dossier)
             elif url.path == '/api/satellites':
                 self.send(200, control.satellite_view(parse_qs(url.query)))

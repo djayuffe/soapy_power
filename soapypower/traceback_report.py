@@ -148,6 +148,47 @@ def _candidates(comparison):
             '<th class=n>Carrier MHz</th><th class=n>vs listed</th><th class=n>Elements, days</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
 
 
+def _outside(value, queried):
+    """Evidence from outside the capture: other stations, elements of the day, space weather and catalogue status."""
+    blocks = []
+    for r in value.get('receptions') or []:
+        who = f"NORAD {esc(r['norad'])}{' (queried)' if r['norad'] == queried else ''}"
+        if r['heard'] or r['not_heard']:
+            more = '' if r['complete'] else 'at least '
+            text = (f"{who}: {more}{r['heard']} reception{'s' if r['heard'] != 1 else ''} rated good by {r['stations']} station{'s' if r['stations'] != 1 else ''} within {r['window_days']} days of this capture, "
+                    f"{r['confirmed']} of them with decoded data or a signal marked in the waterfall; {r['not_heard']} attempt{'s' if r['not_heard'] != 1 else ''} heard nothing.")
+        else:
+            text = f"{who}: no station reported on it within {r['window_days']} days of this capture."
+        if r.get('offset_ppm') is not None and abs(r['offset_ppm']) <= 100:
+            text += f" The fitted carrier is {r['offset_ppm']:+.1f} ppm from the frequency those stations tuned to."
+        elif r.get('offset_ppm') is not None:
+            text += f" They listened on {r['nearest_frequency_hz'] / 1e6:.4f} MHz, a different channel from this trace."
+        blocks.append(f'<p>{text}</p>')
+        if r['nearest']:
+            blocks.append('<div class=scroll><table><thead><tr><th>Observation</th><th>Start, UTC</th><th class=n>From capture</th><th>Station</th><th class=n>MHz</th><th>Mode</th><th class=n>Decoded frames</th></tr></thead><tbody>'
+                          + ''.join(f"<tr><td><a href=\"{esc(o['url'])}\" rel=\"noopener noreferrer\">{esc(o['id'])}</a></td><td>{utc(o['start'])}</td><td class=n>{o['offset_h']:+.1f} h</td><td>{esc(o['station'])}</td>"
+                                    f"<td class=n>{num((o.get('frequency_hz') or 0) / 1e6, 4) if o.get('frequency_hz') else '—'}</td><td>{esc(o.get('mode') or '—')}</td><td class=n>{esc(o['decoded'])}</td></tr>" for o in r['nearest'])
+                          + '</tbody></table></div>')
+    if value.get('receptions'):
+        blocks.append('<p class=sub>This shows that the satellite was transmitting around that time. It does not show that this trace is that satellite.</p>')
+    check = value.get('element_check')
+    if check:
+        blocks.append(f"<p>Refitted with the elements other stations used closest to the capture ({num(abs(check['age_days']), 2)} days from it, against {num(abs(check['frozen_age_days']), 2)} for the frozen set), "
+                      f"NORAD {esc(check['norad'])} gives {num(check['rms_hz'])} Hz RMS instead of {num(check['frozen_rms_hz'])} Hz.</p>")
+    sky = value.get('conditions')
+    if sky:
+        flux = f", F10.7 {num(sky['f107'], 0)}" if sky.get('f107') is not None else ''
+        blocks.append(f"<p>Space weather: Kp up to {num(sky['kp_max'], 1)} during the capture and {num(sky['kp_max_72h'], 1)} in the three days up to it{flux}."
+                      + (' That is a geomagnetic storm; extra drag can make elements of low orbits age faster than usual.' if sky['storm'] else '') + '</p>')
+    if value.get('satcat'):
+        blocks.append('<div class=scroll><table><thead><tr><th>Object</th><th>Type</th><th>Status today</th><th>Owner</th><th>Launched</th><th>Decayed</th></tr></thead><tbody>'
+                      + ''.join(f"<tr{' class=q' if str(n) == str(queried) else ''}><td>{esc(n)}<br><span class=sub>{esc(s.get('name') or '')}</span></td><td>{esc(s['type_text'])}</td><td>{esc(s['status_text'])}</td>"
+                                f"<td>{esc(s.get('owner') or '—')}</td><td>{esc(s.get('launched') or '—')}</td><td>{esc(s.get('decayed') or '—')}</td></tr>" for n, s in value['satcat'].items()) + '</tbody></table></div>')
+    for note in value.get('fetch_notes') or []:
+        blocks.append(f'<p class=sub>Not fetched: {esc(note)}</p>')
+    return '<h2>Evidence from outside this capture</h2>' + ''.join(blocks) + f"<p class=sub>{esc(value['note'])}</p>" if blocks else ''
+
+
 def _sources(register):
     def link(e):
         return f'<a href="{esc(e["url"])}" rel="noopener noreferrer">{esc(e["provider"])}</a>' if str(e.get('url') or '').startswith('https://') else esc(e['provider'])
@@ -186,6 +227,8 @@ def page(dossier, model='', raw=None):
             body.append('<h3>Not tested</h3><ul>' + ''.join(f'<li>{count} × {esc(why)}</li>' for why, count in r['rejection_reasons'].items()) + '</ul>')
         body.append('<h2>What this does not show</h2><p>' + esc(comparison.get('interpretation', '')) + '</p>'
                     + (f"<p>{esc(capture['source_association'])}.</p>" if capture.get('source_association') else ''))
+    if dossier.get('outside_evidence'):
+        body.append(_outside(dossier['outside_evidence'], dossier['norad']))
     listed = [t for t in dossier.get('transmitters') or [] if isinstance(t.get('downlink_low'), (int, float))]
     if listed:
         body.append('<h2>Catalogued downlinks</h2><div class=scroll><table><thead><tr><th class=n>MHz</th><th>Mode</th><th class=n>Baud</th><th>Status</th></tr></thead><tbody>'

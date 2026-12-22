@@ -10,6 +10,9 @@ PROVIDERS = {
     'satdb/catalog.json': ('Orbital element catalogue', 'Orbital elements used for propagation', 'https://celestrak.org/', 'https://celestrak.org/'),
     'catalog/catalog.json': ('Orbital element catalogue', 'Orbital elements used for propagation', 'https://celestrak.org/', 'https://celestrak.org/'),
     'gcat/objects.json': ("GCAT (J. McDowell)", 'Launch and object records, COSPAR designators', 'https://planet4589.org/space/gcat/', 'https://planet4589.org/space/gcat/'),
+    'external/satcat.json': ('CelesTrak SATCAT', 'Object type, status, owner, launch and decay; fetched after the capture', 'https://celestrak.org/satcat/search.php', 'https://celestrak.org/usage-policy.php'),
+    'external/space-weather.json': ('GFZ Potsdam', 'Kp and F10.7 around the capture', 'https://kp.gfz.de/en/', 'https://kp.gfz.de/en/'),
+    'external/receptions': ('SatNOGS Network', 'What other ground stations heard; fetched after the capture', 'https://network.satnogs.org/', 'https://network.satnogs.org/'),
     'satellite-claims.json': ('Imported assertions', 'Third-party claims; independent verification required', None, None),
 }
 METHOD = [
@@ -27,7 +30,7 @@ METHOD = [
 def describe(row):
     """One source-register entry from an Archive.sources row."""
     name = row.get('file', '')
-    provider, role, url, terms = PROVIDERS.get(name, ('Local file', 'Archive input', None, None))
+    provider, role, url, terms = PROVIDERS.get('external/receptions' if name.startswith('external/receptions/') else name, ('Local file', 'Archive input', None, None))
     snap = row.get('snapshot') or {}
     when = next((snap[k] for k in ('retrieved_utc', 'fetched_utc', 'generated_utc', 'snapshot_utc', 'updated_utc', 'created_utc') if snap.get(k)), None)
     return dict(file=name, provider=provider, role=role, url=url, terms_url=terms, sha256=row.get('sha256'),
