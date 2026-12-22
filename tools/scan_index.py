@@ -42,35 +42,59 @@ def signals(parts):
     return sorted(out, key=lambda s: s['t0'])
 
 
+GRADES = ('matched', 'weak', 'frequency')
+
+
+def grade(confidence):
+    """matched: a continuous track followed the predicted Doppler. weak: scattered hits along a prediction. frequency: only
+    the frequency agrees, which many satellites share."""
+    text = str(confidence or '')
+    if text in ('strong', 'probable'):
+        return 'matched'
+    return 'frequency' if not text or text.startswith('frequency') else 'weak'
+
+
 def associated(parts):
-    """Satellites whose predicted Doppler matched something, best association first."""
-    found = {}
+    """{grade: {norad: name}}, each satellite once, at its best grade."""
+    best = {}
     for part in parts:
         for x in ((part.get('analysis') or {}).get('identification') or {}).get('ids') or []:
-            if x.get('norad') and x.get('confidence') != 'frequency-only':
-                found.setdefault(x['norad'], x.get('name') or str(x['norad']))
-    return found
+            if x.get('norad'):
+                g = GRADES.index(grade(x.get('confidence')))
+                if x['norad'] not in best or g < best[x['norad']][0]:
+                    best[x['norad']] = (g, x.get('name') or str(x['norad']))
+    return {name: {n: label for n, (g, label) in best.items() if g == k} for k, name in enumerate(GRADES)}
+
+
+def listing(names, limit=6):
+    names = list(names)
+    shown = names if len(names) <= limit else names[:limit] + [f'{len(names) - limit} more']
+    return shown[0] if len(shown) == 1 else ', '.join(shown[:-1]) + ' and ' + shown[-1]
 
 
 def _signal_table(rows, stage):
     def pages(folder):
         return {p.stem.split('_waterfall_', 1)[1]: p.name for p in Path(stage, folder).glob('*_waterfall_*.html')}
     cache, body = {}, []
-    shown = rows if len(rows) <= MAX_ROWS else sorted(sorted(rows, key=lambda s: (s['kind'] != 'doppler', not s.get('id'), -(s['points'] or 0)))[:MAX_ROWS], key=lambda s: s['t0'])
+    shown = rows if len(rows) <= MAX_ROWS else sorted(sorted(rows, key=lambda s: (s['kind'] != 'doppler', GRADES.index(grade((s.get('id') or {}).get('confidence'))), -(s['points'] or 0)))[:MAX_ROWS], key=lambda s: s['t0'])
     for s in shown:
         label, color = KINDS[s['kind']]
         known = s.get('id') or {}
         links = cache.setdefault(s['folder'], pages(s['folder']))
-        page = links.get(re.sub(r'[^a-z0-9]+', '_', s['band'].lower()).strip('_'))
-        where = f'<a href="{esc(s["folder"])}/{esc(page)}">{esc(s["band"])}</a>' if page else esc(s['band'])
+        band = s['band'].split(' (')[0]
+        page = links.get(re.sub(r'[^a-z0-9]', '_', s['band'].split('(')[0].strip().lower()).strip('_'))
+        where = f'<a href="{esc(s["folder"])}/{esc(page)}">{esc(band)}</a>' if page else esc(band)
         who = '<span class=sub>not associated</span>'
         if known.get('name'):
             error = '' if known.get('rms_hz') is None else ', ' + format(known['rms_hz'], '.0f') + ' Hz RMS'
-            who = f"{esc(known['name'])}<small>NORAD {esc(known.get('norad'))} · {esc(known.get('confidence'))} match{error}</small>"
+            g = grade(known.get('confidence'))
+            how = {'matched': f"{known.get('confidence')} Doppler match{error}", 'weak': 'possible: scattered hits' + (', other satellites fit too' if 'ambiguous' in str(known.get('confidence')) else ''),
+                   'frequency': 'possible: frequency only'}[g]
+            who = f"{esc(known['name'])}{'' if g == 'matched' else ' ?'}<small>NORAD {esc(known.get('norad'))} · {esc(how)}</small>"
         body.append(f"<tr><td class=n>{utc(s['t0'], False)[-8:]}</td><td class=n>{s['t1'] - s['t0']:.0f} s</td><td><span class=dot style=\"--dot:{color}\"></span>{label}</td><td class=n>{s['f_mhz']:.4f}</td>"
                     f"<td class=n>{figure(s['shift_hz'], '+.2f', ' kHz', 1e3)}</td><td class=n>{figure(s['rate'], '+.0f', ' Hz/s')}</td>"
                     f"<td class=n>{figure(s['level'], '.1f', ' dB')}</td><td>{who}</td><td>{where}<small>part {s['part']}</small></td></tr>")
-    note = '' if len(shown) == len(rows) else f'<p class=sub>{len(shown)} of {len(rows)} shown, Doppler passes and associated signals first. All of them are in the tracks and events CSV of each part.</p>'
+    note = '' if len(shown) == len(rows) else f'<p class=sub>{len(shown)} of {len(rows)} shown, Doppler passes and the best associations first. All of them are in the tracks and events CSV of each part.</p>'
     return ('<div class=scroll><table><thead><tr><th class=n>UTC</th><th class=n>Length</th><th>Kind</th><th class=n>MHz</th><th class=n>Shift</th><th class=n>Peak rate</th><th class=n>Peak level</th>'
             '<th>Satellite</th><th>Waterfall</th></tr></thead><tbody>' + ''.join(body) + '</tbody></table></div>' + note)
 
@@ -82,21 +106,21 @@ def page(report, stage, synthesis, parts_html, evidence_html):
     start, stop = min((p['first_unix'] for p in parts), default=0), max((p['last_unix'] for p in parts), default=0)
     lines = sum(int((p.get('analysis') or {}).get('persistent_lines') or 0) for p in parts)
     bands = list(dict.fromkeys(b['name'] for p in parts for b in (p.get('analysis') or {}).get('bands') or []))
-    if satellites:
-        names = list(satellites.values())
-        lead = f"{len(names)} satellite{'s' if len(names) != 1 else ''} matched a received signal: {', '.join(names[:6])}{' and ' + str(len(names) - 6) + ' more' if len(names) > 6 else ''}."
+    matched, weak = satellites['matched'], satellites['weak']
+    if matched:
+        lead = f"{len(matched)} satellite{'s' if len(matched) != 1 else ''} matched a received signal: {listing(matched.values())}."
     elif count['doppler']:
         lead = f"{count['doppler']} signal{'s' if count['doppler'] != 1 else ''} moved like a satellite, but none matched a known one."
     else:
         lead = 'No signal that moves like a satellite was found.'
-    facts = [('Satellites matched', len(satellites)), ('Doppler passes', count['doppler']), ('Other drifting', count['drift']), ('Intermittent', count['event']), ('Persistent lines', lines),
+    facts = [('Satellites matched', len(matched)), ('Possible', len(weak)), ('Doppler passes', count['doppler']), ('Other drifting', count['drift']), ('Intermittent', count['event']), ('Persistent lines', lines),
              ('Scan time', f"{report['credited_scan_s'] / 60:.0f} min"), ('Records', f"{report['records']:,}")]
     nav = [('signals', 'Signals'), ('run', 'Whole run')] + [(f'part-{n}', f'Part {n}') for n in range(1, len(parts) + 1)] + [('health', 'Receiver health'), ('files', 'Files')]
     if not synthesis:
         nav.pop(1)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scan report</title><style>' + CSS + EXTRA + '</style></head><body><main>'
             f"<h1>Scan report</h1><p class=sub>{utc(start)} to {utc(stop)} UTC · {esc(', '.join(bands[:6]))}</p>"
-            f"<section class=finding style=\"--tone:var(--{'strong' if satellites else 'moderate' if count['doppler'] else 'none'})\"><strong>{esc(lead)}</strong><p class=sub>A match means the measured Doppler follows that satellite's predicted curve. It is not a decoded identity, and levels are relative.</p></section>"
+            f"<section class=finding style=\"--tone:var(--{'strong' if matched else 'moderate' if count['doppler'] else 'none'})\"><strong>{esc(lead)}</strong><p class=sub>A match means the measured Doppler follows that satellite's predicted curve. It is not a decoded identity, and levels are relative." + (f' Scattered hits along the prediction also hint at {esc(listing(weak.values()))}; those are not matches.' if weak else '') + "</p></section>"
             '<dl class=facts>' + ''.join(f'<div><dt>{k}</dt><dd>{v}</dd></div>' for k, v in facts) + '</dl>'
             '<nav aria-label="Sections">' + ''.join(f'<a href="#{i}">{t}</a>' for i, t in nav) + '</nav>'
             '<section id=signals><h2>Signals found</h2>' + (_signal_table(found, stage) if found else '<p>Nothing moved or switched on and off above the detection thresholds.</p>') + '</section>'

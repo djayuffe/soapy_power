@@ -139,3 +139,20 @@ def test_scan_report_opens_with_what_was_received(tmp_path):
     assert html.index('Signals found') < html.index('id=part-1') < html.index('id=health') and 'not a decoded identity' in html
     part['analysis'] = dict(bands=[], identification={})
     assert 'No signal that moves like a satellite was found.' in scan_index.page(report, tmp_path, '', '', '')
+
+
+def test_scan_report_does_not_count_ambiguous_hits_as_matches(tmp_path):
+    """A real session: 7 track matches, 28 guided hits (most fit several satellites) and 45 frequency-only coincidences."""
+    import scan_index
+    ids = [dict(norad=1, name='TRACKED', confidence='probable'), dict(norad=1, name='TRACKED', confidence='frequency-only'),
+           dict(norad=2, name='HINT', confidence='guided (22 sweeps) ambiguous: A, B'), dict(norad=3, name='COINCIDENCE', confidence='frequency-only')]
+    band = 'UHF 435-438 MHz (amateur satellite) + 25 kHz edge guards'
+    event = dict(t_start_s=1., t_end_s=5., f_mhz=437.1, peak_db=5., sweeps=2, on_track=False, id=ids[2])
+    folder = tmp_path / 'part-01'
+    folder.mkdir()
+    (folder / 'superscan_waterfall_uhf_435_438_mhz.html').write_text('', encoding='utf-8')
+    part = dict(first_unix=1.8e9, last_unix=1.8e9 + 100, report_dir='part-01', analysis=dict(identification=dict(ids=ids), bands=[dict(name=band, tracks=[], events=[event])]))
+    html = scan_index.page(dict(parts=[part], records=5, spectral_bins=9, credited_scan_s=100., findings=[], limits=[]), tmp_path, '', '', '')
+    assert '1 satellite matched a received signal: TRACKED.' in html and 'hint at HINT; those are not matches' in html and 'COINCIDENCE' not in html
+    assert 'HINT ?' in html and 'other satellites fit too' in html
+    assert 'href="part-01/superscan_waterfall_uhf_435_438_mhz.html">UHF 435-438 MHz</a>' in html
