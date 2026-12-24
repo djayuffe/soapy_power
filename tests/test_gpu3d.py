@@ -44,6 +44,15 @@ def test_every_spacecraft_becomes_a_closed_mesh_of_unit_size():
         assert extent == pytest.approx(1, abs=1e-6) and normal < 1e-6, name
 
 
+def test_shader_powers_never_see_a_negative_base():
+    # Apple GPUs return NaN there, and bloom spreads it over the picture; software renderers hide it
+    safe = r'(?:clamp\(|max\(|length\(|noise\(|(?:c|h|s|1\.-y),)'  # bases already limited to zero and up
+    for name in ('gpu3d.js', 'observatory/viewer.js'):
+        source = (WEB / name).read_text(encoding='utf-8')
+        found = re.findall(r'(?<![.\w])pow\((?!' + safe + r').{0,40}', source)
+        assert not found, (name, found)
+
+
 def test_theatre_uses_only_elements_that_exist_and_says_what_is_drawn():
     script, page = (WEB / 'theatre.js').read_text(encoding='utf-8'), (WEB / 'index.html').read_text(encoding='utf-8')
     for name in set(re.findall(r"node\('([\w-]+)'\)", script)) | set(re.findall(r"chips\('([\w-]+)'", script)):

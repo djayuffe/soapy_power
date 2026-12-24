@@ -15,7 +15,7 @@
   const rotation = (x, y, z, s = 1, p = [0, 0, 0]) => new Float32Array([x[0] * s, x[1] * s, x[2] * s, 0, y[0] * s, y[1] * s, y[2] * s, 0, z[0] * s, z[1] * s, z[2] * s, 0, p[0], p[1], p[2], 1]);
 
   // ---------------------------------------------------------------------------------------------- shaders
-  const HEAD = '#version 300 es\nprecision highp float;\n';
+  const HEAD = '#version 300 es\nprecision highp float;\nfloat sq(float x){return x*x;}\n';
   const NOISE = `float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+1.7;a*=.5;}return s;}\n`;
@@ -36,18 +36,18 @@ vec2 g=vec2(dFdx(ll.x),dFdy(ll.x));if(abs(g.x)>.5)g.x-=sign(g.x);if(abs(g.y)>.5)
 float land=t.r*u_has,coast=t.g*u_has,rough=fbm(e*14.),lat=abs(e.z);
 vec3 ground=mix(mix(vec3(.050,.105,.050),vec3(.24,.19,.105),smoothstep(.35,.66,fbm(e*4.+2.))*(1.-smoothstep(.55,.8,lat))),vec3(.055,.085,.050),smoothstep(.55,.75,lat));
 ground=mix(ground*(.6+.8*rough),vec3(.62,.68,.74),smoothstep(.90,.965,lat+.05*rough));vec3 sea=mix(vec3(.004,.022,.060),vec3(.010,.058,.105),fbm(e*3.));
-float mu=dot(n,u_sun),day=smoothstep(-.10,.22,mu),dusk=exp(-pow((mu-.02)*9.,2.));vec3 bump=normalize(n+land*(vec3(fbm(e*30.),fbm(e*30.+9.),fbm(e*30.+21.))-.5)*.5);
+float mu=dot(n,u_sun),day=smoothstep(-.10,.22,mu),dusk=exp(-sq((mu-.02)*9.));vec3 bump=normalize(n+land*(vec3(fbm(e*30.),fbm(e*30.+9.),fbm(e*30.+21.))-.5)*.5);
 vec3 c=mix(sea,ground,land)*(max(dot(bump,u_sun),0.)*2.1+.02)*mix(vec3(1.),vec3(1.5,.75,.42),dusk*.7);
 vec3 h=normalize(u_sun+v);c+=(1.-land)*day*vec3(1.,.86,.66)*(pow(max(dot(n,h),0.),320.)*.9+pow(max(dot(n,h),0.),26.)*.09);
 c+=(1.-day)*(mix(vec3(.0015,.004,.010),vec3(.010,.016,.024),land)+coast*vec3(.05,.13,.20));c+=day*coast*vec3(.03,.05,.06);
 float rim=pow(clamp(1.-dot(n,v),0.,1.),3.2);c+=u_rim*(rim*mix(vec3(.01,.03,.08),vec3(.18,.42,.95),day)*.85+rim*dusk*vec3(.55,.20,.05));
 if(u_grid>0.){vec2 a=vec2(ll.x*24.,(ll.y-.5)*12.),w=vec2(length(g)*24.,fwidth(ll.y)*12.);vec2 l=1.-smoothstep(vec2(0.),w*1.3,abs(fract(a-.5)-.5));c+=u_grid*max(l.x*step(lat,.985),l.y)*vec3(.030,.060,.090);}
-if(u_foot.w>0.){float q=acos(clamp(dot(n,u_foot.xyz),-1.,1.)),r=q/u_foot.w;float edge=exp(-pow((r-1.)*u_foot.w*110.,2.));float wave=r<1.?pow(.5+.5*sin(q*90.-u_time*4.),10.)*(1.-r)*.4*smoothstep(.3,2.,length(u_eye-v_w)):0.;c+=u_footColor*(edge*.9+(r<1.?.035:0.)+wave*.22);}
+if(u_foot.w>0.){float q=acos(clamp(dot(n,u_foot.xyz),-1.,1.)),r=q/u_foot.w;float edge=exp(-sq((r-1.)*u_foot.w*110.));float wave=r<1.?pow(clamp(.5+.5*sin(q*90.-u_time*4.),0.,1.),10.)*(1.-r)*.4*smoothstep(.3,2.,length(u_eye-v_w)):0.;c+=u_footColor*(edge*.9+(r<1.?.035:0.)+wave*.22);}
 o=vec4(c,1.);}`];
   // analytic limb: brightness from how close the view ray passes to the surface
   S.air = [`layout(location=0)in vec3 a;uniform mat4 u_vp;uniform vec3 u_center;out vec3 v_w;void main(){v_w=u_center+a*1.16;gl_Position=u_vp*vec4(v_w,1.);}`,
     `in vec3 v_w;uniform vec3 u_eye,u_sun,u_center;out vec4 o;void main(){vec3 d=normalize(v_w-u_eye),q=u_center-u_eye;float t=dot(q,d);vec3 p=u_eye+d*max(t,0.)-u_center;float r=length(p);
-float k=exp(-max(r-1.,0.)*46.)*smoothstep(1.16,1.05,r);float mu=dot(p/max(r,.001),u_sun),day=smoothstep(-.22,.25,mu),dusk=exp(-pow((mu+.02)*6.,2.));
+float k=exp(-max(r-1.,0.)*46.)*smoothstep(1.16,1.05,r);float mu=dot(p/max(r,.001),u_sun),day=smoothstep(-.22,.25,mu),dusk=exp(-sq((mu+.02)*6.));
 o=vec4(k*(day*vec3(.16,.42,1.)*1.25+dusk*vec3(.95,.38,.12)*.55+vec3(.004,.012,.03)),0.);}`];
   // aurora curtains: a ring around each geomagnetic pole; brightness and size come from the caller's Kp
   S.aurora = [`uniform mat4 u_vp,u_model;uniform vec3 u_pole;uniform float u_angle,u_time;out float v_h;out float v_a;out vec3 v_n;void main(){int i=gl_VertexID/2;float a=float(i)/180.*6.2831853;v_h=float(gl_VertexID&1);v_a=a;
@@ -59,22 +59,22 @@ o=vec4(mix(vec3(.10,1.,.42),vec3(.62,.16,.85),smoothstep(.25,.95,y))*ray*body*ni
 void main(){vec4 p=u_vp*vec4(a0.xyz,1.),q=u_vp*vec4(a1.xyz,1.);float e=float(gl_VertexID>>1),s=float(gl_VertexID&1)*2.-1.;const float N=1e-4;
 if(c0.a<0.||c1.a<0.||(p.w<N&&q.w<N)){gl_Position=vec4(2.,2.,2.,1.);return;}if(p.w<N)p=mix(q,p,(q.w-N)/(q.w-p.w));if(q.w<N)q=mix(p,q,(p.w-N)/(p.w-q.w));
 vec2 d=(q.xy/q.w-p.xy/p.w)*u_size;float l=length(d);d=l>1e-5?d/l:vec2(1,0);vec4 r=mix(p,q,e);r.xy+=vec2(-d.y,d.x)*s*u_width/u_size*r.w;gl_Position=r;v_c=mix(c0,c1,e);v_x=s;v_s=mix(a0.w,a1.w,e);}`,
-    `in vec4 v_c;in float v_x;in float v_s;uniform float u_gain,u_flow,u_time,u_core;out vec4 o;void main(){float d=abs(v_x),a=exp(-d*d*u_core)*(1.-smoothstep(.8,1.,d));float f=u_flow>0.?.35+1.9*pow(.5+.5*sin((v_s-u_time*.35)*u_flow),14.):1.;o=vec4(v_c.rgb*v_c.a*a*u_gain*f,0.);}`];
+    `in vec4 v_c;in float v_x;in float v_s;uniform float u_gain,u_flow,u_time,u_core;out vec4 o;void main(){float d=abs(v_x),a=exp(-d*d*u_core)*(1.-smoothstep(.8,1.,d));float f=u_flow>0.?.35+1.9*pow(clamp(.5+.5*sin((v_s-u_time*.35)*u_flow),0.,1.),14.):1.;o=vec4(v_c.rgb*v_c.a*a*u_gain*f,0.);}`];
   // sprites move on the GPU between two propagated positions
   S.point = [`layout(location=0)in vec4 a;layout(location=1)in vec4 c;layout(location=2)in vec3 b;uniform mat4 u_vp;uniform float u_mix,u_dpr,u_scale;out vec4 v_c;void main(){gl_Position=u_vp*vec4(mix(a.xyz,b,u_mix),1.);gl_PointSize=a.w*u_dpr*u_scale;v_c=c;if(c.a<=0.)gl_Position=vec4(2.,2.,2.,1.);}`,
     `in vec4 v_c;uniform float u_gain,u_spike;out vec4 o;void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;float k=exp(-r*22.)*2.2+exp(-r*5.)*.32*(1.-r);if(u_spike>0.)k+=u_spike*(exp(-abs(p.x)*26.-abs(p.y)*2.6)+exp(-abs(p.y)*26.-abs(p.x)*2.6))*(1.-r);o=vec4((v_c.rgb*k+vec3(.9)*exp(-r*70.))*v_c.a*u_gain,0.);}`];
   // the arc a satellite has just flown, from position and orbit normal (good for near-circular orbits)
-  S.tail = [`layout(location=0)in vec4 a;layout(location=1)in vec4 c;layout(location=2)in vec3 b;layout(location=3)in vec3 h;uniform mat4 u_vp;uniform float u_mix,u_arc;uniform int u_steps;out vec4 v_c;void main(){vec3 p=mix(a.xyz,b,u_mix);float k=float(gl_VertexID)/float(u_steps),w=-k*u_arc;vec3 q=p*cos(w)+cross(h,p)*sin(w);gl_Position=u_vp*vec4(q,1.);float f=u_arc>6.?.5:pow(1.-k,1.6);v_c=vec4(c.rgb,c.a*f);if(c.a<=0.||(u_arc>6.&&h.x>5.))gl_Position=vec4(2.,2.,2.,1.);}`,
+  S.tail = [`layout(location=0)in vec4 a;layout(location=1)in vec4 c;layout(location=2)in vec3 b;layout(location=3)in vec3 h;uniform mat4 u_vp;uniform float u_mix,u_arc;uniform int u_steps;out vec4 v_c;void main(){vec3 p=mix(a.xyz,b,u_mix);float k=float(gl_VertexID)/float(u_steps),w=-k*u_arc;vec3 q=p*cos(w)+cross(h,p)*sin(w);gl_Position=u_vp*vec4(q,1.);float f=u_arc>6.?.5:pow(clamp(1.-k,0.,1.),1.6);v_c=vec4(c.rgb,c.a*f);if(c.a<=0.||(u_arc>6.&&h.x>5.))gl_Position=vec4(2.,2.,2.,1.);}`,
     `in vec4 v_c;uniform float u_gain;out vec4 o;void main(){o=vec4(v_c.rgb*v_c.a*u_gain,0.);}`];
   S.craft = [`layout(location=0)in vec3 a;layout(location=1)in vec3 n;layout(location=2)in vec3 c;layout(location=3)in vec3 m;uniform mat4 u_vp,u_model;out vec3 v_w,v_n,v_c,v_m,v_l;void main(){vec4 w=u_model*vec4(a,1.);v_w=w.xyz;v_l=a;v_n=normalize(mat3(u_model)*n);v_c=c;v_m=m;gl_Position=u_vp*w;}`,
     `in vec3 v_w,v_n,v_c,v_m,v_l;uniform vec3 u_eye,u_sun,u_down;uniform float u_light;out vec4 o;${NOISE}
 void main(){vec3 n=normalize(v_n),v=normalize(u_eye-v_w),base=v_c;float metal=.55,rough=.42;vec2 uv=v_m.xy;
 if(v_m.z>.5&&v_m.z<1.5){vec2 w=fwidth(uv)*1.2+.012,q=abs(fract(uv)-.5);float line=max(smoothstep(.5-w.x-.02,.5-.01,q.x),smoothstep(.5-w.y-.02,.5-.01,q.y));float id=hash(vec3(floor(uv),2.));vec2 z=fract(uv*vec2(1.,6.));base=mix(mix(vec3(.010,.022,.085),vec3(.022,.050,.170),id),vec3(.42,.47,.54),line*.8)+vec3(.05)*smoothstep(.92,1.,z.y)*(1.-line);metal=.25;rough=.16;}
 else if(v_m.z>1.5&&v_m.z<2.5){vec3 k=v_l*42.;n=normalize(n+(vec3(noise(k),noise(k+7.),noise(k+13.))-.5)*.85);base=vec3(.95,.62,.20);metal=.95;rough=.24;}
-vec3 l=u_sun,h=normalize(l+v),r=reflect(-v,n);float nl=max(dot(n,l),0.),nh=max(dot(n,h),0.),nv=max(dot(n,v),.001),a=rough*rough,d=nh*nh*(a*a-1.)+1.,D=a*a/(3.14159*d*d);vec3 F0=mix(vec3(.04),base,metal),F=F0+(1.-F0)*pow(1.-max(dot(h,v),0.),5.);float G=nl/(nl*(1.-a*.5)+a*.5+.001)*nv/(nv*(1.-a*.5)+a*.5+.001);
+vec3 l=u_sun,h=normalize(l+v),r=reflect(-v,n);float nl=max(dot(n,l),0.),nh=max(dot(n,h),0.),nv=max(dot(n,v),.001),a=rough*rough,d=nh*nh*(a*a-1.)+1.,D=a*a/(3.14159*d*d);vec3 F0=mix(vec3(.04),base,metal),F=F0+(1.-F0)*pow(clamp(1.-dot(h,v),0.,1.),5.);float G=nl/(nl*(1.-a*.5)+a*.5+.001)*nv/(nv*(1.-a*.5)+a*.5+.001);
 vec3 sun=vec3(3.3,3.1,2.85)*u_light;vec3 c=(base*(1.-metal)/3.14159*2.4+D*F*G/(4.*nv+.05))*nl*sun;
 float earth=max(dot(n,u_down),0.),er=smoothstep(-.1,.55,dot(r,u_down));vec3 glow=vec3(.10,.22,.42)*(.25+.75*u_light);c+=base*(1.-metal*.5)*(glow*earth*.75+vec3(.030,.036,.050))+F0*glow*er*.9*(1.-rough)+F0*vec3(.05,.06,.08);c+=pow(clamp(1.-nv,0.,1.),4.)*vec3(.10,.16,.24)*.5;o=vec4(c,1.);}`];
-  S.down = [S.quad, `in vec2 uv;uniform sampler2D u_tex;uniform vec2 u_px;uniform float u_first;out vec4 o;vec3 g(vec2 d){return min(texture(u_tex,uv+d*u_px).rgb,vec3(40.));}
+  S.down = [S.quad, `in vec2 uv;uniform sampler2D u_tex;uniform vec2 u_px;uniform float u_first;out vec4 o;vec3 g(vec2 d){vec3 c=texture(u_tex,uv+d*u_px).rgb;return c.r+c.g+c.b<1e6?clamp(c,0.,40.):vec3(0.);}   // one bad pixel must not spread
 void main(){vec3 c=g(vec2(0))*4.+g(vec2(1,1))+g(vec2(-1,1))+g(vec2(1,-1))+g(vec2(-1,-1));c/=8.;if(u_first>0.){float l=max(max(c.r,c.g),c.b);c*=smoothstep(.55,1.6,l);}o=vec4(c,1.);}`];
   S.up = [S.quad, `in vec2 uv;uniform sampler2D u_tex;uniform vec2 u_px;out vec4 o;vec3 g(vec2 d){return texture(u_tex,uv+d*u_px).rgb;}
 void main(){o=vec4((g(vec2(-2,0))+g(vec2(2,0))+g(vec2(0,2))+g(vec2(0,-2))+2.*(g(vec2(-1,1))+g(vec2(1,1))+g(vec2(1,-1))+g(vec2(-1,-1))))/12.,1.);}`];

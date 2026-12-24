@@ -160,7 +160,11 @@
   function select(id, focus = false) { if (focus) T.auto = false; const s = T.byId.get(Number(id)); if (!s) return false; T.selected = s.id; T.step = null; T.next = null; T.orbitKey = null; T.frames = 0; node('theatre-find').value = s.name; if (focus && T.mode === 'globe') { propagate(now()); if (s.p) { const p = spin(s.p, -gmst(now())); T.from = T.pose; T.blend = T.pose && !still.matches ? 0 : 1; T.cam.yaw = Math.atan2(p[1], p[0]) + .35; T.cam.pitch = Math.max(-.9, Math.min(.9, Math.asin(p[2] / len(p)) * .8 + .15)); T.cam.dist = Math.max(3, Math.min(9, len(p) * 1.9)); } } wake(); return true; }
   function tour(ms) { if (!T.tour || ms < T.tourAt) return; const up = T.sats.filter(s => s.p && s.el > 5), pool = up.length ? up : T.sats.filter(s => s.p); if (!pool.length) return; T.tourAt = ms + 13000; const s = pool[Math.floor(Math.random() * pool.length)], modes = site() && s.el > 5 ? ['globe', 'chase', 'station'] : ['globe', 'chase'], next = modes[(modes.indexOf(T.mode) + 1) % modes.length]; select(s.id, next === 'globe'); go(next); }
   /* Drop resolution instead of frames when the machine cannot keep up. */
-  function pace(dt) { if (document.hidden || dt <= 0) return; T.slow = T.slow * .95 + (dt > .034 ? 1 : 0) * .05; if (T.slow > .75 && T.quality > .5) { T.quality -= .15; T.slow = .3; } }
+  function pace(dt) {
+    if (document.hidden || dt <= 0 || T.steady) return; T.slow = T.slow * .95 + (dt > .034 ? 1 : 0) * .05; T.mean = (T.mean || dt) * .95 + dt * .05; if (T.slow <= .75) return;
+    if (T.before && T.mean > T.before * .9) { T.quality = 1; T.steady = true; return; }      // fewer pixels did not help: the browser limits the rate
+    if (T.quality > .5) { T.before = T.mean; T.quality -= .25; T.slow = .3; }
+  }
   const active = () => document.body.dataset.view === 'theatre' && !document.hidden && T.state === 'ready';
   function frame(ms) { T.raf = 0; if (!active()) return; try { tour(ms); paint(ms); } catch (error) { T.state = 'failed'; fail(error); return; } wake(); }
   function wake() { if (!T.raf && active()) T.raf = requestAnimationFrame(frame); }

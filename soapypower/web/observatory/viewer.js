@@ -23,8 +23,8 @@ const F=`#version 300 es
 precision highp float;in vec3 v_color;in float v_alpha;flat in float v_id;uniform bool u_points;uniform bool u_pick;uniform float u_ink;uniform int u_style;uniform float u_selected;out vec4 outColor;
 void main(){if(v_alpha<.01)discard;float selected=abs(v_id-u_selected)<.1&&u_selected>.5?1.:0.;if(u_points){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;if(!u_pick){float edge=1.-smoothstep(.83,1.,r);float glow=exp(-r*4.5)+.12*exp(-r*1.1);vec3 col=v_color;float alpha=v_alpha*u_ink;
 if(u_style==2){vec3 n=vec3(p.x,-p.y,sqrt(max(0.,1.-r)));vec3 light=normalize(vec3(-.45,.65,1.));float diffuse=max(dot(n,light),0.);float spec=pow(max(dot(reflect(-light,n),vec3(0,0,1)),0.),32.);col=v_color*(.22+.78*diffuse)+vec3(.65,.82,1.)*spec*.8;glow=edge;alpha=min(1.,alpha*1.7);}
-if(u_style==1){float ring=exp(-pow((sqrt(r)-.67)*11.,2.));glow=(.65*exp(-r*7.)+.48*ring)*edge;}
-float halo=selected*.8*exp(-pow((sqrt(r)-.8)*15.,2.));outColor=vec4(col*(glow+halo),alpha);return;}}if(u_pick){int id=int(v_id+.5);outColor=vec4(float(id&255),float((id>>8)&255),float((id>>16)&255),255.)/255.;}else outColor=vec4(v_color,v_alpha*u_ink*(selected>0.?1.8:.5));}`;
+if(u_style==1){float ring=exp(-((sqrt(r)-.67)*(sqrt(r)-.67)*121.));glow=(.65*exp(-r*7.)+.48*ring)*edge;}
+float halo=selected*.8*exp(-((sqrt(r)-.8)*(sqrt(r)-.8)*225.));outColor=vec4(col*(glow+halo),alpha);return;}}if(u_pick){int id=int(v_id+.5);outColor=vec4(float(id&255),float((id>>8)&255),float((id>>16)&255),255.)/255.;}else outColor=vec4(v_color,v_alpha*u_ink*(selected>0.?1.8:.5));}`;
 const PV=`#version 300 es
 precision highp float;out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0,1);}`;
 // Separable Gaussian bloom: two passes at quarter resolution, then linear-light composition.
@@ -45,7 +45,7 @@ void main(){gl_Position=u_matrix*vec4(a_pos,1.);v_normal=a_normal;v_color=a_colo
 const SAT_F=`#version 300 es
 precision highp float;in vec3 v_normal;in vec3 v_color;flat in float v_id;uniform bool u_pick;uniform bool u_silhouette;uniform float u_selected;out vec4 outColor;
 void main(){if(u_pick){int id=int(v_id+.5);outColor=vec4(float(id&255),float((id>>8)&255),float((id>>16)&255),255.)/255.;return;}
-vec3 n=normalize(v_normal)*(gl_FrontFacing?1.:-1.);vec3 light=normalize(vec3(-.45,.8,.65));float diffuse=max(dot(n,light),0.);float rim=pow(1.-abs(n.z),3.);float selected=abs(v_id-u_selected)<.1?1.:0.;vec3 c=u_silhouette?v_color: v_color*(.28+.85*diffuse)+vec3(.16,.23,.3)*rim;c=mix(c,vec3(1.,.83,.43),selected*.22);outColor=vec4(c,1);}`;
+vec3 n=normalize(v_normal)*(gl_FrontFacing?1.:-1.);vec3 light=normalize(vec3(-.45,.8,.65));float diffuse=max(dot(n,light),0.);float rim=pow(clamp(1.-abs(n.z),0.,1.),3.);float selected=abs(v_id-u_selected)<.1?1.:0.;vec3 c=u_silhouette?v_color: v_color*(.28+.85*diffuse)+vec3(.16,.23,.3)*rim;c=mix(c,vec3(1.,.83,.43),selected*.22);outColor=vec4(c,1);}`;
 const SAT_NAMES={bus:'Solar-panel bus',cubesat:'CubeSat schematic',station:'Station schematic'};
 const satelliteShapes=new Map();
 function satelliteShape(preset){
