@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Orbit theatre**: every cached satellite in real time in 3D. Watch the globe, ride along with a satellite, or look at the sky from your station with your horizon mask. It shows day and night, the true Sun and bright stars, footprints, links and Doppler, runs up to 300 times faster within six hours of now, and marks the satellites matched in your own scans. The aurora is a sketch from the Kp index.
+- A shared WebGL 2 renderer (HDR, antialiasing, bloom) with no dependencies. The All sessions scene and every large spacecraft picture use it, and fall back to the earlier 2D drawing without WebGL 2.
+- All sessions and the sky view can open the selected satellite in Orbit theatre.
+
+### Fixed
+
+- The Evidence observatory draws its scene in the part of the window that its title and panel leave free, and on short windows the saved sky track no longer covers the status text. Lines also have faint sheets down to the floor.
+
 ## 1.16.0 - 2026-12-22
 
 See the [release notes](docs/RELEASE_1.16.0.md).

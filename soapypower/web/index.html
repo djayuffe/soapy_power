@@ -19,6 +19,7 @@
     <script defer src="/traceback.js"></script>
     <script defer src="/skyview.js"></script>
     <script defer src="/satellite-radio.js"></script>
+    <script defer src="/gpu3d.js"></script>
     <script defer src="/satmodel.js"></script>
     <script defer src="/satmodel-ui.js"></script>
     <script defer src="/iq.js"></script>
@@ -34,6 +35,7 @@
     <script defer src="/observatory.js"></script>
     <script defer src="/waterfall.js"></script>
     <script defer src="/meta.js"></script>
+    <script defer src="/theatre.js"></script>
     <script defer src="/diagnostics.js"></script>
   </head>
   <body data-view="overview">
@@ -71,6 +73,7 @@
         <button id="visuals-nav" data-open-view="visuals">Visuals</button>
         <button id="observatory-nav" data-open-view="observatory" title="All seven recorded-radio observatory views">Observatory</button>
         <button id="waterfall-nav" data-open-view="waterfall" title="Interactive waterfall of every recorded band in the selected session">Waterfall</button>
+        <button id="theatre-nav" data-open-view="theatre" title="Live 3D view of every cached satellite">Orbit theatre</button>
         <button id="meta-nav" data-open-view="meta" title="Meta-analysis across every analysed session">All sessions</button>
         <button id="queue-nav" data-open-view="queue">Queue <span id="queue-count" class="nav-count" hidden></span></button>
         <button id="atlas-nav" data-open-view="atlas" title="The selected session's whole run on one clock">Atlas</button>
@@ -490,6 +493,18 @@
           <div class="visual-inspector" id="visual-inspector"><div class="visual-toolbar"><button id="visual-prev" class="small" disabled aria-label="Previous visualization">←</button><button id="visual-next" class="small" disabled aria-label="Next visualization">→</button><span id="visual-name">No file selected</span><button id="visual-zoom-out" class="small" disabled aria-label="Zoom out">−</button><button id="visual-fit" class="small" disabled>Fit</button><button id="visual-actual" class="small" disabled>1:1</button><button id="visual-zoom-in" class="small" disabled aria-label="Zoom in">+</button><span id="visual-pdf-controls" hidden><button id="visual-pdf-prev" class="small" aria-label="Previous PDF page">‹</button><label>Page <input id="visual-pdf-page" type="number" min="1" max="10000" value="1" aria-label="PDF page"></label><span id="visual-pdf-pages"></span><button id="visual-pdf-next" class="small" aria-label="Next PDF page">›</button></span><button id="visual-fullscreen" class="small">Expand</button><a id="visual-original" class="ghost small" target="_blank" rel="noopener" hidden>Open original ↗</a></div><div id="visual-stage" class="visual-stage" tabindex="0" role="region" aria-label="Selected visualization. Left and right change files, plus/minus zoom images, zero fits, Escape exits fullscreen."><div class="visual-empty">Choose a figure or report from the file library.<small>Original-resolution content loads on demand.</small></div></div><div class="visual-status"><span id="visual-status" role="status">No session selected</span><span id="visual-dimensions"></span></div></div>
         </div>
       </section>
+      <section id="theatre-panel" class="panel theatre-panel" data-console-view="theatre" hidden aria-label="Orbit theatre">
+        <div id="theatre-stage" class="theatre-stage">
+          <canvas id="theatre-canvas" tabindex="0" role="img" aria-label="Satellites around the Earth. Drag or use the arrow keys to turn, wheel or plus and minus to zoom, space to pause, double-click a satellite to ride along."></canvas>
+          <canvas id="theatre-labels" aria-hidden="true"></canvas>
+          <div class="theatre-top"><div id="theatre-modes" role="group" aria-label="Camera"></div><div id="theatre-filter" role="group" aria-label="Show satellites"></div><div id="theatre-layers" role="group" aria-label="Layers"></div></div>
+          <aside id="theatre-card" class="theatre-card" hidden><h2 id="theatre-name"></h2><dl id="theatre-facts"></dl><button id="theatre-trace" type="button">Open in traceback</button></aside>
+          <div class="theatre-bottom"><div class="theatre-row"><button id="theatre-play" type="button">Pause</button><button id="theatre-live" type="button">Now</button><div id="theatre-rates" role="group" aria-label="Speed"></div><input id="theatre-seek" type="range" min="-360" max="360" step="1" value="0" aria-label="Minutes from now"><output id="theatre-clock"></output></div>
+            <div class="theatre-row"><input id="theatre-find" list="theatre-names" placeholder="Satellite or NORAD number" aria-label="Find a satellite" autocomplete="off"><datalist id="theatre-names"></datalist><label>Colour by <select id="theatre-colour"><option value="band">Downlink band</option><option value="light">Sunlight</option><option value="height">Height</option><option value="heard">Your matches</option></select></label><span id="theatre-key" class="theatre-key"></span><span class="theatre-gap"></span><button id="theatre-tour" type="button" title="Changes satellite and camera every 13 seconds">Tour</button><button id="theatre-photo" type="button">Save picture</button><button id="theatre-full" type="button">Full screen</button></div></div>
+          <div id="theatre-empty" class="theatre-empty">Loading satellites…</div>
+        </div>
+        <p class="theatre-note"><span id="theatre-status" role="status"></span> Positions are SGP4 predictions. Spacecraft are generic shapes drawn far larger than life, and the aurora is a sketch from the Kp index.</p>
+      </section>
       <section id="meta-panel" class="panel meta-panel" data-console-view="meta" hidden aria-labelledby="meta-title">
         <div class="panel-heading"><div><h2 id="meta-title">Meta-analysis</h2><span id="meta-status" class="subtle" role="status">Checking…</span></div><div class="actions"><a class="ghost small" id="meta-open" target="_blank" rel="noopener" hidden>Open in new tab</a><button id="meta-run" disabled>Update</button></div></div>
         <div id="meta-stage" class="meta-stage"></div>
@@ -624,7 +639,7 @@
           <div class="sky-controls">
             <label>Satellite pass (UTC)<select id="sky-pass" aria-label="Satellite pass"><option>No pass loaded</option></select></label>
             <label>Live satellite<select id="sky-object" aria-label="Live satellite"><option>No orbital tracks loaded</option></select></label>
-            <button id="sky-live">Live UTC</button><button id="sky-restart">Restart pass</button><button id="sky-play" disabled>Play pass</button>
+            <button id="sky-live">Live UTC</button><button id="sky-restart">Restart pass</button><button id="sky-play" disabled>Play pass</button><button id="sky-theatre">Open in Orbit theatre</button>
             <label>Playback speed<select id="sky-speed"><option value="1">1×</option><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="300">300×</option></select></label>
             <label><span>Other satellites</span><input id="sky-others" type="checkbox" checked aria-label="Show other visible satellites"></label>
           </div>

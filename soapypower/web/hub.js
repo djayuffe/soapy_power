@@ -13,6 +13,7 @@ const HUB = [
   ['Satellites', [
     ['Satellite operations', 'SatNOGS passes, transmitters and predictions', {view: 'satellites'}],
     ['Satellite radio', 'Measured Doppler and packet decoding', {view: 'satellites', anchor: 'satellite-radio-panel'}],
+    ['Orbit theatre', 'Live 3D view of every cached satellite, with a ride along and your own sky', {view: 'theatre'}],
     ['Sky and world tracking', 'Sky dome, ground tracks and the spacecraft model', {view: 'satellites', anchor: 'sky-title'}],
     ['Doppler studio', 'Doppler curve, rate and tuning plan for a pass, with measured overlay', {geoqfh: 'doppler'}],
     ['Traceback dossier', 'Match an observed trace to candidate orbits', {view: 'satellites', anchor: 'traceback-title'}]

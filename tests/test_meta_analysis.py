@@ -136,7 +136,7 @@ def test_traces_of_one_pass_count_once():
 def test_page_cannot_be_broken_out_of_by_a_name():
     result = dict(name='</script><script>alert(1)</script>')
     html = meta_report.page(result)
-    assert 'alert(1)</script>' not in html and html.count('<script>') == 3
+    assert 'alert(1)</script>' not in html and html.count('<script>') == 4
 
 
 def test_viewer_draws_every_chart_from_a_result(tmp_path):

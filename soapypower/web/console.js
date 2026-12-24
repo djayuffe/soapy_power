@@ -5,6 +5,7 @@ const CONSOLE_VIEWS = {
   overview: ['Receiver overview', 'Reception, measurement quality and scan controls.'],
   visuals: ['Visualizations', 'Inspect original-resolution figures, interactive reports and data exports.'],
   observatory: ['Evidence observatory', 'All seven recorded-radio views: traces, spectra, Doppler, saved orbit geometry and local IQ diagnostics.'],
+  theatre: ['Orbit theatre', 'Every cached satellite in real time: the globe, a ride along, and the sky from your station.'],
   meta: ['All sessions', 'What every analysed session says together: matched satellites, chance controls and pooled offsets.'],
   waterfall: ['Waterfall', 'Interactive waterfall of every recorded band in the selected session: zoom, pan, candidates and tracks.'],
   sessions: ['Session library', 'Browse captures, manage archives and open report files.'],
@@ -56,6 +57,7 @@ function setConsoleView(requested, writeHistory = true) {
   requestAnimationFrame(() => {
     if (view === 'visuals' && typeof visualBrowserSync === 'function') visualBrowserSync();
     if (view === 'observatory' && typeof observatorySync === 'function') observatorySync();
+    if (view === 'theatre' && typeof Theatre !== 'undefined') Theatre.show();
     if (view === 'meta' && typeof metaSync === 'function') metaSync();
     if (view === 'waterfall' && typeof waterfallSync === 'function') waterfallSync();
     if (view === 'satellites' && typeof tracebackAuto === 'function') tracebackAuto();

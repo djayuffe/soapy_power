@@ -54,14 +54,33 @@ const weight = mode => morph >= 1 ? +(state.mode === mode) : state.mode === mode
 function path(ctx, points) { ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); }
 function ring(ctx, radius, z, alpha, dash) { ctx.globalAlpha = alpha; ctx.setLineDash(dash || []); path(ctx, Array.from({length: 73}, (_, i) => project([radius * Math.sin(i * Math.PI / 36), radius * Math.cos(i * Math.PI / 36), z]))); ctx.stroke(); ctx.setLineDash([]); }
 function label(ctx, text, at, alpha, align = 'center') { const p = project(at); ctx.globalAlpha = alpha; ctx.textAlign = align; ctx.fillText(text, p[0], p[1]); }
+// The same camera as project(), on the GPU. Without WebGL 2 the 2D drawing below does everything.
+let G = null; try { const r = globalThis.Gpu3D?.create($('space-gl')); if (r) { G = {r, stars: r.points(Gpu3D.starSprites(null, 1400)), lines: r.ribbon(), bold: r.ribbon(), heads: r.points(), craft: new Map()}; $('space-gl').addEventListener('webglcontextlost', () => { G = null; $('space-gl').hidden = true; wake(); }); } } catch (error) { console.warn('GPU scene unavailable:', error.message); G = null; }
+if (!G) $('space-gl').hidden = true;
+function paintGpu(dpr, list) {
+  const {r} = G, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), F = [sy * cp, cy * cp, -sp], eye = F.map(v => -4.2 * v), lens = Math.min(W * .92, H * 1.25) * (1.62 - .42 * (1 - weight('sky'))) * cam.zoom;
+  const m = Gpu3D.math, w = Math.max(2, Math.round(W * dpr)), h = Math.max(2, Math.round(H * dpr)), hex = c => [1, 3, 5].map(i => (parseInt(c.slice(i, i + 2), 16) / 255) ** 1.6), sun = m.norm([-F[0] + .5 * cy, -F[1] - .5 * sy, .9]);      // over the viewer's shoulder
+  r.begin(w, h, m.lookAt(eye, m.add(eye, F), [0, 0, 1]), m.perspective(2 * Math.atan(H / 2 / lens), W / H, .05, 200, W > 900 ? -.14 : 0, 1 - 2 * (.54 - .05 * (1 - weight('sky')))), eye);
+  r.sky({low: [.012, .032, .062], high: [.0015, .004, .010], galaxy: .55, sun}); r.drawPoints(G.stars, {dpr, gain: .9});
+  const faint = [], bold = [], heads = [], crafts = []; const put = (to, points, c, a) => { points.forEach((p, i) => to.push(...p, i / points.length * 2, ...c, a)); to.push(0, 0, 0, 0, 0, 0, 0, -1); };
+  for (const {a, at} of list) {
+    const on = a.firm && a.t.best.norad === state.norad, c = a.firm ? hex(a.band.color) : [.22, .27, .33]; put(on ? bold : faint, at, on ? c.map(v => v * .8 + .15) : c, a.firm ? 1 : .55); if (!a.firm) continue;
+    const u = still ? .5 : (clock * .11 + a.phase) % 1, x = u * (at.length - 1), i = Math.min(at.length - 2, Math.floor(x)), p = mix(at[i], at[i + 1], x - i), fade = Math.min(1, u * 8, (1 - u) * 8); heads.push(...p, on ? 44 : 20, ...c, fade * (on ? .7 : 1), ...p, 0, 0, 0); if (on) crafts.push([a, p, fade]);
+  }
+  const time = clock; for (const [buffer, v, width, gain] of [[G.lines, faint, 9, .16], [G.lines, faint, 2.6, 1.15], [G.bold, bold, 15, .13], [G.bold, bold, 4, 1.5]]) if (v.length) r.drawRibbon(buffer.set(new Float32Array(v)), {width: width * dpr, gain, flow: width < 9 && !still ? 14 : 0, time});
+  if (heads.length) r.drawPoints(G.heads.set(new Float32Array(heads)), {dpr, spike: .15});
+  for (const [a, p, fade] of crafts) { const cls = SatModel.classify(a.t.best.norad, a.t.best.name, MODELS); if (!G.craft.has(cls)) G.craft.set(cls, r.craft(Gpu3D.craftData(cls, MODELS))); const t = clock * .5; r.drawCraft(G.craft.get(cls), {model: m.rotation([Math.cos(t), Math.sin(t), 0], [-Math.sin(t), Math.cos(t), 0], [0, 0, 1], .075 * fade + .001, p), sun, down: [0, 0, -1]}); }
+  r.end({exposure: 1.1, bloom: .8, vignette: .3});
+}
 function paint() {
   const ctx = space.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
   if (space.width !== Math.round(W * dpr) || space.height !== Math.round(H * dpr)) { space.width = Math.round(W * dpr); space.height = Math.round(H * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  const sky = ctx.createRadialGradient(W * .43, H * 1.05, 20, W * .43, H * .75, Math.max(W, H) * .8); sky.addColorStop(0, '#16324f'); sky.addColorStop(.45, '#0a1626'); sky.addColorStop(1, '#05090f');
+  const gpu = G; if (gpu) ctx.clearRect(0, 0, W, H);
+  if (!gpu) { const sky = ctx.createRadialGradient(W * .43, H * 1.05, 20, W * .43, H * .75, Math.max(W, H) * .8); sky.addColorStop(0, '#16324f'); sky.addColorStop(.45, '#0a1626'); sky.addColorStop(1, '#05090f');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#dbe9f7';
-  for (const s of stars) { const p = project(s); if (p[2] < .4) continue; ctx.globalAlpha = s[3] * (still ? .6 : .5 + .3 * Math.sin(clock * 1.3 + s[4])); ctx.fillRect(p[0], p[1], s[3] * 1.7, s[3] * 1.7); }
+  for (const s of stars) { const p = project(s); if (p[2] < .4) continue; ctx.globalAlpha = s[3] * (still ? .6 : .5 + .3 * Math.sin(clock * 1.3 + s[4])); ctx.fillRect(p[0], p[1], s[3] * 1.7, s[3] * 1.7); } }
   ctx.strokeStyle = '#6d90b0'; ctx.fillStyle = '#a9bccd'; ctx.lineWidth = 1; ctx.font = '12px system-ui,sans-serif'; ctx.textBaseline = 'middle';
   const dome = weight('sky');
   if (dome > .01) {
@@ -75,7 +94,8 @@ function paint() {
   layers('sessions', used.map((s, i) => [used.length > 1 ? i / (used.length - 1) * 1.5 - .75 : 0, shortSession(s)]));
   layers('frequency', BANDS.map((b, i) => [-.75 + i * .75, b.label.split(',')[0]]));
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; hot = [];
-  const drawn = arcs.filter(a => a.firm || state.extra).map(a => ({a, line: shape(a).map(project)})).sort((p, q) => (p.a.t.best.norad === state.norad) - (q.a.t.best.norad === state.norad));
+  const drawn = arcs.filter(a => a.firm || state.extra).map(a => { const at = shape(a); return {a, at, line: at.map(project)}; }).sort((p, q) => (p.a.t.best.norad === state.norad) - (q.a.t.best.norad === state.norad));
+  if (gpu) { for (const {a, line} of drawn) hot.push({a, line}); ctx.globalAlpha = 1; paintGpu(dpr, drawn); return; }
   for (const {a, line} of drawn) {
     const on = a.firm && a.t.best.norad === state.norad, strength = !a.firm ? .3 : on ? 1 : .55; hot.push({a, line});
     ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = a.firm ? a.band.color : '#8496a8';
@@ -139,6 +159,7 @@ function pick() {
   for (const [k, v] of [['NORAD', s.norad], ['Passes', s.passes.length], ['Sessions', s.sessions], ['Traces', s.traces], ['Highest', num(Math.max(...s.passes.map(p => p.max_el)), 0) + '°'], ['Best error', num(Math.min(...s.passes.map(p => p.rms_hz)), 0) + ' Hz'], ['Carrier offset', sign(s.offset?.mean) + ' ppm'], ['Last heard', utc(Math.max(...heard)).slice(0, 10)]]) dl.append(el('dt', {text: k}), el('dd', {text: v}));
   const nodes = [dl];
   if (embedded) nodes.push(el('button', {text: 'Trace this satellite', onclick: () => { const t = DATA.traces.filter(x => x.grade === 'matched' && x.best.norad === s.norad).sort((a, b) => b.samples - a.samples)[0]; trace(t); }}));
+  if (embedded) nodes.push(el('button', {text: 'See it in orbit', style: 'margin-left:6px', onclick: () => parent.postMessage({type: 'soapy-meta-orbit', norad: s.norad}, '*')}));
   $('pick-body').replaceChildren(...nodes, el('div', {class: 'legend', style: 'position:static;margin-top:8px;font-size:12px;max-width:none', text: 'Generic spacecraft shape, not this satellite.'})); model();
 }
 const trace = t => parent.postMessage({type: 'soapy-meta-trace', session: t.session, trace: t.id, norad: t.best?.norad ?? null}, '*');

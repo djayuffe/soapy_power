@@ -41,6 +41,7 @@ function metaSuspend() { clearTimeout(metaUI.timer); document.getElementById('me
 function metaReceive(event) {
   const data = event.data; if (!metaUI.frame || event.source !== metaUI.frame.contentWindow || !data || typeof data !== 'object') return;
   if (data.type === 'soapy-meta-height' && Number.isFinite(data.height)) metaUI.frame.style.height = Math.max(500, Math.min(30000, Math.ceil(data.height))) + 'px';
+  else if (data.type === 'soapy-meta-orbit' && Number.isInteger(data.norad) && data.norad > 0 && typeof Theatre !== 'undefined') Theatre.open(data.norad);
   else if (data.type === 'soapy-meta-trace' && typeof data.session === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(data.session) && typeof data.trace === 'string' && data.trace.length <= 240) tracebackFromMeta(data.session, data.trace, Number.isInteger(data.norad) ? data.norad : null);
 }
 if (typeof document !== 'undefined' && document.getElementById('meta-panel')) {

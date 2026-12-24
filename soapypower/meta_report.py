@@ -12,7 +12,7 @@ def script_json(value):
 
 def page(result):
     html = (WEB / 'meta/template.html').read_text(encoding='utf-8')
-    for mark, text in (('/*SATMODEL*/', (WEB / 'satmodel.js').read_text(encoding='utf-8')), ('/*DATA*/null', script_json(result)),
+    for mark, text in (('/*GPU3D*/', (WEB / 'gpu3d.js').read_text(encoding='utf-8')), ('/*SATMODEL*/', (WEB / 'satmodel.js').read_text(encoding='utf-8')), ('/*DATA*/null', script_json(result)),
                        ('/*MODELS*/null', script_json(json.loads((WEB / 'satmodel.json').read_text(encoding='utf-8')))), ('/*VIEWER*/', (WEB / 'meta/viewer.js').read_text(encoding='utf-8'))):
         if html.count(mark) != 1:
             raise ValueError('meta-analysis template is damaged')

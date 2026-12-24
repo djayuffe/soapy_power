@@ -2504,6 +2504,8 @@ class Handler(BaseHTTPRequestHandler):
                 '/iq.js',
                 '/hub.js',
                 '/satmodel.js',
+                '/gpu3d.js',
+                '/theatre.js',
                 '/satmodel-ui.js',
                 '/overview.js',
                 '/visuals.js',

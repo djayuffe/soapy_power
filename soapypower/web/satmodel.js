@@ -118,6 +118,10 @@
   }
   function draw(ctx, cls, width, height, yaw = 0.7, pitch = 0.45, data = state.data, space = false) {
     ctx.clearRect(0, 0, width, height);
+    if (space && data && globalThis.Gpu3D && ctx.getTransform) {   // lit on the GPU when there is one
+      const scale = Math.min(3, Math.abs(ctx.getTransform().a) || 1), image = Gpu3D.spacecraft(cls, data, Math.round(width * scale), Math.round(height * scale), yaw, pitch);
+      if (image) { ctx.drawImage(image, 0, 0, width, height); return data.classes[cls].label; }
+    }
     if (space) backdrop(ctx, width, height);
     if (!data) return '';
     const {polys, extent} = polygons(cls, yaw, pitch, data), s = Math.min(width, height) * 0.46 / extent;
