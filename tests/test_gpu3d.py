@@ -18,7 +18,12 @@ def node(code):
     if not shutil.which('node'):
         pytest.skip('needs node')
     source = (WEB / 'gpu3d.js').read_text(encoding='utf-8')
-    return json.loads(subprocess.check_output(['node', '-e', source + '\nconst M=Gpu3D.math;' + code], text=True))
+    # on stdin: Windows limits the length of a command line
+    return json.loads(
+        subprocess.check_output(
+            ['node', '-'], input=source + '\nconst M=Gpu3D.math;' + code, text=True, encoding='utf-8'
+        )
+    )
 
 
 def test_camera_projection_and_its_inverse_agree():
