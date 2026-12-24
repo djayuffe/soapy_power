@@ -12,6 +12,10 @@
 
 - The Evidence observatory draws its scene in the part of the window that its title and panel leave free, and on short windows the saved sky track no longer covers the status text. Lines also have faint sheets down to the floor.
 
+### CI
+
+- Remove Ubuntu package-build and backend-validation jobs. The build matrix retains macOS ARM and Intel; the separate Ubuntu lint/syntax job remains.
+
 ## 1.16.0 - 2026-12-22
 
 See the [release notes](docs/RELEASE_1.16.0.md).

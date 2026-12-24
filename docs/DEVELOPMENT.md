@@ -34,17 +34,17 @@ Tags use their own concurrency group, so pushing to `master` cannot cancel a
 release tag's validation. When investigating a release, inspect the run for the
 exact tag and commit rather than a stale branch failure or a cancelled duplicate.
 
-The GitHub workflow runs required NumPy, SciPy and FFTW checks on Ubuntu 24.04
-with Python 3.9 and 3.12 (Ubuntu 26.04 images have no Python 3.9), on macOS
-arm64 with Python 3.13 (the runner host's version), and on macOS Intel
-(`macos-15-intel`) with Python 3.12 and the NumPy and SciPy backends only, all with
-the optional analysis tooling installed. The pyFFTW 0.15.1 macOS x86_64 wheel
-segfaults on import there, and `simplespectral` imports pyFFTW whenever it is
-installed: do not install the `[fftw]` extra on Intel Macs. Hosted macOS arm64
+The GitHub package-build and validation matrix runs on macOS only: arm64
+(`macos-15`) with Python 3.13 and the NumPy, SciPy and FFTW backends, and Intel
+(`macos-15-intel`) with Python 3.12 and the NumPy and SciPy backends. Both install
+the optional analysis tooling. Ubuntu and Windows package builds are not run.
+The pyFFTW 0.15.1 macOS x86_64 wheel segfaults on import on Intel macOS, and
+`simplespectral` imports pyFFTW whenever it is installed: do not install the `[fftw]` extra on Intel Macs. Hosted macOS arm64
 capacity is short; a job that is not acquired within 15 minutes fails without
 running and must be re-run before arm64 counts as validated. The
 workflow also builds and checks distributions, runs every console entry point's
-`--help` without SDR bindings, and has a static job: `ruff check --select E9,F`,
+`--help` without SDR bindings. A separate Ubuntu 24.04 static job performs no
+package builds; it runs `ruff check --select E9,F`,
 `ruff format --check` on the formatted modules, `shellcheck -S warning` on the
 runner scripts and `node --check` on the GUI script. Run the same static checks
 locally before pushing. A configured CI matrix is not evidence that those
