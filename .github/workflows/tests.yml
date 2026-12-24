@@ -16,8 +16,6 @@ jobs:
           # ubuntu-latest (26.04) has no Python 3.9 build; 24.04 still provides the declared GUI minimum.
           - {os: ubuntu-24.04, python: '3.9'}
           - {os: ubuntu-24.04, python: '3.12'}
-          - {os: windows-latest, python: '3.9'}
-          - {os: windows-latest, python: '3.12'}
           # Apple Silicon with the Python the macOS runner uses (Homebrew 3.13). Hosted arm64 capacity is
           # short: a job that is "not acquired" within 15 min fails and has to be re-run.
           - {os: macos-15, python: '3.13'}

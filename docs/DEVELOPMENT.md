@@ -34,8 +34,8 @@ Tags use their own concurrency group, so pushing to `master` cannot cancel a
 release tag's validation. When investigating a release, inspect the run for the
 exact tag and commit rather than a stale branch failure or a cancelled duplicate.
 
-The GitHub workflow runs required NumPy, SciPy and FFTW checks on Ubuntu 24.04 and
-Windows with Python 3.9 and 3.12 (Ubuntu 26.04 images have no Python 3.9), on macOS
+The GitHub workflow runs required NumPy, SciPy and FFTW checks on Ubuntu 24.04
+with Python 3.9 and 3.12 (Ubuntu 26.04 images have no Python 3.9), on macOS
 arm64 with Python 3.13 (the runner host's version), and on macOS Intel
 (`macos-15-intel`) with Python 3.12 and the NumPy and SciPy backends only, all with
 the optional analysis tooling installed. The pyFFTW 0.15.1 macOS x86_64 wheel
