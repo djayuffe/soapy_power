@@ -86,7 +86,7 @@
 
   // -------------------------------------------------------------------------------------------- drawing
   function paint(ms) {
-    const dt = Math.min(.1, (ms - T.last) / 1000 || 0); T.last = ms; if (T.playing) { T.offset += dt * (T.rate - 1); T.hold = null; } else { T.hold ??= now(); T.offset = T.hold - globalClock.liveNow(); } T.offset = Math.max(-SPAN, Math.min(SPAN, T.offset)); const t = T.t = now();
+    const dt = Math.max(0, Math.min(1, (ms - T.last) / 1000 || 0)); T.last = ms; if (T.playing) { T.offset += dt * (T.rate - 1); T.hold = null; } else { T.hold ??= now(); T.offset = T.hold - globalClock.liveNow(); } T.offset = Math.max(-SPAN, Math.min(SPAN, T.offset)); const t = T.t = now();
     if (!T.step || t < T.step.t || t > T.step.t + T.step.dt) propagate(t); const {sun} = T.step, o = observer(t), k = Math.max(0, Math.min(1, (t - T.step.t) / T.step.dt)), g = gmst(t), s = T.byId.get(T.selected), at = between(s, k), anim = still.matches ? 0 : ms / 1000;
     if (s && T.orbitKey !== s.id + ':' + Math.round(t / 60)) path(s, t);
     const box = node('theatre-stage').getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1) * T.quality, w = Math.max(2, Math.round(box.width * dpr)), h = Math.max(2, Math.round(box.height * dpr)), r = T.r; if (box.width < 2) return;
